@@ -1394,8 +1394,11 @@ inline const char *tz_posix(int i) {
 // map/echo 之上,烤進底圖後每幀連這幾個 widget 的圓弧邊框繪製也省掉。
 // alpha 混色只在資料更新時做這一次,之後每幀渲染對這層只剩不透明 blit(省 PSRAM 頻寬)。
 // ATC 圖層 bitmask:bit0 空域 / bit1 跑道 / bit2 機場 / bit3 導航點;ATC 模式關閉 = 0
+// ATC CONF 的圖層(空域 / 跑道 / 機場 / 導航點)套用到整張地圖,不只 ATC 模式(Discussion #27)。
+// atc 參數保留:呼叫端不用改,之後若要「只在 ATC 模式」再接回來。
 inline uint8_t atc_layer_mask(bool atc, bool asp, bool rwy, bool apt, bool fix) {
-  return atc ? (uint8_t) ((asp ? 1 : 0) | (rwy ? 2 : 0) | (apt ? 4 : 0) | (fix ? 8 : 0)) : 0;
+  (void) atc;
+  return (uint8_t) ((asp ? 1 : 0) | (rwy ? 2 : 0) | (apt ? 4 : 0) | (fix ? 8 : 0));
 }
 
 namespace radar_bg {
@@ -1444,6 +1447,18 @@ class PixCanvas {
       line(x0, y0 + 1, x1, y1 + 1, c);
     else
       line(x0 + 1, y0, x1 + 1, y1, c);
+  }
+
+  // 3px 線:較平的軸兩側各平移 1px(海岸線用,比較顯眼)
+  void line3(int x0, int y0, int x1, int y1, uint16_t c) {
+    line(x0, y0, x1, y1, c);
+    if (abs(x1 - x0) >= abs(y1 - y0)) {
+      line(x0, y0 - 1, x1, y1 - 1, c);
+      line(x0, y0 + 1, x1, y1 + 1, c);
+    } else {
+      line(x0 - 1, y0, x1 - 1, y1, c);
+      line(x0 + 1, y0, x1 + 1, y1, c);
+    }
   }
 
   void fill_rect(int x, int y, int w, int h, uint16_t c) {
@@ -1510,6 +1525,37 @@ class CanvasPainter {
 // 點全在範圍外 —— 是範圍/圖磚密度的問題,不是繪製 bug。SYS 頁的 MAP 行會顯示。
 inline volatile int g_map_near = -1;
 
+// 海岸線段(畫布座標),給 sweep_fx.h 的 coastfx 做「被掃到時亮起、再慢慢暗回底色」。
+// 底圖裡的海岸線改用 COAST_FLOOR(餘暉的底色)畫,亮的部分由覆蓋層在上面補畫。
+// ang = 線段中點的方位角(0.1° 單位,北 = 0、順時針),依它排序,每幀二分搜尋。
+struct CoastSeg { int16_t x1, y1, x2, y2, bx1, by1, bx2, by2; uint16_t ang; };
+inline std::vector<CoastSeg> g_coast;
+static const uint32_t COAST_FLOOR = 0x7A7248;   // 原色 0xD8C878 的約 55%
+
+// 一段海岸線加進 g_coast:切成每小段不超過 COAST_STEP 像素,每段有自己的方位角。
+// 圖資精簡時一段可達幾十像素,不切的話中點進了掃描扇形就整段一起亮,看起來像一長條同時亮起。
+// 切細後亮起範圍緊貼扇形;實際要畫的像素量不變,只是多一些範圍檢查(線段在 PSRAM)。
+static const int COAST_STEP = RS(8);
+inline void coast_add(int x0, int y0, int x1, int y1) {
+  int dx = x1 - x0, dy = y1 - y0;
+  int n = (int) ceilf(sqrtf((float) (dx * dx + dy * dy)) / COAST_STEP);
+  if (n < 1) n = 1;
+  int px = x0, py = y0;
+  for (int k = 1; k <= n; k++) {
+    int qx = x0 + dx * k / n, qy = y0 + dy * k / n;
+    float mx = (px + qx) * 0.5f - RADAR_CX, my = RADAR_CX - (py + qy) * 0.5f;
+    float deg = atan2f(mx, my) * 57.29578f;
+    if (deg < 0) deg += 360.0f;
+    CoastSeg c{(int16_t) px, (int16_t) py, (int16_t) qx, (int16_t) qy,
+               (int16_t) (LV_MIN(px, qx) - 4), (int16_t) (LV_MIN(py, qy) - 4),   // 亮線 4px 的範圍
+               (int16_t) (LV_MAX(px, qx) + 4), (int16_t) (LV_MAX(py, qy) + 4),
+               (uint16_t) ((int) (deg * 10.0f) % 3600)};
+    g_coast.push_back(c);
+    px = qx; py = qy;
+  }
+}
+
+
 inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
                                bool map_show, bool echo_show, uint8_t atc_layers) {
   lv_draw_buf_t *db = lv_canvas_get_draw_buf(cv);   // LVGL 9:canvas 緩衝改由 draw_buf 描述
@@ -1548,6 +1594,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     memcpy((void *) px, cache, BYTES);
   } else {
     if (!map_show) g_map_near = -1;   // MAP 關掉就別讓 SYS 頁顯示舊的點數
+    g_coast.clear();
     // 不要用 lv_canvas_fill_bg:它逐像素呼叫 lv_canvas_set_px,每次都重算 offset。
     // 1024x600 的 RGB 面板 GDMA 同時在吃 PSRAM 頻寬,兩者相撞會慢到每像素
     // ~230us,開機直接被 task watchdog 打死。canvas 無 alpha 且此處為不透明
@@ -1565,7 +1612,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       static const uint32_t MAP_KIND_COLOR[7] = {
           0xD8C878, 0x9A8B54, 0x685E38, 0x494227,  // 0-3 與 v1.3.9 相同
           0x3A6E8A, 0x5A5A5A, 0x4A3A5A};           // 4 river 5 road 6 rail (reserved)
-      uint16_t col = lv_color_to_u16(lv_color_hex(MAP_KIND_COLOR[0]));   // 淡黃色輪廓線
+      // 海岸線(種類 0)用餘暉底色畫在底圖裡,被掃到時由 sweep_fx.h 在上面補畫亮的(3px)
+      uint16_t col = lv_color_to_u16(lv_color_hex(COAST_FLOOR));   // 舊格式沒有分隔種類:當海岸線
+      uint8_t cur_kind = 0;
       float r2 = rng * rng;
       bool have_prev = false;
       bool skip_kind = false;
@@ -1611,8 +1660,14 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
           ce1 = e0 + hi * de; cn1 = n0 + hi * dn;
         }
         const float s = (float) RADAR_R / rng;
-        pc.line((int) (RADAR_CX + ce0 * s), (int) (RADAR_CX - cn0 * s),
-                (int) (RADAR_CX + ce1 * s), (int) (RADAR_CX - cn1 * s), col);
+        const int x0 = (int) (RADAR_CX + ce0 * s), y0 = (int) (RADAR_CX - cn0 * s);
+        const int x1 = (int) (RADAR_CX + ce1 * s), y1 = (int) (RADAR_CX - cn1 * s);
+        if (cur_kind != 0) {
+          pc.line(x0, y0, x1, y1, col);
+          return;
+        }
+        pc.line2(x0, y0, x1, y1, col);   // 底色 2px;被掃到時覆蓋層畫成 3px 亮線(sweep_fx.h)
+        coast_add(x0, y0, x1, y1);
       };
       for (int i = 0; i + 1 < MAP_OUTLINE_LEN; i += 2) {
         float la = MAP_OUTLINE[i], lo = MAP_OUTLINE[i + 1];
@@ -1621,8 +1676,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
           uint8_t kind = isnan(lo) ? 0 : (uint8_t) lo;
           if (kind > 6) kind = 3;
           skip_kind = (kind > 3);   // 4 河 5 路 6 鐵 — 略過
+          cur_kind = kind;
           if (!skip_kind)
-            col = lv_color_to_u16(lv_color_hex(MAP_KIND_COLOR[kind]));
+            col = lv_color_to_u16(lv_color_hex(kind == 0 ? COAST_FLOOR : MAP_KIND_COLOR[kind]));
           continue;
         }
         if (skip_kind) continue;
@@ -1636,6 +1692,8 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
         have_prev = true;
       }
       g_map_near = near_pts;
+      std::sort(g_coast.begin(), g_coast.end(),
+                [](const CoastSeg &a, const CoastSeg &b) { return a.ang < b.ang; });
     }
     if (cache) {
       memcpy(cache, px, BYTES);
@@ -2317,6 +2375,10 @@ inline void radar_fill_spec(lv_obj_t *img, lv_obj_t *l0, lv_obj_t *l1, lv_obj_t 
 // ---- SYS 面板的 FPS / CPU:同 LVGL perf monitor 的算法,但不在畫面角落另開標籤 ----
 // FPS = 最近這段時間「每幀渲染耗時」換算成每秒可畫幾幀(只算 >5000px 的幀),
 // 上限 = 刷新週期(30ms → 33);沒在重繪時顯示上限。CPU = 100 - LVGL 計時器閒置率。
+#ifdef PERF_SLOW_LOG
+namespace esphome { namespace lvgl { extern uint32_t g_diag_flush_us; } }
+namespace coastfx { extern uint32_t g_diag_fx_us; extern uint32_t g_diag_part[4]; }
+#endif
 namespace perf {
 inline uint32_t g_elaps = 0, g_frames = 0;
 inline bool g_hooked = false;
@@ -2335,8 +2397,24 @@ inline void hook() {
       case LV_EVENT_REFR_START: g_t0 = lv_tick_get(); g_rendered = false; break;
       case LV_EVENT_RENDER_START: g_rendered = true; break;
       case LV_EVENT_REFR_READY:
-        if (g_rendered) { g_elaps += lv_tick_elaps(g_t0); g_frames++; }
+        if (g_rendered) {
+          uint32_t t = lv_tick_elaps(g_t0);
+          g_elaps += t;
+          g_frames++;
+#ifdef PERF_SLOW_LOG
+          if (t > 40) ESP_LOGW("perf", "slow frame %u ms", (unsigned) t);   // DIAG
+#endif
+        }
         break;
+#ifdef PERF_SLOW_LOG
+      case LV_EVENT_INVALIDATE_AREA: {   // DIAG:超過 1.5 萬像素的失效區印座標
+        const lv_area_t *ar = (const lv_area_t *) lv_event_get_param(e);
+        uint32_t sz = ar ? lv_area_get_size(ar) : 0;
+        if (sz > 15000) ESP_LOGW("perf", "inv %d,%d-%d,%d (%u px)", (int) ar->x1, (int) ar->y1, (int) ar->x2,
+                                  (int) ar->y2, (unsigned) sz);
+        break;
+      }
+#endif
       default: break;
     }
   }, LV_EVENT_ALL, nullptr);
@@ -2352,8 +2430,30 @@ inline void hook() {
   g_prev = d->driver->monitor_cb;
   d->driver->monitor_cb = [](lv_disp_drv_t *drv, uint32_t t, uint32_t px) {
     if (px > 5000) { g_elaps += t; g_frames++; }
+#ifdef PERF_SLOW_LOG
+    // DIAG(5B 每秒卡頓):繪製超過 60ms 的幀印出耗時與像素數,對照時間點找是哪個每秒更新
+    if (t > 60)
+      ESP_LOGW("perf", "slow frame %u ms, %u px, flush %u ms, fx %u ms (fan %u coast %u ring %u beam %u)",
+               (unsigned) t, (unsigned) px, (unsigned) (esphome::lvgl::g_diag_flush_us / 1000),
+               (unsigned) (coastfx::g_diag_fx_us / 1000), (unsigned) (coastfx::g_diag_part[0] / 1000),
+               (unsigned) (coastfx::g_diag_part[1] / 1000), (unsigned) (coastfx::g_diag_part[2] / 1000),
+               (unsigned) (coastfx::g_diag_part[3] / 1000));
+    esphome::lvgl::g_diag_flush_us = 0;
+    coastfx::g_diag_fx_us = 0;
+    for (auto &v : coastfx::g_diag_part) v = 0;
+#endif
     if (g_prev) g_prev(drv, t, px);
   };
+#ifdef PERF_SLOW_LOG
+  // DIAG:每個被標成要重畫、超過 1.5 萬像素的區域印出座標(rounder_cb 在每次失效時都會被呼叫)
+  static void (*prev_round)(lv_disp_drv_t *, lv_area_t *) = nullptr;
+  prev_round = d->driver->rounder_cb;
+  d->driver->rounder_cb = [](lv_disp_drv_t *drv, lv_area_t *a) {
+    if (prev_round) prev_round(drv, a);
+    uint32_t sz = lv_area_get_size(a);
+    if (sz > 15000) ESP_LOGW("perf", "inv %d,%d-%d,%d (%u px)", a->x1, a->y1, a->x2, a->y2, (unsigned) sz);
+  };
+#endif
 }
 #endif
 // 取一次讀數並歸零(SYS 面板每秒呼叫)

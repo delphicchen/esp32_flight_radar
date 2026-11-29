@@ -314,6 +314,8 @@ async def to_code(configs):
         df.add_define("LV_DRAW_BUF_ALIGN", "1")
         cg.add_library("lvgl/lvgl", LVGL_VERSION)
     df.add_define("LV_DRAW_BUF_STRIDE_ALIGN", "1")
+    # 本地覆寫:待重畫區清單 32 → 64 格(滿了 LVGL 會整屏重畫;掃描線切段 + 每秒航班更新會碰到)
+    df.add_define("LV_INV_BUF_SIZE", "64")
     df.add_define("LV_USE_DRAW_SW", "1")
     df.add_define("LV_USE_STDLIB_SPRINTF", "LV_STDLIB_CLIB")
     df.add_define("LV_USE_STDLIB_STRING", "LV_STDLIB_CLIB")

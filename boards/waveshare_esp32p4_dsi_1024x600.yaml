@@ -71,6 +71,14 @@ esp32:
       disable_fatfs: false
       include_builtin_idf_components: [fatfs]
     sdkconfig_options:
+      # esp_hosted 2.12.9 起:SDIO 傳輸緩衝改從 PSRAM 配(P4 的 GDMA 可經快取存取 PSRAM)。
+      # 不開時開機約 1 秒就在 sdio_mempool_create assert(buf_mp_g)、無限重開(2026-11-29 實機,
+      # 晶片 rev v1.3;v1.4.3-p4 起的發布版都中)。開了之後正常開機、SDIO 連上 C6。
+      CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM: "y"
+      # mbedTLS 的記憶體改從 PSRAM 配置(全部板子一致):內部 RAM 留給繪圖緩衝與畫面元件,
+      # 1024x600 的 5B 曾因內部 RAM 不足讓 TLS 握手失敗(-0x7F00),回波 / 航班抓不到
+      CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC: "n"
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
       # 編譯最佳化改成速度(ESPHome 預設 -Os):LVGL 全軟體繪圖,混色/畫線/blit 都吃 CPU
       CONFIG_COMPILER_OPTIMIZATION_SIZE: "n"
       CONFIG_COMPILER_OPTIMIZATION_PERF: "y"

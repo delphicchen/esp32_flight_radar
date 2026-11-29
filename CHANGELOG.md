@@ -3,6 +3,33 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.5.2] — 2026-11-30
+
+Prebuilt image for the P4 (`v1.5.2-p4`). The S3 boards get the same features as v1.5.2.
+
+**v1.4.3-p4 through v1.5.0-p4 did not boot on the P4** (reboot loop about a second after power-on,
+`assert failed: sdio_mempool_create`). This release fixes it; please update with the web installer.
+
+### Fixed
+
+- **Boot loop:** the Wi-Fi link to the ESP32-C6 (esp_hosted over SDIO) could not get its transfer
+  buffers from internal RAM. They now come from PSRAM (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`).
+- **Lag every second:** the toolbar was raised to the front every second, which redrew the whole
+  page five times; flight strips were restyled every second even when nothing changed.
+
+### Added (from S3 v1.5.1 / v1.5.2)
+
+- CRT-style radar sweep: coastlines and range rings light up under the beam and fade back;
+  aircraft flash and fade over almost a full turn. Sweep period 4.8 / 6 / 12 s (default 12 s).
+- Airspace, runways, airports and fixes in every mode (Discussion #27).
+- *Screen* select in the web UI switches between radar and clock (Discussion #18).
+- FPS / CPU in the SYS panel.
+
+### Changed
+
+- Taiwan county lines are no longer drawn as coastline; the map re-downloads once after updating.
+- TLS uses PSRAM; far less redrawing (sweep strips, aircraft lines, change-only updates, clock seconds).
+
 ## [v1.5.0] — 2026-11-28
 
 Prebuilt image for the P4 (`v1.5.0-p4`). The S3 boards get the same features as v1.5.0.
