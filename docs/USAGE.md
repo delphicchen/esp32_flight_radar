@@ -63,7 +63,8 @@ Troubleshooting: `SET HA TOKEN FIRST` = step 2 not done yet; `TOKEN INVALID` = t
 From v1.4.0 on the S3 boards and v1.4.3-p4 on the P4. The large clock and outdoor pressure
 came in v1.4.1 (S3) and v1.4.4-p4 (P4).
 
-- **Open it:** tap the clock on the radar page. **RADAR** goes back.
+- **Open it:** tap the clock on the radar page. **RADAR** goes back. The web UI's *Screen* select
+  (RADAR / CLOCK) switches pages too, also from Home Assistant.
 - **Large clock:** tap the time to switch between the normal layout and a large clock with one row of up to 3 cards (also **Large Clock** on the web page).
   **ALARM** opens the alarm page, and **PWR** turns the screen off (touch to wake).
 - **Cards:** each card shows a name, a source tag, the value, MAX/MIN and a curve. One point is
@@ -151,8 +152,8 @@ Press it again to go back; selecting another aircraft, opening **SYS** or losing
 ## Radar sweep
 
 The sweep imitates an old radar CRT: the beam is a bright green line with a soft halo and a
-short fading wedge behind it. As it passes, **coastlines and range rings light up** and fade
-back; aircraft flash and fade over almost a full turn. Country, state and county lines stay as
+short fading wedge behind it. As it passes, the stretch of **coastline and range rings under the beam lights up**
+(coastlines thicken from 2 to 4 px) and fades back; aircraft flash and fade over almost a full turn. Country, state and county lines stay as
 they are, as on a real radar, which only sees land returns.
 
 - **One turn takes 12 seconds by default**, like an en-route surveillance radar (ARSR). Tap the
@@ -171,7 +172,7 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 - **Conflict alert (red):** any two aircraft within **5.5 km** horizontally *and* **300 m** vertically both turn red; if one of them is the selected aircraft it blinks white/red instead of solid white.
 - **Stale data (yellow):** if the data source hasn't updated an aircraft in over 60 s, its label turns yellow and gets a trailing `*`.
 - Selected aircraft (no conflict) stay white.
-- **Static video map:** ATC mode also bakes the `map_data.h` overlays into the base layer — airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. All of it disappears when ATC mode is switched off.
+- **Static video map:** airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. From v1.5.2 these layers show in **every mode**, not only ATC mode; choose them under **ATC CONF** (below).
 - **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (hardware info + remaining OpenSky API quota, or the active free source when on airplanes.live / adsb.lol) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
 - **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
 - **Echo opacity (ECHO slider):** at the bottom of **ATC CONF**. Sets how strongly the rain echo covers the map, from 20% to 100% (default 100%, the original look). The map redraws when you let go of the slider. Saved to NVS.
@@ -321,7 +322,7 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 
 S3 板子從 v1.4.0、P4 從 v1.4.3-p4 起提供;大時鐘與室外氣壓是 v1.4.1(S3)/ v1.4.4-p4(P4)加入。
 
-- **進入:** 在雷達頁點時鐘。**RADAR** 回雷達。點時間切換大時鐘模式(時間放大、卡片收成一列最多 3 張;網頁 **Large Clock** 同步)。**ALARM** 進鬧鐘頁,**PWR** 關螢幕(觸控喚醒)。
+- **進入:** 在雷達頁點時鐘。**RADAR** 回雷達。網頁介面的 *Screen*(RADAR / CLOCK)也能切換,Home Assistant 同樣可以。點時間切換大時鐘模式(時間放大、卡片收成一列最多 3 張;網頁 **Large Clock** 同步)。**ALARM** 進鬧鐘頁,**PWR** 關螢幕(觸控喚醒)。
 - **卡片:** 每張卡片顯示名稱、來源標籤、數值、MAX/MIN 和曲線。每分鐘記一點,在 RAM 裡保留
   24 小時,重開機會從空的開始。曲線涵蓋目前已有的資料,範圍 1 到 24 小時(左下角標示)。
   超過 30 分鐘沒更新的數值顯示 `--`。
@@ -399,8 +400,8 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 
 ## 雷達掃描線
 
-掃描線模仿老式雷達的 CRT 螢幕:亮綠色掃描線帶一圈柔和光暈,後面拖著一小片漸暗的扇形。掃過的地方
-**海岸線與距離環會亮起再慢慢暗回去**;飛機被掃到時閃一下,約一整圈內慢慢暗回原色。國界、省界、
+掃描線模仿老式雷達的 CRT 螢幕:亮綠色掃描線帶一圈柔和光暈,後面拖著一小片漸暗的扇形。掃過的那一小段
+**海岸線與距離環會亮起再慢慢暗回去**(海岸線從 2px 變成 4px);飛機被掃到時閃一下,約一整圈內慢慢暗回原色。國界、省界、
 縣市界不會亮 —— 真實雷達看到的只有陸地回波。
 
 - **預設 12 秒轉一圈**,跟航路監視雷達(ARSR)一樣。點座標列進設定頁,按 RADAR SWEEP 旁邊的
@@ -418,7 +419,7 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 - **衝突告警(紅色)**:任兩機水平距離 < **5.5 km** 且高度差 < **300 m** 時雙雙變紅;若其中一台是目前選取的飛機,改成白/紅交替閃爍而非純白。
 - **資料延遲(黃色)**:資料來源超過 60 秒沒更新該機資料,標籤變黃並在呼號後加 `*`。
 - 選取中且無衝突的飛機維持白色。
-- **靜態航圖(video map)**:ATC 模式同時把 `map_data.h` 的圖層烤進底圖——管制空域邊界(CTR 類亮藍、TMA/CTA 暗藍)、跑道與**虛線延伸中線**、機場方塊+ICAO 代碼、導航點三角+名稱。關閉 ATC 模式即全部消失。
+- **靜態航圖(video map)**:管制空域邊界(CTR 類亮藍、TMA/CTA 暗藍)、跑道與**虛線延伸中線**、機場方塊+ICAO 代碼、導航點三角+名稱。v1.5.2 起這些圖層**所有模式都會顯示**,不只 ATC 模式;要哪幾層在 **ATC CONF** 設定(見下)。
 - **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
 - **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`),逐架在背景向 [adsbdb.com](https://www.adsbdb.com/) 查詢並快取,同一呼號只查一次;查詢完成後幾秒內陸續浮現,adsbdb 查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
 - **回波透明度(ECHO 滑桿)**:在 **ATC CONF** 最下方。調整雨區回波蓋在地圖上的濃淡,20%~100%(預設 100%,與原本相同)。放開滑桿時重畫底圖。存 NVS。

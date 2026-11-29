@@ -3,11 +3,27 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.5.2] — 2026-11-30
+
+The P4 gets the same changes, plus everything from v1.5.1, in v1.5.2-p4.
+
+### Added
+
+- **Airspace, runways, airports and fixes in every mode** (Discussion #27). The ATC CONF layer
+  switches now apply to the normal view too, not only ATC mode.
+- **Switch between radar and clock from the web UI** (Discussion #18): new *Screen* select
+  (RADAR / CLOCK), also usable from Home Assistant. It follows the screen when you switch by touch.
+
+### Changed
+
+- Only the stretch of coastline under the sweep lights up, instead of whole long segments.
+  Coastlines are 2 px and thicken to 4 px while lit.
+
 ## [v1.5.1] — 2026-11-29
 
 **After updating, the map downloads once more in the background** (about a minute after Wi-Fi
 connects). The old map stays on screen until then. This picks up the corrected Taiwan tiles below.
-The P4 gets the same changes in v1.5.1-p4.
+The P4 gets these changes in v1.5.2-p4.
 
 ### Added
 

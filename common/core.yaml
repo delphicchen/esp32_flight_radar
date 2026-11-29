@@ -698,6 +698,28 @@ select:
           if (!i.has_value()) return;
           id(sweep_per) = (int) *i;
       - script.execute: sweep_per_apply
+  # 網頁 / Home Assistant 切換雷達頁與時鐘頁(Discussion #18);在螢幕上切換時每秒同步回來
+  - platform: template
+    name: Screen
+    id: screen_sel
+    options: ["RADAR", "CLOCK"]
+    set_action:
+      - if:
+          condition:
+            lambda: 'return x == "CLOCK";'
+          then:
+            - lvgl.page.show: clock_page
+            - lambda: |-
+                // 跟點時鐘進來一樣:當下就排版 + 填值,不等下一次 5 秒刷新
+                auto t = id(rtc_time).now();
+                lv_label_set_text(id(cp_time_l), t.strftime("%H:%M:%S").c_str());
+                shub::set_text(id(cp_date_l), shub::date_str(t).c_str());
+                shub::layout(id(shub_mode), id(shub_pin).data());
+                shub::refresh(id(units_imperial));
+            - script.execute: shub_refresh
+          else:
+            - lvgl.page.show: main_page
+      - lambda: 'id(screen_sel).publish_state(x);'
   # 時鐘頁卡片區:SENSOR(感測器曲線)/ CTRL(HA 裝置控制);畫面上的按鈕與左右滑動也走這裡
   - platform: template
     name: Clock Cards
@@ -1639,6 +1661,17 @@ interval:
   # 抓取節拍器:每秒 +1,到達 Poll Interval 且條件允許就抓一次
   - interval: 1s
     then:
+      - lambda: |-
+          // 網頁的 Screen 選單跟著目前頁面走(螢幕上點時鐘 / RADAR 切換時)
+          {
+            static int last_scr = -1;
+            lv_obj_t *s = lv_scr_act();
+            int cur = s == id(clock_page)->obj ? 1 : (s == id(main_page)->obj ? 0 : -1);
+            if (cur >= 0 && cur != last_scr) {
+              last_scr = cur;
+              id(screen_sel)->publish_state((size_t) cur);
+            }
+          }
       - lambda: |-
           // i 鈕開啟中 → 每秒刷新系統資訊(RAM/PSRAM/運行時間會變)
           if (id(info_on)) id(show_sysinfo).execute();

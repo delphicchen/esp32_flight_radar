@@ -75,6 +75,10 @@ inline void recolor_opa(lv_obj_t *o, lv_opa_t v) {
   if (lv_obj_get_style_img_recolor_opa(o, LV_PART_MAIN) != v) lv_obj_set_style_img_recolor_opa(o, v, 0);
 #endif
 }
+inline void border(lv_obj_t *o, lv_color_t c, lv_coord_t w) {
+  if (!ceq(lv_obj_get_style_border_color(o, LV_PART_MAIN), c)) lv_obj_set_style_border_color(o, c, 0);
+  if (lv_obj_get_style_border_width(o, LV_PART_MAIN) != w) lv_obj_set_style_border_width(o, w, 0);
+}
 inline void text(lv_obj_t *l, const char *t) {
   const char *o = lv_label_get_text(l);
   if (!o || strcmp(o, t) != 0) lv_label_set_text(l, t);
@@ -299,7 +303,8 @@ inline void draw_cb(lv_event_t *e) {
       lv = level_of(d);
       if (lv >= NB - 1) continue;   // 已經暗回底色:底圖裡就有
     }
-    fx_line(ctx, ox + c.x1, oy + c.y1, ox + c.x2, oy + c.y2, color_of(lv), 2, LV_OPA_COVER);
+    // 亮起時 4px,比底色(2px)粗,被掃到時看起來像浮出來
+    fx_line(ctx, ox + c.x1, oy + c.y1, ox + c.x2, oy + c.y2, color_of(lv), 4, LV_OPA_COVER);
   }
   FX_PART_END(1)
   }
@@ -387,7 +392,7 @@ inline void step(float prev, float cur) {
     return;
   }
   const int S = RS(48);                         // 每段的半徑長度(48:段數少一點,省 LVGL 的待重畫格)
-  const int M = RS(8) / 2 + 4;                  // 邊距:光暈半寬 + 海岸線 2px + 抗鋸齒
+  const int M = RS(8) / 2 + 5;                  // 邊距:光暈半寬 + 亮海岸線 4px 半寬 + 抗鋸齒
   const int R = RADAR_CX + 1;                   // 最外圈距離環
   for (int r0 = 0; r0 < R; r0 += S) {
     int r1 = LV_MIN(r0 + S, R);

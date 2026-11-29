@@ -1249,8 +1249,11 @@ inline const char *tz_posix(int i) {
 // map/echo 之上,烤進底圖後每幀連這幾個 widget 的圓弧邊框繪製也省掉。
 // alpha 混色只在資料更新時做這一次,之後每幀渲染對這層只剩不透明 blit(省 PSRAM 頻寬)。
 // ATC 圖層 bitmask:bit0 空域 / bit1 跑道 / bit2 機場 / bit3 導航點;ATC 模式關閉 = 0
+// ATC CONF 的圖層(空域 / 跑道 / 機場 / 導航點)套用到整張地圖,不只 ATC 模式(Discussion #27)。
+// atc 參數保留:呼叫端不用改,之後若要「只在 ATC 模式」再接回來。
 inline uint8_t atc_layer_mask(bool atc, bool asp, bool rwy, bool apt, bool fix) {
-  return atc ? (uint8_t) ((asp ? 1 : 0) | (rwy ? 2 : 0) | (apt ? 4 : 0) | (fix ? 8 : 0)) : 0;
+  (void) atc;
+  return (uint8_t) ((asp ? 1 : 0) | (rwy ? 2 : 0) | (apt ? 4 : 0) | (fix ? 8 : 0));
 }
 
 // 最近一次底圖重建時,半徑內的輪廓點數(-1 = 尚未算過 / MAP 關閉)。輪廓線只在
@@ -1264,6 +1267,30 @@ inline volatile int g_map_near = -1;
 struct CoastSeg { int16_t x1, y1, x2, y2, bx1, by1, bx2, by2; uint16_t ang; };
 inline std::vector<CoastSeg> g_coast;
 static const uint32_t COAST_FLOOR = 0x7A7248;   // 原色 0xD8C878 的約 55%
+
+// 一段海岸線加進 g_coast:切成每小段不超過 COAST_STEP 像素,每段有自己的方位角。
+// 圖資精簡時一段可達幾十像素,不切的話中點進了掃描扇形就整段一起亮,看起來像一長條同時亮起。
+// 切細後亮起範圍緊貼扇形;實際要畫的像素量不變,只是多一些範圍檢查(線段在 PSRAM)。
+static const int COAST_STEP = RS(8);
+inline void coast_add(int x0, int y0, int x1, int y1) {
+  int dx = x1 - x0, dy = y1 - y0;
+  int n = (int) ceilf(sqrtf((float) (dx * dx + dy * dy)) / COAST_STEP);
+  if (n < 1) n = 1;
+  int px = x0, py = y0;
+  for (int k = 1; k <= n; k++) {
+    int qx = x0 + dx * k / n, qy = y0 + dy * k / n;
+    float mx = (px + qx) * 0.5f - RADAR_CX, my = RADAR_CX - (py + qy) * 0.5f;
+    float deg = atan2f(mx, my) * 57.29578f;
+    if (deg < 0) deg += 360.0f;
+    CoastSeg c{(int16_t) px, (int16_t) py, (int16_t) qx, (int16_t) qy,
+               (int16_t) (LV_MIN(px, qx) - 4), (int16_t) (LV_MIN(py, qy) - 4),   // 亮線 4px 的範圍
+               (int16_t) (LV_MAX(px, qx) + 4), (int16_t) (LV_MAX(py, qy) + 4),
+               (uint16_t) ((int) (deg * 10.0f) % 3600)};
+    g_coast.push_back(c);
+    px = qx; py = qy;
+  }
+}
+
 
 inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
                                bool map_show, bool echo_show, uint8_t atc_layers) {
@@ -1319,7 +1346,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       lv_draw_line_dsc_t dsc;
       lv_draw_line_dsc_init(&dsc);
       dsc.color = lv_color_hex(COAST_FLOOR);   // 舊格式沒有分隔種類:當海岸線
-      dsc.width = 2;                           // 海岸線 2px(比較顯眼);其他邊界 1px
+      dsc.width = 2;                           // 海岸線底色 2px;被掃到時覆蓋層畫成 3px 亮線(sweep_fx.h)
       dsc.opa = LV_OPA_COVER;
       float r2 = rng * rng;
       bool have_prev = false;
@@ -1348,16 +1375,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
         if (have_prev && (d2 <= r2 || pd2 <= r2)) {
           lv_point_t seg[2] = {prev, p};
           lv_canvas_draw_line(cv, seg, 2, &dsc);
-          if (cur_kind == 0) {
-            float mx = (prev.x + p.x) * 0.5f - RADAR_CX, my = RADAR_CX - (prev.y + p.y) * 0.5f;
-            float deg = atan2f(mx, my) * 57.29578f;
-            if (deg < 0) deg += 360.0f;
-            CoastSeg c{(int16_t) prev.x, (int16_t) prev.y, (int16_t) p.x, (int16_t) p.y,
-                       (int16_t) (LV_MIN(prev.x, p.x) - 2), (int16_t) (LV_MIN(prev.y, p.y) - 2),
-                       (int16_t) (LV_MAX(prev.x, p.x) + 2), (int16_t) (LV_MAX(prev.y, p.y) + 2),
-                       (uint16_t) ((int) (deg * 10.0f) % 3600)};
-            g_coast.push_back(c);
-          }
+          if (cur_kind == 0) coast_add(prev.x, prev.y, p.x, p.y);
         }
         prev = p;
         pd2 = d2;
