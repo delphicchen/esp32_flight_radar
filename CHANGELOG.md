@@ -3,7 +3,9 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.5.3] — 2026-12-01
+
+The P4 gets the same changes in v1.5.3-p4.
 
 ### Added
 
@@ -17,6 +19,9 @@ out first, because that is the part that costs you time.
 - **Longer sweep trail:** the fading fan behind the sweep line is now 10° instead of 6°. Each frame
   now redraws only the thin strips where the fan's brightness steps move, so the longer trail
   costs slightly less than the old one (white-label 800×480: 33 FPS, CPU 47–77% vs 50–80%).
+- **Coastlines light up in radar-phosphor colours:** a blue-white flash as the sweep passes (the
+  same flash as aircraft), fading through yellow-green back to the dim map colour, like the P7
+  phosphor of a real PPI scope. Before, they flashed a warm yellow.
 
 ### Fixed
 
