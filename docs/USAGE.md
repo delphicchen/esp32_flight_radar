@@ -196,6 +196,21 @@ automation:
 
 You can also just open the URL in a browser. If the colors come out wrong (red/blue swapped), set `SHOT_SWAP_BYTES` to `1` in `radar_fetch.h` and re-flash.
 
+## Location presets
+
+Save up to six locations (latitude, longitude and range) and switch between them.
+
+- **On the panel:** open the coordinates screen. The **PRESET** list next to LAT/LON fills the
+  fields with a saved location; press **SET** to go there. **SAVE** stores what is in the fields
+  into the selected preset (or the first empty one when none is selected). **DEL** removes it.
+- **In the web UI / Home Assistant:** *Location Preset* switches right away. *Save Location As*
+  stores the current location into preset 1–6. *Location Preset Name* renames the current preset;
+  clear it to delete the preset. Refresh the web page to see a new name in the list.
+- New presets are named after the nearest airport within 50 km (for example `VHHH`), or after the
+  coordinates when there is none.
+- Only the coordinates are saved. After switching, flights and weather update within seconds, but
+  the map outline downloads again (30 s to 2 min).
+
 ## Using it outside Taiwan
 
 **You do not need to do anything for the map.** The firmware downloads the map tiles covering your own
@@ -442,6 +457,17 @@ automation:
 ```
 
 也可以直接用瀏覽器開那個網址。若截圖顏色不對(紅藍對調),把 `radar_fetch.h` 的 `SHOT_SWAP_BYTES` 改成 `1` 重新燒錄。
+
+## 預設地點
+
+最多存 6 組地點(經緯度與範圍),隨時切換。
+
+- **面板:** 打開座標設定頁,LAT/LON 右邊的 **PRESET** 下拉會把存好的座標填進欄位,按 **SET**
+  生效。**SAVE** 把欄位裡的座標存進目前選的那組(沒選就存到第一個空格),**DEL** 刪除。
+- **網頁 / Home Assistant:** *Location Preset* 選了立刻切換;*Save Location As* 把目前座標存進
+  第 1~6 組;*Location Preset Name* 改目前那組的名稱,清空即刪除。改名後重新整理網頁才會看到。
+- 新存的地點自動以 50 km 內最近的機場命名(例如 `VHHH`),沒有機場就用座標。
+- 只存座標。切換後航班和天氣幾秒內更新,但海岸線地圖要重新下載(30 秒到 2 分鐘)。
 
 ## 在台灣以外地區使用
 

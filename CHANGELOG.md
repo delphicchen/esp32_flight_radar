@@ -3,6 +3,30 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+
+- **Location presets** (Discussion #18): save up to six locations and switch between them, from
+  the panel (PRESET / SAVE / DEL on the coordinates screen) or from the web UI and Home Assistant
+  (*Location Preset*, *Save Location As*, *Location Preset Name*). Presets are named after the
+  nearest airport. Only the coordinates are stored; the map downloads again after a switch.
+
+### Changed
+
+- **Longer sweep trail:** the fading fan behind the sweep line is now 10° instead of 6°. Each frame
+  now redraws only the thin strips where the fan's brightness steps move, so the longer trail
+  costs slightly less than the old one (white-label 800×480: 33 FPS, CPU 47–77% vs 50–80%).
+
+### Fixed
+
+- **A clock-page slot set to OUTDOOR PRES went back to AUTO after every restart** (#23).
+- **The map could take five minutes or more to appear after a fresh install** (#23). If the
+  download request is dropped at boot it is sent again right away, and a download that gets
+  nothing retries after one minute instead of five.
+- **A map with a tile that failed to download stayed incomplete.** It is now shown as-is and the
+  missing tiles are fetched again (up to three tries, and again after a restart).
+
 ## [v1.5.2] — 2026-11-30
 
 The P4 gets the same changes, plus everything from v1.5.1, in v1.5.2-p4.

@@ -5069,6 +5069,8 @@ lvgl:
                   lv_obj_set_style_border_color((lv_obj_t *) id(ta_lon), lv_color_hex(0x006030), 0);
                   lv_obj_set_style_border_color((lv_obj_t *) id(ta_rng), lv_color_hex(0x006030), 0);
                   lv_obj_set_style_border_color((lv_obj_t *) id(ta_poll), lv_color_hex(0x006030), 0);
+                  id(preset_sync).execute();   // #18 下拉顯示目前座標所屬的那組
+                  lv_label_set_text(id(preset_save_l), "SAVE");
               - lvgl.page.show: settings_page
         - line:
             points: ["613, 245", "990, 245"]
@@ -6144,6 +6146,85 @@ lvgl:
             text_font: font_small
             text_color: 0x6E8273
         - label: { x: 38,  y: 370, text: "POLL",  text_font: font_small, text_color: 0x9AE6B4 }
+        # #18 預設地點:下拉選了把座標填進欄位(照原流程按 SET 生效);SAVE 存欄位座標、DEL 刪除
+        - dropdown:
+            id: preset_dd
+            x: 400
+            y: 70
+            width: 165
+            height: 45
+            text_font: font_small
+            text_color: 0x9AE6B4
+            bg_color: 0x0A2416
+            border_width: 1
+            border_color: 0x00A050
+            dropdown_list:
+              bg_color: 0x0A2416
+              text_color: 0x9AE6B4
+              text_font: font_small
+              border_width: 1
+              border_color: 0x006030
+              radius: 6
+              selected:
+                bg_color: 0x00C060
+                text_color: 0x04180C
+            options:
+              - "PRESET"
+            on_value:
+              - lambda: |-
+                  int k = (int) x - 1;
+                  if (!preset::used(k)) return;
+                  char b[16];
+                  snprintf(b, sizeof(b), "%.4f", preset::g_t.lat[k]);
+                  lv_textarea_set_text((lv_obj_t *) id(ta_lat), b);
+                  snprintf(b, sizeof(b), "%.4f", preset::g_t.lon[k]);
+                  lv_textarea_set_text((lv_obj_t *) id(ta_lon), b);
+                  snprintf(b, sizeof(b), "%.0f", preset::g_t.rng[k] * (id(units_imperial) ? 0.6214f : 1.0f));
+                  lv_textarea_set_text((lv_obj_t *) id(ta_rng), b);
+        - button:
+            x: 400
+            y: 125
+            width: 78
+            height: 45
+            radius: 4
+            bg_color: 0x040C08
+            border_width: 1
+            border_color: 0x00A050
+            widgets:
+              - label: { id: preset_save_l, align: CENTER, text: "SAVE", text_font: font_small, text_color: 0x00C060 }
+            on_click:
+              - lambda: |-
+                  int sel = (int) lv_dropdown_get_selected(id(preset_dd)->obj);
+                  float la = atof(lv_textarea_get_text((lv_obj_t *) id(ta_lat)));
+                  float lo = atof(lv_textarea_get_text((lv_obj_t *) id(ta_lon)));
+                  float rg = atof(lv_textarea_get_text((lv_obj_t *) id(ta_rng)));
+                  if (id(units_imperial)) rg *= 1.6093f;   // 英制輸入(mi)→ 內部 km
+                  if (la < -90 || la > 90 || lo < -180 || lo > 180 || rg < 10 || rg > 500) return;
+                  int k = sel > 0 ? sel - 1 : preset::first_free();   // PRESET(未選)→ 第一個空格
+                  if (k < 0) { lv_label_set_text(id(preset_save_l), "FULL"); return; }
+                  preset::put(k, la, lo, rg);
+                  id(preset_sync).execute();
+                  lv_dropdown_set_selected(id(preset_dd)->obj, k + 1);
+                  lv_label_set_text(id(preset_save_l), "SAVED");
+        - button:
+            x: 487
+            y: 125
+            width: 78
+            height: 45
+            radius: 4
+            bg_color: 0x040C08
+            border_width: 1
+            border_color: 0x00A050
+            widgets:
+              - label: { align: CENTER, text: "DEL", text_font: font_small, text_color: 0x00C060 }
+            on_click:
+              - lambda: |-
+                  int sel = (int) lv_dropdown_get_selected(id(preset_dd)->obj);
+                  if (sel <= 0) return;
+                  preset::del(sel - 1);
+                  id(preset_sync).execute();
+                  lv_dropdown_set_selected(id(preset_dd)->obj, 0);
+                  lv_label_set_text(id(preset_save_l), "SAVE");
         - textarea:
             <<: *ta_style
             id: ta_poll
