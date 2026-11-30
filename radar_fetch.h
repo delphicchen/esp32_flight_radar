@@ -1058,6 +1058,8 @@ inline const char MAPS_BASE[] = "https://delphicchen.github.io/flight-radar-maps
 
 inline volatile bool g_maps_ready = false;   // true=分割區有新地圖待主迴圈載入
 inline volatile bool g_maps_busy = false;
+inline volatile bool g_maps_partial = false;   // 隨 g_maps_ready:有格子沒抓到,主迴圈不記成功 key、稍後補抓
+inline volatile bool g_maps_retry = false;     // 一格都沒抓到:主迴圈 1 分鐘後重試,不等 5 分鐘(#23)
 // 給 UI 顯示進度用。分母只用「格數」而不是位元組總量 —— 每格大小不一、海上的格
 // 子甚至不存在(404),總量要全部抓完才知道。先發 HEAD 問大小會讓請求數翻倍,
 // 為了一個進度條不划算。格數則是一開始就算得出來的,不會出現假進度。
@@ -1122,7 +1124,7 @@ inline void do_maps(const Job &j) {
   }
 
   size_t at = 0;
-  int n = 0, http_fail = 0;
+  int n = 0, http_fail = 0;   // http_fail:逾時/非 200/驗證不過 —— 404(海上)不算
   for (auto &c : cells) {
     std::string url = std::string(MAPS_BASE) + "/L" + std::to_string(level) + "/" +
                       maps_cell_name(c.first, c.second) + ".bin";
@@ -1135,6 +1137,7 @@ inline void do_maps(const Job &j) {
     if (!maptiles::validate((const uint8_t *) blob.data(), blob.size())) {
       ESP_LOGW("radar_bg", "maps: %s failed validation (%d bytes)",
                url.c_str(), (int) blob.size());
+      http_fail++;
       continue;
     }
     if (at + blob.size() + sizeof(maptiles::StoreHeader) > part->size) break;
@@ -1153,17 +1156,20 @@ inline void do_maps(const Job &j) {
     // 一格都沒拿到就不要蓋掉舊地圖 —— 分割區已經抹掉了,但不補 complete 旗標,
     // 讀取端會當成沒有地圖,下次連上網再重試。
     ESP_LOGW("radar_bg", "maps: nothing downloaded (%d http failures)", http_fail);
+    if (http_fail > 0) g_maps_retry = true;
     g_maps_busy = false;
     return;
   }
-  if (!maptiles::store_finalize(part, (uint8_t) n, (uint32_t) at)) {
+  if (!maptiles::store_finalize(part, (uint8_t) n, (uint32_t) at, http_fail > 0)) {
     ESP_LOGE("radar_bg", "maps: finalize failed");
     g_maps_busy = false;
     return;
   }
-  ESP_LOGI("radar_bg", "maps: stored %d tiles (%u bytes) L%d for %.3f,%.3f r=%.0fkm",
-           n, (unsigned) at, level, j.lat, j.lon, j.range);
+  ESP_LOGI("radar_bg", "maps: stored %d tiles (%u bytes) L%d for %.3f,%.3f r=%.0fkm%s",
+           n, (unsigned) at, level, j.lat, j.lon, j.range,
+           http_fail > 0 ? " -- PARTIAL, will retry" : "");
   xSemaphoreTake(mtx(), portMAX_DELAY);
+  g_maps_partial = http_fail > 0;
   g_maps_ready = true;
   xSemaphoreGive(mtx());
   g_maps_busy = false;
@@ -1212,11 +1218,14 @@ inline void request_echo(float lat, float lon, float range) {
   if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;
 }
 
-inline void request_maps(float lat, float lon, float range) {
-  if (g_maps_busy) return;            // 一次只跑一輪,避免重複下載
+// 回傳 false = 沒排進去(佇列滿)。開機時航班/天氣/回波/時區同時排隊,深度 4
+// 常滿;呼叫端不能把這次當成「試過了」,否則要白等 5 分鐘才再送(#23)。
+inline bool request_maps(float lat, float lon, float range) {
+  if (g_maps_busy) return true;       // 一次只跑一輪,避免重複下載
   ensure_task();
   Job *j = new Job{8, "", "", "", lat, lon, range};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;
+  if (xQueueSend(queue(), &j, 0) != pdTRUE) { delete j; return false; }
+  return true;
 }
 
 inline void request_weather(float lat, float lon) {

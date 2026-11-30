@@ -49,6 +49,7 @@ esphome:
     #  - "-DLV_DRAW_THREAD_STACK_SIZE=32768"
   includes:
     - map_tiles.h          # 取代 map_data.h:地圖改成執行期從 maps 分割區載入
+    - presets.h            # discussion #18 預設地點(PLAN_PRESETS.md)
     - aircraft_db.h        # 產生器:tools/make_aircraft_db.py(機型輪廓 + 規格表)
     - tz_db.h              # 產生器:tools/make_tz_db.py(時區 AUTO 用的 IANA→POSIX 表)
     - radar_fetch.h
@@ -69,7 +70,8 @@ esphome:
             // 已經有地圖就把節流 key 補起來 —— maps_key 是 RAM global、開機歸零,
             // 不補的話每次重開機都會把同一份圖磚重抓一遍(實機上實際發生過)。
             // 圖資版次較舊(伺服器上的圖磚改過):照樣顯示,但不補 key,連上網後背景重抓一次
-            if (maptiles::stored_rev >= maptiles::MAPS_REV) {
+            // 缺格的存檔(stored_partial)同樣不補 key,連上網後重抓補齊
+            if (maptiles::stored_rev >= maptiles::MAPS_REV && !maptiles::stored_partial) {
               char k[48];
               snprintf(k, sizeof(k), "%.1f,%.1f,L%d", maptiles::stored_lat,
                        maptiles::stored_lon, (int) maptiles::stored_level);
@@ -87,6 +89,16 @@ esphome:
           id(rtc_time).set_timezone(radar_bg::tz_posix(id(tz_sel)));
           lv_dropdown_set_selected(id(tz_dd)->obj, id(tz_sel));
           id(tz_select).publish_state((size_t) id(tz_sel));   // 網頁的 Timezone 也同步
+          // #18 預設地點:NVS → 選項字串;網頁 select 的選項改指向 presets.h 的固定緩衝
+          preset::load();
+          {
+            esphome::FixedVector<const char *> v;
+            v.init(preset::N + 1);
+            for (int i = 0; i <= preset::N; i++) v.push_back(preset::g_opt[i]);
+            id(preset_sel).traits.set_options(v);
+          }
+          preset::g_ready = true;
+          id(preset_sync).execute();
           // #24 時鐘頁:NVS 的格數/各格指定 → 執行期陣列 + 網頁下拉,並建立卡片
           {
             int P[6] = { id(shub_p0), id(shub_p1), id(shub_p2), id(shub_p3), id(shub_p4), id(shub_p5) };
@@ -94,7 +106,7 @@ esphome:
                                       id(shub_slot3_sel), id(shub_slot4_sel), id(shub_slot5_sel) };
             id(shub_pin).assign(6, 0);
             for (int i = 0; i < 6; i++) {
-              if (P[i] < 0 || P[i] > 10) P[i] = 0;
+              if (P[i] < 0 || P[i] > shub::KEY_N) P[i] = 0;   // KEY_N=11 是 OUTDOOR PRES;寫死 10 會讓它每次開機被歸回 AUTO(#23)
               id(shub_pin)[i] = P[i];
               SS[i]->publish_state((size_t) P[i]);
             }
@@ -381,6 +393,17 @@ time:
 # 全部存 NVS,斷電保留,改了不用重編韌體
 text:
   - platform: template
+    name: Location Preset Name   # #18 改「目前選中那組」的名稱;清空 = 刪除該組
+    id: preset_name
+    mode: text
+    max_length: 15
+    entity_category: config
+    set_action:
+      - lambda: |-
+          int i = preset::match(id(home_lat).state, id(home_lon).state, id(radar_range).state);
+          if (i >= 0) preset::rename(i, x);
+      - script.execute: preset_sync
+  - platform: template
     name: OpenSky Client ID
     id: opensky_client_id
     mode: text
@@ -592,6 +615,7 @@ number:
     restore_value: true
     entity_category: config
     on_value:
+      - script.execute: preset_sync
       - lambda: |-
           if (millis() < 5000) return;
           // 舊回波的比例/位置已不對,底圖先不疊回波;新圖磚下載完成再重建
@@ -613,6 +637,7 @@ number:
     restore_value: true
     entity_category: config
     on_value:
+      - script.execute: preset_sync
       - lambda: |-
           if (millis() < 5000) return;
           // 舊回波的比例/位置已不對,底圖先不疊回波;新圖磚下載完成再重建
@@ -635,6 +660,7 @@ number:
     restore_value: true
     entity_category: config
     on_value:
+      - script.execute: preset_sync
       - lambda: |-
           if (millis() < 5000) return;
           // 舊回波的比例/位置已不對,底圖先不疊回波;新圖磚下載完成再重建
@@ -675,6 +701,32 @@ number:
 # radar_bg::tz_posix()。螢幕那邊改了會在 tz_dd 的 on_value 回推 publish_state。
 # (#17:使用者從網頁找不到時區設定,時鐘一直停在預設的台北時間)
 select:
+  # #18 預設地點:選了就套用座標/半徑。選項在開機時改指向 presets.h 的緩衝("1 VHHH" 這種)
+  - platform: template
+    name: Location Preset
+    id: preset_sel
+    options: ["-", "1", "2", "3", "4", "5", "6"]
+    set_action:
+      - lambda: |-
+          auto i = id(preset_sel).index_of(x);
+          if (!i.has_value() || *i == 0 || !preset::used((int) *i - 1)) return;
+          int k = (int) *i - 1;
+          auto a = id(home_lat).make_call(); a.set_value(preset::g_t.lat[k]); a.perform();
+          auto b = id(home_lon).make_call(); b.set_value(preset::g_t.lon[k]); b.perform();
+          auto c = id(radar_range).make_call(); c.set_value(preset::g_t.rng[k]); c.perform();
+      - script.execute: preset_sync
+  - platform: template
+    name: Save Location As       # 把目前座標/半徑存進第 N 組(自動命名;該組已有名稱就保留)
+    id: preset_save_sel
+    entity_category: config
+    options: ["-", "1", "2", "3", "4", "5", "6"]
+    set_action:
+      - lambda: |-
+          auto i = id(preset_save_sel).index_of(x);
+          if (i.has_value() && *i > 0)
+            preset::put((int) *i - 1, id(home_lat).state, id(home_lon).state, id(radar_range).state);
+          id(preset_save_sel).publish_state((size_t) 0);
+      - script.execute: preset_sync
   - platform: template
     name: Timezone
     id: tz_select
@@ -1279,6 +1331,16 @@ script:
           if (url.empty()) url = "http://homeassistant.local:8123";
           radar_bg::request_ctl_states(url, id(ha_token).state, ids);
 
+  - id: preset_sync            # #18 目前座標 → 網頁 select / 名稱 / 面板下拉同步
+    mode: queued
+    then:
+      - lambda: |-
+          if (!preset::g_ready) return;   // 開機還原數值時 LVGL / 選項還沒好
+          int i = preset::match(id(home_lat).state, id(home_lon).state, id(radar_range).state);
+          id(preset_sel).publish_state((size_t) (i + 1));
+          id(preset_name).publish_state(i >= 0 ? preset::g_t.name[i] : "");
+          lv_dropdown_set_options(id(preset_dd)->obj, preset::g_dd);
+          lv_dropdown_set_selected(id(preset_dd)->obj, i + 1);
   - id: shub_refresh           # #24 時鐘頁:重排 + 刷新(頁面不在畫面上就跳過)
     mode: single
     then:
@@ -1766,8 +1828,15 @@ interval:
                 (id(maps_try_ms) == 0 || millis() - id(maps_try_ms) > 300000)) {
               id(maps_try_ms) = millis();
               id(maps_key_try) = key;
-              radar_bg::request_maps(id(home_lat).state, id(home_lon).state,
-                                     id(radar_range).state);
+              // 佇列滿沒排進去:不算嘗試,下一輪再送
+              if (!radar_bg::request_maps(id(home_lat).state, id(home_lon).state,
+                                          id(radar_range).state))
+                id(maps_try_ms) = 0;
+            }
+            // 一格都沒抓到(多半是剛連上網或熱點模式):1 分鐘後重試,不等 5 分鐘
+            if (radar_bg::g_maps_retry) {
+              radar_bg::g_maps_retry = false;
+              id(maps_try_ms) = millis() - 240000;
             }
           }
           // 下載中在 INITIALIZING 下面那行顯示進度。分母是格數不是位元組(見
@@ -1790,7 +1859,10 @@ interval:
             xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
             radar_bg::g_maps_ready = false;
             xSemaphoreGive(radar_bg::mtx());
-            id(maps_key) = id(maps_key_try);   // 只有成功才算數
+            // 只有成功才算數。缺格:先顯示抓到的部分,5 分鐘後重抓補齊;
+            // 每次開機最多補 3 次,避免某格一直失敗時無限重抓燒流量
+            static int part_tries = 0;
+            if (!radar_bg::g_maps_partial || ++part_tries >= 3) id(maps_key) = id(maps_key_try);
             // 載入在主迴圈做,不在背景 task —— 繪製程式碼直接讀 maptiles 的
             // vector,在 task 裡改會與繪製打架。
             maptiles::load_from_partition();

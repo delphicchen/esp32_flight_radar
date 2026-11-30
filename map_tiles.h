@@ -50,6 +50,9 @@ static const uint16_t FORMAT_VERSION = 1;
 //   1 = 台灣縣市界改標成種類 3(原本是 0,跟海岸線分不開;v1.5.1 的海岸線餘暉需要)
 static const uint8_t MAPS_REV = 1;
 static const uint16_t FLAG_COMPLETE = 1;
+// 有格子下載失敗(逾時/驗證不過)但其餘存好了:照樣顯示,開機後不補節流 key、
+// 連上網再重抓(#23)。0xFFFF → 0x0003 一樣只把 1 改 0,不必再抹除。
+static const uint16_t FLAG_PARTIAL = 3;
 static const size_t HEADER_SIZE = 64;
 
 // Section indices in the tile header's offset/length table.
@@ -86,6 +89,7 @@ inline bool loaded = false;               // false = no map yet (nothing drawn)
 inline float stored_lat = NAN, stored_lon = NAN;
 inline uint8_t stored_level = 0;
 inline uint8_t stored_rev = 0;   // 存檔的圖資版次(MAPS_REV)
+inline bool stored_partial = false;   // 存檔缺格(FLAG_PARTIAL),開機後要重抓補齊
 inline int stored_tiles = 0;   // 成功解析的圖磚數,給設定頁顯示用
 
 // Bumped whenever the arrays change. radar_rebuild_base() caches the rendered
@@ -269,10 +273,10 @@ inline bool load_from_partition() {
   }
   StoreHeader h{};
   if (esp_partition_read(part, 0, &h, sizeof(h)) != ESP_OK) return false;
-  // complete must be exactly 1. Erased flash reads 0xFFFF, and the downloader
+  // complete must be exactly 1 (or 3 = partial). Erased flash reads 0xFFFF, and the downloader
   // leaves it that way until every tile is written, so `!h.complete` would let
   // a half-finished store through.
-  if (h.magic != MAGIC || (h.version & 0xFF) != FORMAT_VERSION || h.complete != FLAG_COMPLETE) {
+  if (h.magic != MAGIC || (h.version & 0xFF) != FORMAT_VERSION || (h.complete != FLAG_COMPLETE && h.complete != FLAG_PARTIAL)) {
     ESP_LOGI(TAG, "no stored map yet");
     return false;
   }
@@ -309,6 +313,7 @@ inline bool load_from_partition() {
   finish();
   stored_lat = h.lat; stored_lon = h.lon; stored_level = h.level;
   stored_rev = (uint8_t) (h.version >> 8);
+  stored_partial = h.complete == FLAG_PARTIAL;
   stored_tiles = good;
   ESP_LOGI(TAG, "map: %d/%d tiles, %u outline pts, %u airports, %u airspaces "
                 "(for %.3f,%.3f r=%ukm L%u)",
@@ -357,14 +362,15 @@ inline bool store_append(const esp_partition_t *part, size_t at,
   return esp_partition_write(part, sizeof(StoreHeader) + at, data, len) == ESP_OK;
 }
 
-inline bool store_finalize(const esp_partition_t *part, uint8_t ntiles, uint32_t total_len) {
+inline bool store_finalize(const esp_partition_t *part, uint8_t ntiles, uint32_t total_len,
+                           bool partial = false) {
   // ntiles/total_len are still 0xFF from the erase, so they can be written now
   // (all 1 -> 0), and `complete` goes last of all.
   if (esp_partition_write(part, offsetof(StoreHeader, ntiles), &ntiles, 1) != ESP_OK)
     return false;
   if (esp_partition_write(part, offsetof(StoreHeader, total_len), &total_len, 4) != ESP_OK)
     return false;
-  const uint16_t done = FLAG_COMPLETE;
+  const uint16_t done = partial ? FLAG_PARTIAL : FLAG_COMPLETE;
   return esp_partition_write(part, offsetof(StoreHeader, complete), &done, 2) == ESP_OK;
 }
 #endif  // MAPTILES_HOST_TEST
