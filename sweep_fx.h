@@ -185,9 +185,9 @@ inline int level_of(int d) {
 inline lv_color_t color_of(int lv) {
   // 底色 0x7A7248 → 亮的白黃 0xFFF8C8;掃描線關掉時用地圖原本的海岸線色
   if (g_static) return lv_color_hex(0xD8C878);
-  float b = BRIGHT[lv];
-  return lv_color_make((uint8_t) (0x7A + (0xFF - 0x7A) * b), (uint8_t) (0x72 + (0xF8 - 0x72) * b),
-                       (uint8_t) (0x48 + (0xC8 - 0x48) * b));
+  // P7 磷光體:剛被掃到是藍白閃光(同飛機的閃光色),接著退成黃綠長餘暉,最後回底色 0x7A7248(底圖)
+  static const uint32_t P7[NB - 1] = {0xE8FFFF, 0xB8F040, 0x8CB040};
+  return lv_color_hex(P7[lv]);
 }
 
 // 扇形第 k 片(0 = 緊貼掃描線)的顏色與透明度
