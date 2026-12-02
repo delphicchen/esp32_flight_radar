@@ -66,14 +66,9 @@ esphome:
           id(rtc_time).set_timezone(radar_bg::tz_posix(id(tz_sel)));
           lv_dropdown_set_selected(id(tz_dd)->obj, id(tz_sel));
           id(tz_select).publish_state((size_t) id(tz_sel));   // 網頁的 Timezone 也同步
-          // #18 預設地點:NVS → 選項字串;網頁 select 的選項改指向 presets.h 的固定緩衝
+          // #18 預設地點:NVS → 面板下拉/清單字串。網頁 select 的選項固定 "1".."6"
+          // (網頁/HA 只在連線時抓一次選項,執行期改名會讓舊選項送不進來)
           preset::load();
-          {
-            esphome::FixedVector<const char *> v;
-            v.init(preset::N + 1);
-            for (int i = 0; i <= preset::N; i++) v.push_back(preset::g_opt[i]);
-            id(preset_sel).traits.set_options(v);
-          }
           preset::g_ready = true;
           id(preset_sync).execute();
           // #24 時鐘頁:NVS 的格數/各格指定 → 執行期陣列 + 網頁下拉,並建立卡片
@@ -684,7 +679,7 @@ number:
 select:
   # #18 預設地點:選了就套用座標/半徑。選項在開機時改指向 presets.h 的緩衝("1 VHHH" 這種)
   - platform: template
-    name: Location Preset
+    name: Location Preset        # 選項固定編號,名稱見 Location Presets
     id: preset_sel
     options: ["-", "1", "2", "3", "4", "5", "6"]
     set_action:
@@ -1339,8 +1334,15 @@ script:
           int i = preset::match(id(home_lat).state, id(home_lon).state, id(radar_range).state);
           id(preset_sel).publish_state((size_t) (i + 1));
           id(preset_name).publish_state(i >= 0 ? preset::g_t.name[i] : "");
-          lv_dropdown_set_options(id(preset_dd)->obj, preset::g_dd);
-          lv_dropdown_set_selected(id(preset_dd)->obj, i + 1);
+          id(preset_list_ts).publish_state(preset::g_list);
+          // 清單打開時 LVGL 的清單 label 直接指著舊選項字串,換選項會釋放它(畫出亂碼/空白)
+          // → 內容沒變就不換;要換先把清單關掉
+          lv_obj_t *dd = id(preset_dd)->obj;
+          if (strcmp(lv_dropdown_get_options(dd), preset::g_dd) != 0) {
+            if (lv_dropdown_is_open(dd)) lv_dropdown_close(dd);
+            lv_dropdown_set_options(dd, preset::g_dd);
+          }
+          lv_dropdown_set_selected(dd, i + 1);
   - id: shub_refresh           # #24 時鐘頁:重排 + 刷新(頁面不在畫面上就跳過)
     mode: single
     then:
@@ -1701,6 +1703,11 @@ sensor:
     lambda: 'return isens::value(shub::CO2);'
 
 text_sensor:
+  # #18 預設地點一覽(網頁 select 只顯示 1..6,名稱看這裡)
+  - platform: template
+    name: Location Presets
+    id: preset_list_ts
+    entity_category: config
   # 時鐘頁 CTRL 診斷:HA 回報的原始屬性 / 最後一次服務呼叫(使用者回報問題時看這兩個)
   - platform: template
     name: Control States
