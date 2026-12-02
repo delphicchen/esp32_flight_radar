@@ -3,6 +3,21 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.5.4] — 2026-12-02
+
+Prebuilt image for the P4 (`v1.5.4-p4`). The S3 boards get the same changes as v1.5.4.
+
+### Fixed
+
+- **Location presets** (Discussion #18):
+  - The panel's PRESET list could go blank or show garbage when the presets changed while the list
+    was open.
+  - Presets saved less than a minute before a restart or power cut were lost; they are now written
+    to flash right away.
+  - Picking a preset in the web UI did nothing after a preset had been renamed, because the page
+    still sent the old name. The web *Location Preset* list now shows the numbers 1–6, and the new
+    *Location Presets* entry lists their names.
+
 ## [v1.5.3] — 2026-12-01
 
 Prebuilt image for the P4 (`v1.5.3-p4`). The S3 boards get the same changes as v1.5.3.

@@ -116,9 +116,10 @@ Save up to six locations (latitude, longitude and range) and switch between them
 - **On the panel:** open the coordinates screen. The **PRESET** list next to LAT/LON fills the
   fields with a saved location; press **SET** to go there. **SAVE** stores what is in the fields
   into the selected preset (or the first empty one when none is selected). **DEL** removes it.
-- **In the web UI / Home Assistant:** *Location Preset* switches right away. *Save Location As*
-  stores the current location into preset 1–6. *Location Preset Name* renames the current preset;
-  clear it to delete the preset. Refresh the web page to see a new name in the list.
+- **In the web UI / Home Assistant:** *Location Presets* lists what is saved in 1–6.
+  *Location Preset* switches to that number right away. *Save Location As* stores the current
+  location into preset 1–6. *Location Preset Name* renames the preset you are currently at
+  (it is empty when the current location is not a preset); clear it to delete the preset.
 - New presets are named after the nearest airport within 50 km (for example `VHHH`), or after the
   coordinates when there is none.
 - Only the coordinates are saved. After switching, flights and weather update within seconds, but
@@ -303,8 +304,9 @@ automation:
 
 - **面板:** 打開座標設定頁,LAT/LON 右邊的 **PRESET** 下拉會把存好的座標填進欄位,按 **SET**
   生效。**SAVE** 把欄位裡的座標存進目前選的那組(沒選就存到第一個空格),**DEL** 刪除。
-- **網頁 / Home Assistant:** *Location Preset* 選了立刻切換;*Save Location As* 把目前座標存進
-  第 1~6 組;*Location Preset Name* 改目前那組的名稱,清空即刪除。改名後重新整理網頁才會看到。
+- **網頁 / Home Assistant:** *Location Presets* 列出 1~6 組存了什麼;*Location Preset* 選編號
+  立刻切換;*Save Location As* 把目前座標存進第 1~6 組;*Location Preset Name* 改「目前所在」那組
+  的名稱(目前座標不屬於任何一組時是空的),清空即刪除。
 - 新存的地點自動以 50 km 內最近的機場命名(例如 `VHHH`),沒有機場就用座標。
 - 只存座標。切換後航班和天氣幾秒內更新,但海岸線地圖要重新下載(30 秒到 2 分鐘)。
 

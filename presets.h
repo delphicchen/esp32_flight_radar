@@ -24,10 +24,10 @@ struct Tab {
 
 inline Tab g_t;
 inline esphome::ESPPreferenceObject g_pref;
-// 網頁 select 的選項字串:位址固定,開機時 traits.set_options() 指過來一次,
-// 之後改名只改內容。[0] = "-"(目前座標不在任何一組)
+// 各組的顯示字串("1 VHHH" / "1 ---"),[0] = "-"(目前座標不在任何一組)
 inline char g_opt[N + 1][NAME_LEN + 4];
 inline char g_dd[(N + 1) * (NAME_LEN + 4)];  // 面板下拉的選項("\n" 分隔,同 g_opt)
+inline char g_list[N * (NAME_LEN + 6)];      // 網頁 Location Presets 一覽("1 VHHH, 2 ---, ...")
 
 inline bool g_ready = false;              // load() + select 選項就緒後才同步 UI
 
@@ -44,6 +44,11 @@ inline void rebuild_strings() {
     strncat(g_dd, "\n", sizeof(g_dd) - strlen(g_dd) - 1);
     strncat(g_dd, g_opt[i], sizeof(g_dd) - strlen(g_dd) - 1);
   }
+  g_list[0] = 0;
+  for (int i = 1; i <= N; i++) {
+    if (i > 1) strncat(g_list, ", ", sizeof(g_list) - strlen(g_list) - 1);
+    strncat(g_list, g_opt[i], sizeof(g_list) - strlen(g_list) - 1);
+  }
 }
 
 inline void load() {
@@ -58,6 +63,8 @@ inline void load() {
 
 inline void save() {
   g_pref.save(&g_t);
+  // ESPHome 預設 1 分鐘才寫 flash,存完馬上斷電/重開會整組遺失 → 立刻寫(很少存,不傷 flash)
+  esphome::global_preferences->sync();
   rebuild_strings();
 }
 
