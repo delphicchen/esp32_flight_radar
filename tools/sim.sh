@@ -13,6 +13,7 @@
 #   tools/sim.sh --record 12 --fast      錄影不等真實時間(資料不會更新;只拍掃描線時用)
 #   tools/sim.sh --script sim/demo/x.txt 照腳本點畫面 / 改設定 / 截圖 / 錄影(格式見 sim/sim_host.h 的 simscript)
 #   tools/sim.sh --ha                    背景開假的 Home Assistant(tools/sim_ha.py,127.0.0.1:8123)
+#   tools/sim.sh --echo 22.63,120.30     背景開合成雨區回波(tools/sim_echo.py),以該點為中心;晴天也拍得到 ECHO
 #   tools/sim.sh --fresh                 用全新的設定開機(暫時的 HOME;不讀也不改 ~/.esphome/prefs 存的)
 #   tools/sim.sh --no-build              直接執行上次編好的程式
 # 輸出在 sim/out/(錄影是無損母帶 .mkv,用 tools/sim_export.sh 轉成 MP4 / GIF / WebP)。
@@ -24,6 +25,7 @@ CFG=radar-sim.yaml
 NAME=flight-radar-sim
 BUILD=1
 HA=0
+ECHO_AT=""
 FRESH=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,10 +40,11 @@ while [ $# -gt 0 ]; do
     --at) IFS=, read -r SIM_LAT SIM_LON SIM_RANGE <<<"$2"; export SIM_LAT SIM_LON SIM_RANGE; shift ;;
     --script) export SIM_SCRIPT="$(realpath "$2")"; shift ;;
     --ha) HA=1 ;;
+    --echo) ECHO_AT="$2"; shift ;;
     --fresh) FRESH=1 ;;
     --headless) export SDL_VIDEODRIVER=offscreen ;;
     --no-build) BUILD=0 ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -60,12 +63,18 @@ BIN=".esphome/build/$NAME/.pioenvs/$NAME/program"
 TMPHOME=""
 cleanup() {
   [ -n "${HA_PID:-}" ] && kill "$HA_PID" 2>/dev/null
+  [ -n "${ECHO_PID:-}" ] && kill "$ECHO_PID" 2>/dev/null
   [ -n "$TMPHOME" ] && rm -rf -- "$TMPHOME"
 }
 trap cleanup EXIT
 if [ "$HA" = 1 ]; then
   python3 tools/sim_ha.py &
   HA_PID=$!
+fi
+if [ -n "$ECHO_AT" ]; then
+  python3 tools/sim_echo.py --center "$ECHO_AT" &
+  ECHO_PID=$!
+  export SIM_ECHO=http://127.0.0.1:8124
 fi
 if [ "$FRESH" = 1 ]; then
   TMPHOME=$(mktemp -d)

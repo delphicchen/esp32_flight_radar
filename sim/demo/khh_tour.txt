@@ -1,9 +1,9 @@
 # 高雄示範(800x480):地圖、ATC、flight strip、HA 感測器、HA 控制、鬧鐘、ECHO,各錄一段母帶。
-#   tools/sim.sh --headless --ha --fresh --script sim/demo/khh_tour.txt
+#   tools/sim.sh --headless --ha --fresh --echo 22.6273,120.3014 --script sim/demo/khh_tour.txt
 #   → sim/out/khh-01-map.mkv … khh-07-echo.mkv(約 3 分鐘,錄影跟真實時間同步)
 #   一定要 --fresh:腳本假設全新設定(MAP / ECHO 開、ATC 關、SENSOR 模式、鬧鐘全關),點的是切換鈕
 # 格式見 sim/sim_host.h 的 simscript。座標是 800x480 的螢幕像素;1024x600 要另外量。
-# HA 是假的(tools/sim_ha.py):一個虛構的高雄住家。
+# HA 是假的(tools/sim_ha.py):一個虛構的高雄住家。雨區回波也是合成的(tools/sim_echo.py)。
 
 # ---- 開機設定(時間 0 = 像已經存好的設定)----
 0 set Home Latitude = 22.6273
@@ -103,11 +103,10 @@
 +0.5 tap 720 30                  # BACK → 時鐘頁
 +1   tap 745 36                  # RADAR → 雷達頁
 
-# ---- 7. ECHO(放最後:大半徑時航班多,背景佇列會滿,HA 清單會回 -2)----
-#      回波是當下真實天氣。錄製這天(2026-12-05)高雄 60km 內沒雨,只在 250km 外有零星陣雨;
-#      下雨天把 250 改回 60 重錄
+# ---- 7. ECHO(放最後:半徑大時航班多,背景佇列會滿,HA 清單會回 -2)----
+#      回波是 --echo 的合成雨區(西邊海上颮線 + 東邊山區雷雨胞);不加 --echo 就是當下真實天氣
 188  tap 582 170                 # ECHO 開(換半徑後背景先抓好新範圍的回波)
-+0.2 set Radar Range = 250
++0.2 set Radar Range = 100
 215  tap 582 170                 # ECHO 關
 216  rec start khh-07-echo
 +1.5 tap 582 170                 # ECHO 開:已抓好的回波立刻疊上

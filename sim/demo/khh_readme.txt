@@ -1,5 +1,5 @@
 # README 用的素材(800x480,高雄):首圖的掃描線動畫、ATC 與大時鐘截圖。其餘截圖取自 khh_tour.txt 的母帶。
-#   tools/sim.sh --headless --ha --fresh --script sim/demo/khh_readme.txt
+#   tools/sim.sh --headless --ha --fresh --echo 22.6273,120.3014 --script sim/demo/khh_readme.txt
 #   → sim/out/khh-hero.mkv(掃描 6 秒一圈,剪 6.0 秒就是無縫循環)、khh-atc-150.png、khh-large-clock.png
 0 set Home Latitude = 22.6273
 0 set Home Longitude = 120.3014

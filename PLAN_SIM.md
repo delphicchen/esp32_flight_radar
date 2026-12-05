@@ -13,8 +13,8 @@ tools/sim.sh --1024                  # 1024x600
 tools/sim.sh --headless --record 20  # 不開視窗,暖機 20 秒後錄 20 秒
 tools/sim.sh --at 22.31,113.91,60    # 換地點(緯度,經度[,半徑])
 tools/sim.sh --http record / replay  # 錄下網路回應 / 離線照順序重播
-tools/sim.sh --headless --ha --fresh --script sim/demo/khh_tour.txt   # 照腳本操作、分段錄影(高雄示範)
-tools/sim.sh --headless --ha --fresh --script sim/demo/khh_readme.txt # README 首圖 / ATC / 大時鐘素材
+tools/sim.sh --headless --ha --fresh --echo 22.6273,120.3014 --script sim/demo/khh_tour.txt    # 分段錄影(高雄示範)
+tools/sim.sh --headless --ha --fresh --echo 22.6273,120.3014 --script sim/demo/khh_readme.txt  # README 首圖 / ATC / 大時鐘
 tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 → MP4 / GIF / WebP
 ```
 輸出在 `sim/out/`;設定存在 `~/.esphome/prefs/flight-radar-sim*.prefs`,跟實機一樣在畫面上改
@@ -60,7 +60,14 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
 - **hook hist**:卡片曲線是實機每分鐘取樣累積的,示範影片沒辦法等 24 小時;這個 hook 依目前值
   補一條日夜起伏的曲線。只有模擬器有。
 
+- **合成回波**(`tools/sim_echo.py`,`--echo 緯度,經度`):晴天也拍得到 ECHO。假扮 RainViewer
+  (`/public/weather-maps.json` + `/v2/radar/sim/512/z/x/y/2/1_1.png`),雨區以該點為中心、用公里定位:
+  西邊海上一條颮線(前緣對流胞 + 後方層狀雨)、東邊山區幾顆雷雨胞、近處零星陣雨;配色照 RainViewer
+  Universal Blue(色號 2)的官方色表。HTTP shim 看到 `SIM_ECHO` 只改送 metadata,圖磚網址取自它回的 host,
+  所以韌體的下載、pngle 解碼、混色都是實機同一條路。`python3 tools/sim_echo.py --tile 7/106/55 > t.png` 可單獨看一塊。
+
 ## README 素材(2026-12-05 換成模擬器輸出)
+- 首圖、ATC、示範影片的回波都是合成的(`--echo`);HA 數值與裝置名稱是假 HA 的虛構住家
 - `docs/radar_sweep.gif`:khh_readme.txt 的 khh-hero,`tools/sim_export.sh … --start 3 --len 6`(6 秒一圈 = 無縫循環)
 - `docs/atc_mode.webp`、`large_clock.webp`:khh_readme.txt 的截圖;`ctrl_page`、`sensor_page`、`alarm_page`、
   `flight_strips.png`:khh_tour.txt 母帶抽格(避開點擊圓圈);`docs/demo.mp4`:7 段母帶串接
@@ -74,4 +81,4 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
 - 沒有 I2C 感測器、喇叭、SD 卡;HA 整合要在畫面上填 HA URL / token 才會連(跟實機一樣)。
 - `--http replay` 放完錄到的回應後會一直給最後一份(飛機靠外插繼續飛);要長片段就錄久一點。
 - 腳本座標是螢幕像素,畫面配置改了就要重量(先用 `shot` 拍下來看);1024x600 要另寫一份。
-- 回波是當下真實天氣;要拍下雨天就在下雨時 `--http record`,之後 `--http replay` 重拍。
+- 不加 `--echo` 時回波是當下真實天氣;`--http replay` 不經過合成回波(只重播錄到的)。

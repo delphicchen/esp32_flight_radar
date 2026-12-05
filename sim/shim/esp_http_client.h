@@ -3,6 +3,7 @@
 //   live    照常連網(預設)
 //   record  照常連網,每個回應依「方法 + 網址 + body」存成 $SIM_REC/<key>/<序號>.http
 //   replay  不連網,照錄製順序回放;放完就一直給最後一份。沒錄過的請求回 -1(= 連不上)
+// SIM_ECHO=http://127.0.0.1:8124:RainViewer 的請求改送到這裡(tools/sim_echo.py 的合成回波)
 // 韌體只用 open → write → fetch_headers → get_status_code → read → close/cleanup 這條路,
 // 這裡在 fetch_headers 時一次做完整個請求,read 從記憶體裡給。
 #include <algorithm>
@@ -173,7 +174,12 @@ inline void perform(esp_http_client *c) {
   std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
   CURL *h = curl_easy_init();
   if (!h) return;
-  curl_easy_setopt(h, CURLOPT_URL, c->url.c_str());
+  // 合成回波:圖磚網址取自 metadata 的 host,所以只要改 metadata 這一個
+  static const char RV[] = "https://api.rainviewer.com";
+  const char *echo = getenv("SIM_ECHO");
+  std::string url = c->url;
+  if (echo && *echo && url.compare(0, sizeof(RV) - 1, RV) == 0) url = echo + url.substr(sizeof(RV) - 1);
+  curl_easy_setopt(h, CURLOPT_URL, url.c_str());
   curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, c->timeout_ms);
   curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 1L);
   curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);

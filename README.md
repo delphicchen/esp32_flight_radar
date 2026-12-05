@@ -11,7 +11,7 @@ Home Assistant 控制面板与闹钟。
 
 **[English](#english) · [繁體中文](#繁體中文) · [简体中文](#简体中文)**
 
-![ESP32 Flight Radar — the radar sweep lighting up the Kaohsiung coastline](docs/radar_sweep.gif)
+![ESP32 Flight Radar — the radar sweep over the Kaohsiung coastline, with rain echo from a squall line offshore (simulated weather)](docs/radar_sweep.gif)
 
 | 🆕 Home Assistant control / 裝置控制 | Flight strips / 航班列表 |
 |---|---|
