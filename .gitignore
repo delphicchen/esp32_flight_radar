@@ -20,3 +20,8 @@ __pycache__/
 
 # 發佈用的韌體產物(tools/build_release.sh),不進版控
 dist/
+
+# 電腦模擬器(PLAN_SIM.md)的產物:截圖 / 錄影、HTTP 錄製、maps 分割區檔
+sim/out/
+sim/rec/
+sim/state/

@@ -1668,6 +1668,7 @@ switch:
 
 sensor:
   - platform: wifi_signal
+    id: wifi_rssi_sensor        # 電腦模擬器(sim/board_sdl.yaml)靠這個 id 把它拿掉
     name: WiFi Signal
     update_interval: 60s
   - platform: uptime

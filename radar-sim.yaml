@@ -1,0 +1,33 @@
+# =============================================================
+# Flight Radar — 電腦模擬器,800x480(推廣截圖 / 動畫用,PLAN_SIM.md)
+# 不是韌體:在 Linux 上開一個 SDL 視窗跑同一份 UI。
+#   tools/sim.sh                 編譯並開視窗(P 截圖、R 錄影)
+#   tools/sim.sh --record 20     無人值守錄 20 秒
+# 尺寸與字級跟 radar.yaml 相同。
+# =============================================================
+
+substitutions:
+  # 掃描線更新間隔:實機 30ms(5B/7B 60ms)。錄影走虛擬時間,每格至少要更新一次掃描線,
+  # 16ms 讓 60 fps 也每格都動;外觀(扇形、餘暉)由時間決定,跟實機相同
+  sweep_ms: 16ms
+  disp_w: "800"
+  disp_h: "480"
+  radar_canvas: "456"
+  f_small: "22"
+  f_mid: "28"
+  f_clock: "64"
+  f_mono: "18"
+  f_tiny: "14"
+  f_value: "46"
+  f_clock_xl: "140"
+  f_date: "36"
+  disp_rotation: "0°"
+  touch_mirror: "false"
+
+esphome:
+  name: flight-radar-sim      # 別跟實機共用 .esphome/build/flight-radar
+
+packages:
+  core:  !include common/core.yaml
+  board: !include sim/board_sdl.yaml
+  ui:    !include ui/ui_800x480.yaml

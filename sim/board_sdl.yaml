@@ -1,0 +1,157 @@
+# =====================================================================
+#  電腦模擬器的「板子」(PLAN_SIM.md):ESPHome host 平台 + SDL 視窗。
+#  共用 common/core.yaml 與 ui/ui_*.yaml,畫面跟實機是同一份 LVGL 程式碼。
+#  ESP-IDF 專屬 API 由 sim/shim/ 的替代標頭接住,韌體原始碼不需要 #ifdef。
+#  入口檔:radar-sim.yaml(800x480)、radar-sim-1024.yaml(1024x600);
+#  建置與執行一律走 tools/sim.sh。
+# =====================================================================
+
+esphome:
+  platformio_options:
+    build_flags:
+      - "-DSCREEN_W=${disp_w}"
+      - "-DSCREEN_H=${disp_h}"
+      - "-DRADAR_CANVAS=${radar_canvas}"
+      - "-DRADAR_DISPLAY_RGB=0"                 # 不是 RGB 面板:截圖改走 sim_host.h
+      - "-I$PROJECT_DIR/../../../sim/shim"      # 建置目錄是 .esphome/build/<name>/
+      - "-lcurl"
+      # 開機時間從 0 起算(實作與原因見 sim/sim_host.h 的 simclk)
+      - "-Wl,--wrap=_ZN7esphome6millisEv"
+      - "-Wl,--wrap=_ZN7esphome6microsEv"
+      - "-Wl,--wrap=_ZN7esphome9millis_64Ev"
+  includes:
+    # <...> 形式會放在 main.cpp 最前面:globals 宣告 sens_i2c 時就要認得 I2CBus
+    - "<esphome/components/i2c/i2c_bus.h>"
+    - sim/sim_host.h
+
+host:
+
+# ---- core.yaml 裡只有實機才有的東西 ----
+esp32: !remove
+wifi: !remove
+captive_portal: !remove
+ota: !remove
+web_server: !remove
+http_request: !remove     # 沒有 lambda 用它;它原本順便帶進 json,改成下面直接載入
+json:
+
+time:
+  - id: !extend rtc_time
+    platform: host
+
+sensor:
+  - id: !remove wifi_rssi_sensor
+
+# 本地 lvgl 覆寫(與實機板檔相同)
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [lvgl]
+  - source:
+      type: local
+      path: sim/components
+    components: [sim_boot]
+
+sim_boot:   # 讀 SIM_SCRIPT、套用時間 0 的 set(在 core 的 on_boot 之前)
+
+lvgl:
+  buffer_size: 100%       # 電腦上記憶體不是問題:整幀一次畫完
+
+display:
+  - platform: sdl
+    id: main_display
+    update_interval: never
+    auto_clear_enabled: false
+    dimensions:
+      width: ${disp_w}
+      height: ${disp_h}
+
+touchscreen:
+  - platform: sdl
+    id: my_touch           # 滑鼠左鍵 = 單指觸控
+
+# 背光:core/ui 的 lambda 會開關、讀亮度(夜間模式、PWR 鍵)
+output:
+  - platform: template
+    id: bl_pwm
+    type: float
+    write_action:
+      - lambda: '(void) state;'
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: bl_pwm
+    name: Backlight
+    restore_mode: ALWAYS_ON
+
+globals:
+  # sensors_i2c.h 的匯流排:電腦上沒有,probe() 收到 nullptr 會回報 NO BUS
+  - id: sens_i2c
+    type: 'esphome::i2c::I2CBus *'
+    initial_value: 'nullptr'
+
+# 鬧鐘本地發聲:core 會無條件呼叫,每片板子都要有(同沒喇叭的實機板)
+script:
+  - id: local_ring_start
+    then:
+      - lambda: '// 電腦上沒有喇叭'
+  - id: local_ring_stop
+    then:
+      - lambda: '// 電腦上沒有喇叭'
+
+# 截圖 / 錄影(sim/sim_host.h):P 截圖、R 錄影;SIM_SHOT / SIM_RECORD 無人值守
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static bool hooks = false;
+          if (!hooks) {
+            hooks = true;
+            // 腳本 hook hist:把已有數值的卡片補成 24 小時曲線(1 分鐘一點),示範畫面才像用了一整天。
+            // 只有模擬器有;形狀 = 日夜起伏 + 少量雜訊,終點接上目前的真實值(假 HA / Open-Meteo)
+            simscript::g_hooks["hist"] = [] {
+              auto t = id(rtc_time).now();
+              const int now_min = t.is_valid() ? t.hour * 60 + t.minute : 720;
+              for (int k = 0; k < shub::KEY_N; k++) {
+                shub::Reading &r = shub::g_rd[k];
+                if (!r.registered || !r.hist || std::isnan(r.value)) continue;
+                const std::string u = r.unit;
+                float amp = u.find("C") != std::string::npos ? 2.0f      // 溫度:下午最高
+                          : u == "%" ? -7.0f                              // 濕度:跟溫度反向
+                          : u == "hPa" ? 1.2f
+                          : u == "ppm" ? -220.0f                          // CO2:夜裡關窗最高
+                          : fabsf(r.value) * 0.25f + 0.5f;
+                const float ph = k * 1.7f;
+                auto day = [&](int m) {   // m = 一天中的第幾分鐘;15:00 最高
+                  return sinf((m - 540) * 6.2831853f / 1440.0f);
+                };
+                auto wob = [&](int m) {
+                  return 0.6f * sinf(m * 0.021f + ph) + 0.3f * sinf(m * 0.067f + 2 * ph) + 0.1f * sinf(m * 0.23f + ph);
+                };
+                const float base = r.value - amp * day(now_min) - 0.25f * fabsf(amp) * wob(0);
+                for (int m = 0; m < shub::HIST_N; m++) {   // m 分鐘前
+                  int md = ((now_min - m) % 1440 + 1440) % 1440;
+                  r.hist[(r.head - 1 - m + 2 * shub::HIST_N) % shub::HIST_N] =
+                      base + amp * day(md) + 0.25f * fabsf(amp) * wob(m);
+                }
+                r.count = shub::HIST_N;
+              }
+              id(shub_refresh).execute();
+            };
+          }
+          simcap::tick(id(main_display));
+      - lambda: |-
+          // SIM_LAT / SIM_LON / SIM_RANGE:換地點拍(tools/sim.sh --at 緯度,經度[,半徑])。
+          // 等開機滿 6 秒才設:core 的 on_value 在 5 秒內不重建底圖
+          static bool done = false;
+          if (done || millis() < 6000) return;
+          done = true;
+          auto put = [](const char *env, number::Number *n) {
+            const char *v = getenv(env);
+            if (v && *v) n->make_call().set_value(atof(v)).perform();
+          };
+          put("SIM_LAT", id(home_lat));
+          put("SIM_LON", id(home_lon));
+          put("SIM_RANGE", id(radar_range));
