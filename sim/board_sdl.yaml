@@ -140,6 +140,17 @@ interval:
               }
               id(shub_refresh).execute();
             };
+            // 鬧鐘測試(PLAN_ALARM.md):ring1..ring4 直接觸發該組鬧鐘(同到點);
+            // scan_root / scan_music / scan_tts 走鬧鐘 SCAN 的背景請求,結果看 radar_bg 的 log
+            for (int i = 0; i < 4; i++)
+              simscript::g_hooks["ring" + std::to_string(i + 1)] = [i] { id(alarm_arm).execute(i); };
+            auto scan = [](const char *cid) {
+              const std::string &spk = id(al_spk0).state.empty() ? id(alarm_speaker).state : id(al_spk0).state;
+              radar_bg::request_browse(id(ha_url).state, id(ha_token).state, spk, cid, "");
+            };
+            simscript::g_hooks["scan_root"] = [scan] { scan(""); };
+            simscript::g_hooks["scan_music"] = [scan] { scan("media-source://media_source/local/音樂"); };
+            simscript::g_hooks["scan_tts"] = [] { radar_bg::request_tts_list(id(ha_url).state, id(ha_token).state); };
           }
           simcap::tick(id(main_display));
       - lambda: |-

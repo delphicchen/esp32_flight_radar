@@ -116,6 +116,9 @@ struct Job {
              // 8 = 下載地圖圖磚,9 = HA 感測器清單(#24),10 = HA 感測器數值(callsign 欄放逗號分隔的 entity_id)
              // 11 = HA 控制實體清單,12 = HA 控制實體狀態(callsign 同 10)(時鐘頁 CTRL,PLAN_CTRL.md)
              // 13 = HA 服務呼叫(callsign = "domain/service\nJSON body",src = 格號*1000+序號)
+             // 14 = HA 媒體庫瀏覽(callsign = "喇叭 entity_id\nmedia_content_id\nmedia_content_type")
+             // 15 = HA TTS 引擎清單(鬧鐘 VOICE,PLAN_ALARM.md)
+             // 16 = 喇叭目前狀態(callsign = entity_id;鬧鐘 MUSIC 播完才重播)
   std::string cid, sec, callsign;
   float lat, lon, range;
   int src;   // states 資料來源:0=OpenSky 1=airplanes.live 2=adsb.lol
@@ -176,6 +179,26 @@ inline std::vector<std::pair<int, int>> g_ctl_calls;
 inline volatile bool g_ctl_calls_ready = false;
 inline volatile bool g_speakers_ready = false;
 inline int g_spk_status = 0;               // HTTP 狀態:200 成功 / 401 token 錯 / <=0 連不上
+// 鬧鐘 MUSIC 的 SCAN:media_player.browse_media 的一層(PLAN_ALARM.md)
+struct MediaItem {
+  std::string title, cls, id, type;   // media_class / media_content_id / media_content_type
+  bool play, expand;                  // can_play / can_expand
+};
+static const size_t BROWSE_MAX = 50;          // 每層最多留幾筆(畫面一頁頁翻)
+static const size_t BROWSE_CAP = 48 * 1024;   // 一層最多讀這麼多;HA 沒有分頁,大曲庫一層可達數百 KB
+inline std::vector<MediaItem> g_browse;
+inline std::string g_browse_title;            // 這一層的標題(BACK 列顯示用)
+inline std::string g_browse_req;              // 這次瀏覽的 media_content_id(UI 對得上才收,丟掉過時的結果)
+inline int g_browse_more = 0;                 // 超出 BROWSE_MAX 的筆數;-1 = 讀到上限被截斷、確切數目不明
+inline int g_browse_status = 0;
+inline volatile bool g_browse_ready = false;
+// 鬧鐘 VOICE:TTS 引擎清單,每行 entity_id|name
+inline std::string g_tts_list;
+inline int g_tts_status = 0;
+inline volatile bool g_tts_ready = false;
+// 鬧鐘 MUSIC 響鈴中:喇叭的 state(playing / idle / paused …),空字串 = 查不到
+inline std::string g_spk_state;
+inline volatile bool g_spk_state_ready = false;
 
 inline volatile int g_os_remaining = -1;   // OpenSky X-Rate-Limit-Remaining(-1=未知)
 inline bool g_want_rl = false;             // 只在 states 請求期間擷取(bg task 序列執行,無競態)
@@ -215,7 +238,8 @@ inline QueueHandle_t queue() {
 // ---- 簡易 HTTP(直接用 esp_http_client,不經 ESPHome 元件)----
 inline std::string http_req(const std::string &url, bool post, const std::string &body,
                             const char *ctype, const std::string &bearer, int &status,
-                            size_t reserve_hint = 8192) {
+                            size_t reserve_hint = 8192, size_t cap = HTTP_MAX_BODY,
+                            bool *trunc_out = nullptr) {
   esp_http_client_config_t cfg = {};
   cfg.url = url.c_str();
   cfg.timeout_ms = 20000;
@@ -259,9 +283,9 @@ inline std::string http_req(const std::string &url, bool post, const std::string
     bool truncated = false;
     while ((n = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
       // 成長也會丟例外,所以上限之外再看一次剩餘空間,寧可截斷也不要 abort
-      if (out.size() > HTTP_MAX_BODY) {
+      if (out.size() > cap) {
         ESP_LOGW("radar_bg", "http: response over %uKB cap -- %.60s",
-                 (unsigned) (HTTP_MAX_BODY / 1024), url.c_str());
+                 (unsigned) (cap / 1024), url.c_str());
         truncated = true;
         break;
       }
@@ -277,7 +301,10 @@ inline std::string http_req(const std::string &url, bool post, const std::string
     // 結果只看得到一句 `Parse error: IncompleteInput` —— 完全指不出真正的原因
     // (使用者把半徑調到 250km、空域又密,航班清單就超過上限)。現在當成失敗
     // 回報,呼叫端本來就會退避重試,而 log 直接說出是哪個網址、超過多少。
-    if (truncated) {
+    // trunc_out:呼叫端自己能處理不完整的 body(例如逐筆解析媒體庫),保留讀到的部分
+    if (truncated && trunc_out) {
+      *trunc_out = true;
+    } else if (truncated) {
       status = -3;
       out.clear();
       out.shrink_to_fit();
@@ -643,6 +670,176 @@ inline void do_speakers(const Job &j) {
   g_spk_status = st;
   g_speakers = (st == 200) ? r : "";
   g_speakers_ready = true;
+  xSemaphoreGive(mtx());
+}
+
+// ---- 鬧鐘 SCAN:HA 媒體庫(PLAN_ALARM.md)--------------------------------
+// JSON 字串值的跳脫(請求 body 用)
+inline std::string json_q(const std::string &v) {
+  std::string o = "\"";
+  for (unsigned char c : v) {
+    if (c == '"' || c == '\\') { o += '\\'; o += (char) c; }
+    else if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); o += b; }
+    else o += (char) c;
+  }
+  return o + "\"";
+}
+
+// 從 s[p](開頭的引號)讀一個 JSON 字串值,p 移到結尾引號之後;不完整回 false
+inline bool json_read_str(const std::string &s, size_t &p, std::string &out) {
+  if (p >= s.size() || s[p] != '"') return false;
+  for (p++; p < s.size();) {
+    char c = s[p++];
+    if (c == '"') return true;
+    if (c != '\\') { out += c; continue; }
+    if (p >= s.size()) return false;
+    char e = s[p++];
+    if (e == 'n') out += '\n';
+    else if (e == 't') out += '\t';
+    else if (e == 'u') {
+      if (p + 4 > s.size()) return false;
+      unsigned cp = (unsigned) strtoul(s.substr(p, 4).c_str(), nullptr, 16);
+      p += 4;
+      if (cp >= 0xD800 && cp < 0xDC00 && p + 6 <= s.size() && s[p] == '\\' && s[p + 1] == 'u') {
+        unsigned lo = (unsigned) strtoul(s.substr(p + 2, 4).c_str(), nullptr, 16);   // 代理對
+        p += 6;
+        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+      }
+      if (cp < 0x80) out += (char) cp;
+      else if (cp < 0x800) { out += (char) (0xC0 | (cp >> 6)); out += (char) (0x80 | (cp & 0x3F)); }
+      else if (cp < 0x10000) {
+        out += (char) (0xE0 | (cp >> 12)); out += (char) (0x80 | ((cp >> 6) & 0x3F));
+        out += (char) (0x80 | (cp & 0x3F));
+      } else {
+        out += (char) (0xF0 | (cp >> 18)); out += (char) (0x80 | ((cp >> 12) & 0x3F));
+        out += (char) (0x80 | ((cp >> 6) & 0x3F)); out += (char) (0x80 | (cp & 0x3F));
+      }
+    } else out += e;   // \" \\ \/ 以及其餘
+  }
+  return false;
+}
+
+// POST /api/services/media_player/browse_media?return_response(只回傳資料的動作,一定要帶這個參數)
+// 回應 {"changed_states":[],"service_response":{"<喇叭>":{"title":…,"children":[{…},{…}]}}}。
+// 讀到 BROWSE_CAP 就停:body 不完整,所以不整包解析,而是逐一找出完整的 children 物件、各自解析。
+inline void do_browse(const Job &j) {
+  std::string spk, cid, ctype;
+  {
+    size_t a = j.callsign.find('\n');
+    size_t b = a == std::string::npos ? a : j.callsign.find('\n', a + 1);
+    spk = j.callsign.substr(0, a);
+    if (a != std::string::npos) cid = j.callsign.substr(a + 1, b == std::string::npos ? b : b - a - 1);
+    if (b != std::string::npos) ctype = j.callsign.substr(b + 1);
+  }
+  std::string url = j.cid;
+  while (!url.empty() && url.back() == '/') url.pop_back();
+  url += "/api/services/media_player/browse_media?return_response";
+  std::string body = "{\"entity_id\":" + json_q(spk);
+  if (!cid.empty()) body += ",\"media_content_id\":" + json_q(cid);
+  if (!ctype.empty()) body += ",\"media_content_type\":" + json_q(ctype);
+  body += "}";
+  int st = 0;
+  bool trunc = false;
+  std::string r = http_req(url, true, body, "application/json", j.sec, st, 16384, BROWSE_CAP, &trunc);
+
+  std::vector<MediaItem> items;
+  std::string title;
+  int total = 0;
+  size_t sr = st == 200 ? r.find("\"service_response\"") : std::string::npos;
+  if (sr != std::string::npos) {
+    size_t tp = r.find("\"title\"", sr);   // BrowseMedia.as_dict 第一個欄位就是 title
+    if (tp != std::string::npos) {
+      tp = r.find('"', r.find(':', tp + 7));
+      if (tp != std::string::npos) json_read_str(r, tp, title);
+    }
+    size_t p = r.find("\"children\"", sr);
+    if (p != std::string::npos) p = r.find('[', p);
+    if (p != std::string::npos) {
+      const size_t n = r.size();
+      for (p++;;) {
+        while (p < n && (r[p] == ' ' || r[p] == ',' || r[p] == '\n' || r[p] == '\r' || r[p] == '\t')) p++;
+        if (p >= n) { trunc = true; break; }
+        if (r[p] != '{') break;   // ']' = 這層讀完
+        size_t q = p;
+        int depth = 0;
+        bool str = false, esc = false, done = false;
+        for (; q < n; q++) {
+          char c = r[q];
+          if (str) {
+            if (esc) esc = false;
+            else if (c == '\\') esc = true;
+            else if (c == '"') str = false;
+          } else if (c == '"') str = true;
+          else if (c == '{') depth++;
+          else if (c == '}' && --depth == 0) { done = true; break; }
+        }
+        if (!done) { trunc = true; break; }   // 最後一筆被 BROWSE_CAP 切斷
+        total++;
+        if (items.size() < BROWSE_MAX) {
+          MediaItem it;
+          esphome::json::parse_json((const uint8_t *) r.data() + p, q - p + 1, [&](JsonObject o) -> bool {
+            it.title = (const char *) (o["title"] | "");
+            it.cls = (const char *) (o["media_class"] | "");
+            it.id = (const char *) (o["media_content_id"] | "");
+            it.type = (const char *) (o["media_content_type"] | "");
+            it.play = o["can_play"] | false;
+            it.expand = o["can_expand"] | false;
+            return true;
+          });
+          items.push_back(std::move(it));
+        }
+        p = q + 1;
+      }
+    }
+  }
+  int more = trunc ? -1 : total - (int) items.size();
+  ESP_LOGI("radar_bg", "browse %s [%s] http %d: %s, %d items%s (%u bytes)%s%s%s%s", spk.c_str(),
+           cid.empty() ? "root" : cid.c_str(), st, title.c_str(), (int) items.size(),
+           more < 0 ? " +more (cut)" : more > 0 ? " +more" : "", (unsigned) r.size(),
+           items.size() > 0 ? " | " : "", items.size() > 0 ? items[0].title.c_str() : "",
+           items.size() > 1 ? " | " : "", items.size() > 1 ? items[1].title.c_str() : "");
+  r.clear();
+  r.shrink_to_fit();
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  g_browse = std::move(items);
+  g_browse_title = title;
+  g_browse_req = cid;
+  g_browse_more = more;
+  g_browse_status = st;
+  g_browse_ready = true;
+  xSemaphoreGive(mtx());
+}
+
+// 鬧鐘 VOICE 的 TTS 引擎清單(同 do_speakers,模板在 HA 端渲染)
+inline void do_tts_list(const Job &j) {
+  std::string url = j.cid;
+  while (!url.empty() && url.back() == '/') url.pop_back();
+  url += "/api/template";
+  std::string body =
+      "{\"template\":\"{% for e in states.tts %}"
+      "{{ e.entity_id }}|{{ e.name | replace('|','/') }}\\n{% endfor %}\"}";
+  int st = 0;
+  std::string r = http_req(url, true, body, "application/json", j.sec, st);
+  ESP_LOGI("radar_bg", "tts engines http %d (%u bytes)", st, (unsigned) r.size());
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  g_tts_status = st;
+  g_tts_list = (st == 200) ? r : "";
+  g_tts_ready = true;
+  xSemaphoreGive(mtx());
+}
+
+// 鬧鐘 MUSIC:喇叭還在不在播(模板 states('<entity>'))
+inline void do_spk_state(const Job &j) {
+  std::string url = j.cid;
+  while (!url.empty() && url.back() == '/') url.pop_back();
+  url += "/api/template";
+  std::string body = "{\"template\":" + json_q("{{ states('" + j.callsign + "') }}") + "}";
+  int st = 0;
+  std::string r = http_req(url, true, body, "application/json", j.sec, st, 1024);
+  while (!r.empty() && (r.back() == '\n' || r.back() == ' ')) r.pop_back();
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  g_spk_state = (st == 200) ? r : "";
+  g_spk_state_ready = true;
   xSemaphoreGive(mtx());
 }
 
@@ -1043,6 +1240,9 @@ inline void task_fn(void *arg) {
       else if (j->type == 11) do_ctl_list(*j);
       else if (j->type == 12) do_ctl_states(*j);
       else if (j->type == 13) do_ctl_call(*j);
+      else if (j->type == 14) do_browse(*j);
+      else if (j->type == 15) do_tts_list(*j);
+      else if (j->type == 16) do_spk_state(*j);
       delete j;
     }
   }
@@ -1093,6 +1293,45 @@ inline void request_speakers(const std::string &url, const std::string &token) {
   ensure_task();
   Job *j = new Job{5, url, token, "", 0, 0, 0};
   if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;
+}
+
+// 鬧鐘 SCAN:瀏覽喇叭 spk 的媒體庫,cid 空 = 最上層。佇列滿也要給 UI 一個結果(不要一直 SCANNING)
+inline void request_browse(const std::string &url, const std::string &token, const std::string &spk,
+                           const std::string &cid, const std::string &ctype) {
+  ensure_task();
+  Job *j = new Job{14, url, token, spk + "\n" + cid + "\n" + ctype, 0, 0, 0};
+  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+    delete j;
+    ESP_LOGW("radar_bg", "browse: queue full, dropped");
+    xSemaphoreTake(mtx(), portMAX_DELAY);
+    g_browse.clear();
+    g_browse_title.clear();
+    g_browse_req = cid;
+    g_browse_more = 0;
+    g_browse_status = -2;
+    g_browse_ready = true;
+    xSemaphoreGive(mtx());
+  }
+}
+
+inline void request_tts_list(const std::string &url, const std::string &token) {
+  ensure_task();
+  Job *j = new Job{15, url, token, "", 0, 0, 0};
+  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+    delete j;
+    ESP_LOGW("radar_bg", "tts list: queue full, dropped");
+    xSemaphoreTake(mtx(), portMAX_DELAY);
+    g_tts_status = -2;
+    g_tts_list = "";
+    g_tts_ready = true;
+    xSemaphoreGive(mtx());
+  }
+}
+
+inline void request_spk_state(const std::string &url, const std::string &token, const std::string &spk) {
+  ensure_task();
+  Job *j = new Job{16, url, token, spk, 0, 0, 0};
+  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;   // 下一輪(15 秒)再查
 }
 
 inline void request_ha_list(const std::string &url, const std::string &token) {

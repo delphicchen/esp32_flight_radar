@@ -353,14 +353,9 @@ time:
               if (!t.is_valid() || id(alarm_ringing)) return;
               int iso = alarmpk::iso_today(t.day_of_week);
               uint32_t A[4] = { id(al0), id(al1), id(al2), id(al3) };
-              std::string sp[4] = { id(al_spk0).state, id(al_spk1).state,
-                                    id(al_spk2).state, id(al_spk3).state };
               for (int i = 0; i < 4; i++) {
                 if (alarmpk::due(A[i], t.hour, t.minute, iso)) {
-                  // 該組鬧鐘的專屬喇叭,留空 → 預設喇叭
-                  id(ring_spk) = sp[i].empty() ? id(alarm_speaker).state : sp[i];
-                  ESP_LOGI("alarm", "alarm %d fired -> %s", i, id(ring_spk).c_str());
-                  id(start_alarm).execute();
+                  id(alarm_arm).execute(i);   // 解析該組的喇叭與聲音,再開始響
                   break;
                 }
               }
@@ -571,14 +566,124 @@ text:
     restore_value: true
     entity_category: config
   - platform: template
-    name: Alarm Sound URL       # 鬧鈴音檔 URL(mp3),留空則只發 media_player 動作
+    name: Alarm Sound URL       # 鬧鈴音檔 URL(mp3),留空則只發 media_player 動作(聲音選 DEFAULT 的鬧鐘用)
     id: alarm_media
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: Alarm 1 Media         # 鬧鐘 1 MUSIC 的 media_content_id(鬧鐘頁 SCAN 挑選,也可手填網址)
+    id: al_med0
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: Alarm 2 Media
+    id: al_med1
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: Alarm 3 Media
+    id: al_med2
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: Alarm 4 Media
+    id: al_med3
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: Alarm 1 Media Meta    # 挑選時記下的類型與曲名(alarm.h meta_pack;Media 被手改過就不採用)
+    id: al_meta0
+    internal: true
+    mode: text
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm 2 Media Meta
+    id: al_meta1
+    internal: true
+    mode: text
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm 3 Media Meta
+    id: al_meta2
+    internal: true
+    mode: text
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm 4 Media Meta
+    id: al_meta3
+    internal: true
+    mode: text
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: TTS Engine            # 鬧鐘 VOICE 用的 tts 實體(如 tts.home_assistant_cloud;鬧鐘頁可掃描挑選)
+    id: tts_engine
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: TTS Language          # 交給 tts.speak 的語言(如 zh-TW);zh 開頭用中文播報,留空 = 引擎預設、英文播報
+    id: tts_lang
     mode: text
     optimistic: true
     restore_value: true
     entity_category: config
 
 number:
+  - platform: template
+    name: Alarm 1 Voice         # VOICE 播報項目位元:1 時間 2 天氣 4 HA 感測器 8 航班數(alarm.h VoiceItem)
+    id: al_voice0
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 0
+    max_value: 15
+    step: 1
+  - platform: template
+    name: Alarm 2 Voice
+    id: al_voice1
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 0
+    max_value: 15
+    step: 1
+  - platform: template
+    name: Alarm 3 Voice
+    id: al_voice2
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 0
+    max_value: 15
+    step: 1
+  - platform: template
+    name: Alarm 4 Voice
+    id: al_voice3
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 15
+    min_value: 0
+    max_value: 15
+    step: 1
   - platform: template
     name: Home Latitude
     id: home_lat
@@ -677,6 +782,34 @@ number:
 # radar_bg::tz_posix()。螢幕那邊改了會在 tz_dd 的 on_value 回推 publish_state。
 # (#17:使用者從網頁找不到時區設定,時鐘一直停在預設的台北時間)
 select:
+  - platform: template
+    name: Alarm 1 Sound         # DEFAULT(Alarm Sound URL / 板載喇叭)/ MUSIC(Alarm N Media)/ VOICE(TTS 播報)
+    id: al_snd0
+    entity_category: config
+    options: ["DEFAULT", "MUSIC", "VOICE"]
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm 2 Sound
+    id: al_snd1
+    entity_category: config
+    options: ["DEFAULT", "MUSIC", "VOICE"]
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm 3 Sound
+    id: al_snd2
+    entity_category: config
+    options: ["DEFAULT", "MUSIC", "VOICE"]
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm 4 Sound
+    id: al_snd3
+    entity_category: config
+    options: ["DEFAULT", "MUSIC", "VOICE"]
+    optimistic: true
+    restore_value: true
   # #18 預設地點:選了就套用座標/半徑。選項在開機時改指向 presets.h 的緩衝("1 VHHH" 這種)
   - platform: template
     name: Location Preset        # 選項固定編號,名稱見 Location Presets
@@ -989,6 +1122,12 @@ globals:
   - { id: maps_try_ms, type: uint32_t, initial_value: '0' } # 上次嘗試的 millis(失敗後 5 分鐘再試)
   - { id: spk_ids, type: 'std::vector<std::string>' }       # SCAN 到的喇叭 entity id(與下拉選單同序)
   - { id: ring_spk, type: std::string }                      # 響鈴中鬧鐘解析出的喇叭(貪睡重響沿用)
+  - { id: ring_kind, type: int, initial_value: '0' }         # 響鈴中鬧鐘的聲音 alarmpk::Sound(alarm_arm 解析,含退回 DEFAULT)
+  - { id: ring_media, type: std::string }                    # MUSIC 的 media_content_id
+  - { id: ring_mtype, type: std::string }                    # MUSIC 的 media_content_type
+  - { id: ring_voice, type: int, initial_value: '15' }       # VOICE 播報項目
+  - { id: ring_msg, type: std::string }                      # 最近一次播報的內容(log / 除錯)
+  - { id: spk_poll_ms, type: uint32_t, initial_value: '0' }  # MUSIC 響鈴中上次查喇叭狀態的 millis
 
 script:
   - id: fetch_flights            # 丟給 core 1 背景 task,UI 不阻塞
@@ -1490,6 +1629,36 @@ script:
                              id(map_on), id(echo_on),
                              atc_layer_mask(id(atc_on), id(atc_asp_on), id(atc_rwy_on), id(atc_apt_on), id(atc_fix_on)));
 
+  # 鬧鐘 i 到點:把該組的喇叭與聲音(PLAN_ALARM.md)解析進 ring_*,貪睡重響也沿用。
+  # 退回 DEFAULT:MUSIC 沒選曲目、VOICE 沒設 TTS 引擎、喇叭是板載喇叭(只會 rtttl)
+  - id: alarm_arm
+    mode: single
+    parameters:
+      i: int
+    then:
+      - lambda: |-
+          if (i < 0 || i > 3) return;
+          text::Text *spk[4] = { id(al_spk0), id(al_spk1), id(al_spk2), id(al_spk3) };
+          text::Text *med[4] = { id(al_med0), id(al_med1), id(al_med2), id(al_med3) };
+          text::Text *meta[4] = { id(al_meta0), id(al_meta1), id(al_meta2), id(al_meta3) };
+          select::Select *snd[4] = { id(al_snd0), id(al_snd1), id(al_snd2), id(al_snd3) };
+          number::Number *vo[4] = { id(al_voice0), id(al_voice1), id(al_voice2), id(al_voice3) };
+          // 該組鬧鐘的專屬喇叭,留空 → 預設喇叭
+          id(ring_spk) = spk[i]->state.empty() ? id(alarm_speaker).state : spk[i]->state;
+          int kind = (int) snd[i]->active_index().value_or(0);
+          const std::string &media = med[i]->state;
+          if (alarmpk::is_local_spk(id(ring_spk)) ||
+              (kind == alarmpk::SND_MUSIC && media.empty()) ||
+              (kind == alarmpk::SND_VOICE && id(tts_engine).state.empty()))
+            kind = alarmpk::SND_DEFAULT;
+          id(ring_kind) = kind;
+          id(ring_media) = kind == alarmpk::SND_MUSIC ? media : std::string();
+          id(ring_mtype) = kind == alarmpk::SND_MUSIC ? alarmpk::meta_get(meta[i]->state, media).type : "music";
+          id(ring_voice) = std::isnan(vo[i]->state) ? 15 : (int) vo[i]->state;
+          static const char *K[3] = { "DEFAULT", "MUSIC", "VOICE" };
+          ESP_LOGI("alarm", "alarm %d fired -> %s, %s", i, id(ring_spk).c_str(), K[kind]);
+      - script.execute: start_alarm
+
   - id: start_alarm            # 開始響鈴:亮背光、顯示面板、發聲
     mode: single
     then:
@@ -1523,8 +1692,8 @@ script:
       - script.execute: hush_alarm
 
   # 發聲/停聲都看目標是不是板載喇叭:是 → 走 board 套件的 local_ring_*(rtttl),
-  # 否則 → 走 HA 的 media_player(需在 HA 裝置頁允許執行動作)。
-  - id: fire_alarm             # 觸發響鈴
+  # 否則 → 走 HA(需在 HA 裝置頁允許執行動作):VOICE = tts.speak,其餘 = media_player.play_media。
+  - id: fire_alarm             # 觸發響鈴(聲音由 alarm_arm 解析在 ring_*)
     mode: single
     then:
       - if:
@@ -1533,12 +1702,59 @@ script:
           then:
             - script.execute: local_ring_start
           else:
-            - homeassistant.action:
-                action: media_player.play_media
-                data:
-                  entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
-                  media_content_id: !lambda 'return id(alarm_media).state;'
-                  media_content_type: music
+            - if:
+                condition:
+                  lambda: 'return id(ring_kind) == alarmpk::SND_VOICE;'
+                then:
+                  - lambda: |-
+                      // 每次重播都重組:時間、天氣、航班數是當下的
+                      auto t = id(rtc_time).now();
+                      const std::string &lang = id(tts_lang).state;
+                      bool zh = lang.size() >= 2 && tolower(lang[0]) == 'z' && tolower(lang[1]) == 'h';
+                      std::vector<alarmpk::SpokenReading> rs;
+                      for (int k = shub::HA1; k <= shub::HA4; k++) {   // HA 感測器照 HA 給的單位念
+                        const shub::Reading &r = shub::g_rd[k];
+                        if (r.registered && !std::isnan(r.value)) rs.push_back({r.name, r.unit, r.value, r.decimals});
+                      }
+                      const bool imp = id(units_imperial);
+                      const float temp = imp ? radar_bg::g_wx.temp * 1.8f + 32.0f : radar_bg::g_wx.temp;
+                      id(ring_msg) = alarmpk::voice_msg(zh, id(ring_voice), t.is_valid() ? t.hour : 0,
+                                                        t.is_valid() ? t.minute : 0, radar_bg::g_wx_valid, temp,
+                                                        radar_bg::g_wx.hum, imp, rs, (int) id(ac_lat).size());
+                      ESP_LOGI("alarm", "tts.speak %s -> %s: %s", id(tts_engine).state.c_str(),
+                               (id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk)).c_str(),
+                               id(ring_msg).c_str());
+                  - if:
+                      condition:
+                        lambda: 'return !id(tts_lang).state.empty();'
+                      then:
+                        - homeassistant.action:
+                            action: tts.speak
+                            data:
+                              entity_id: !lambda 'return id(tts_engine).state;'
+                              media_player_entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
+                              message: !lambda 'return id(ring_msg);'
+                              language: !lambda 'return id(tts_lang).state;'
+                      else:   # 語言留空:不帶 language,用引擎預設(帶空字串 HA 會回語言不支援)
+                        - homeassistant.action:
+                            action: tts.speak
+                            data:
+                              entity_id: !lambda 'return id(tts_engine).state;'
+                              media_player_entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
+                              message: !lambda 'return id(ring_msg);'
+                else:
+                  - lambda: |-
+                      ESP_LOGI("alarm", "play_media %s (%s) -> %s",
+                               (id(ring_kind) == alarmpk::SND_MUSIC ? id(ring_media) : id(alarm_media).state).c_str(),
+                               id(ring_mtype).empty() ? "music" : id(ring_mtype).c_str(),
+                               (id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk)).c_str());
+                  - homeassistant.action:
+                      action: media_player.play_media
+                      data:
+                        entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
+                        # DEFAULT 讀當下的 Alarm Sound URL(跟以前一樣,改了馬上生效)
+                        media_content_id: !lambda 'return id(ring_kind) == alarmpk::SND_MUSIC ? id(ring_media) : id(alarm_media).state;'
+                        media_content_type: !lambda 'return id(ring_mtype).empty() ? std::string("music") : id(ring_mtype);'
 
   - id: hush_alarm             # 停止響鈴(DISMISS/SNOOZE 共用)
     mode: single
@@ -1763,10 +1979,35 @@ interval:
               }
             }
           }
-          // 響鈴中 → 每 15 秒重播一次,直到使用者按 DISMISS
-          if (id(alarm_ringing) && (millis() - id(ring_last_ms)) >= 15000) {
-            id(ring_last_ms) = millis();
-            id(fire_alarm).execute();
+          // 響鈴中重播,直到使用者按 DISMISS:DEFAULT 每 15 秒、VOICE 每 60 秒;
+          // MUSIC 可能是整首歌或電台,不能定時從頭播 → 每 15 秒問 HA 喇叭還在不在播,停了才重播
+          if (id(alarm_ringing)) {
+            const int kind = id(ring_kind);
+            const uint32_t itv = kind == alarmpk::SND_VOICE ? 60000 : 15000;
+            if (kind != alarmpk::SND_MUSIC && millis() - id(ring_last_ms) >= itv) {
+              id(ring_last_ms) = millis();
+              id(fire_alarm).execute();
+            } else if (kind == alarmpk::SND_MUSIC && !id(ha_token).state.empty() &&
+                       millis() - id(ring_last_ms) >= 10000 && millis() - id(spk_poll_ms) >= itv) {
+              id(spk_poll_ms) = millis();
+              std::string url = id(ha_url).state;
+              if (url.empty()) url = "http://homeassistant.local:8123";
+              radar_bg::request_spk_state(url, id(ha_token).state,
+                                          id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk));
+            }
+          }
+          if (radar_bg::g_spk_state_ready) {
+            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
+            radar_bg::g_spk_state_ready = false;
+            std::string ss = radar_bg::g_spk_state;
+            xSemaphoreGive(radar_bg::mtx());
+            // 查不到(空字串)就不動作,避免 HA 斷線時一直重送
+            if (id(alarm_ringing) && id(ring_kind) == alarmpk::SND_MUSIC && !ss.empty() &&
+                ss != "playing" && ss != "buffering") {
+              ESP_LOGI("alarm", "speaker %s -> replay", ss.c_str());
+              id(ring_last_ms) = millis();
+              id(fire_alarm).execute();
+            }
           }
           // 貪睡到期 → 重新響
           if (id(snooze_at) > 0 && !id(alarm_ringing)) {

@@ -2,12 +2,15 @@
 """電腦模擬器用的假 Home Assistant(PLAN_SIM.md):tools/sim.sh --ha 會在背景開它。
 
 只回應韌體實際會發的請求(radar_fetch.h):
-  POST /api/template               依模板內容認出是哪一種(感測器清單 / 數值、控制清單 / 狀態、喇叭清單),
-                                   回跟 HA 渲染後一樣格式的純文字(每行 | 分隔)
+  POST /api/template               依模板內容認出是哪一種(感測器清單 / 數值、控制清單 / 狀態、喇叭清單、
+                                   TTS 引擎清單),回跟 HA 渲染後一樣格式的純文字(每行 | 分隔)
   POST /api/services/<domain>/<service>   改這裡的狀態,下一次輪詢就讀得到(燈、窗簾、冷氣、風扇)
+  POST /api/services/media_player/browse_media?return_response
+                                   假的媒體庫(PLAN_ALARM.md):同 HA media source 的樹狀結構與回傳格式
 不解析 Jinja;實體是一個虛構的高雄住家。只聽 127.0.0.1。
 """
 import argparse
+import itertools
 import json
 import math
 import re
@@ -15,6 +18,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 T0 = time.time()
 
@@ -68,6 +72,81 @@ CTRL = {
     },
 }
 SPEAKERS = [("media_player.living_room_speaker", "客廳音響"), ("media_player.bedroom_speaker", "主臥 Nest Mini")]
+TTS = [("tts.google_translate_zh_tw", "Google Translate zh-tw"), ("tts.home_assistant_cloud", "Home Assistant Cloud"),
+       ("tts.piper", "Piper")]
+
+
+# ---- 媒體庫(browse_media):欄位同 HA BrowseMedia.as_dict;曲名、電台都是虛構的 ----
+def node(title, cls, cid, ctype, play, expand, children=None, child_cls=None):
+    return {"title": title, "media_class": cls, "media_content_type": ctype, "media_content_id": cid,
+            "children_media_class": child_cls, "can_play": play, "can_expand": expand, "can_search": False,
+            "search_media_classes": None, "thumbnail": None, "_children": children or []}
+
+
+def track(folder, name):
+    return node(name, "music", f"media-source://media_source/local/{folder}/{name}", "audio/mpeg", True, False)
+
+
+def station(k, name):
+    return node(name, "music", f"media-source://radio_browser/sim-{k:04d}", "audio/mpeg", True, False)
+
+
+ALARM_SOUNDS = ["晨間鳥鳴.mp3", "海浪.mp3", "航站鐘聲.mp3", "經典鈴聲.mp3", "雷達嗶聲.mp3", "溪流與蟲鳴.mp3"]
+# 120 首:測試韌體每層只取前 N 筆、顯示「+N MORE」
+MUSIC = [f"{a} - {t}.mp3" for a, t in itertools.islice(itertools.product(
+    ["Harbor Lights", "Night Shift", "Low Tide", "Paper Planes", "Morning Run", "Blue Hour"],
+    ["Sunrise", "Departure", "Final Approach", "Coastline", "Tailwind", "Cloud Nine", "Holding Pattern",
+     "Gate 12", "Red-eye", "Cruise", "Clear Skies", "Jet Lag", "Runway Lights", "Contrail", "Pushback",
+     "Taxi", "Landing", "Midnight", "Monsoon", "Typhoon"]), 120)]
+STATIONS = ["港都晨間 FM", "城市爵士電台", "Lo-Fi 清晨", "古典 24 小時", "海風音樂台", "老歌點播台"]
+
+MEDIA_ROOT = node("Media Sources", "app", "media-source://", "apps", False, True, child_cls="app", children=[
+    node("My media", "directory", "media-source://media_source", "", False, True, child_cls="directory",
+         children=[
+             node("鬧鈴音效", "directory", "media-source://media_source/local/鬧鈴音效", "", False, True,
+                  child_cls="music", children=[track("鬧鈴音效", n) for n in ALARM_SOUNDS]),
+             node("音樂", "directory", "media-source://media_source/local/音樂", "", False, True,
+                  child_cls="music", children=[track("音樂", n) for n in MUSIC]),
+             track(".", "早安.mp3"),
+         ]),
+    node("Radio Browser", "app", "media-source://radio_browser", "app", False, True, child_cls="directory",
+         children=[
+             node("Popular", "directory", "media-source://radio_browser/popular", "", False, True,
+                  child_cls="music", children=[station(k, n) for k, n in enumerate(STATIONS)]),
+             node("Taiwan", "directory", "media-source://radio_browser/country/TW", "", False, True,
+                  child_cls="music", children=[station(k + 50, n) for k, n in enumerate(STATIONS[:4])]),
+         ]),
+    # TTS 引擎在 HA 前端是點進去打字;這裡跟 HA 一樣可展開、沒有子項
+    node("Text-to-speech", "app", "media-source://tts", "app", False, True, child_cls="provider",
+         children=[node(n, "app", f"media-source://tts/{e}", "provider", False, True) for e, n in TTS]),
+])
+MEDIA = {}
+
+
+def _index(n):
+    MEDIA[n["media_content_id"]] = n
+    for c in n["_children"]:
+        _index(c)
+
+
+_index(MEDIA_ROOT)
+MEDIA["media-source://media_source/local/."] = MEDIA["media-source://media_source"]   # 只有一個媒體資料夾時 HA 直接進去
+
+
+def browse(body):
+    """回 (HTTP 狀態, JSON);service_response 以 entity_id 為鍵,同 HA"""
+    eid = body.get("entity_id")
+    if eid not in dict(SPEAKERS):
+        return 400, {"message": f"Referenced entities {eid} are missing or not currently available"}
+    cid = body.get("media_content_id") or "media-source://"
+    n = MEDIA.get(cid)
+    if n is None:
+        return 500, {"message": f"Media not found: {cid}"}
+    strip = lambda x: {k: v for k, v in x.items() if k != "_children"}
+    out = strip(n)
+    out["not_shown"] = 0
+    out["children"] = [strip(c) for c in n["_children"]]
+    return 200, {"changed_states": [], "service_response": {eid: out}}
 
 
 def sensor_state(eid):
@@ -100,6 +179,12 @@ def ctl_line(eid):
 def render(tpl):
     """依模板裡的特徵字認出是哪一種請求(對照 radar_fetch.h 的 do_* 函式)"""
     ids = re.findall(r"'([a-z0-9_]+\.[a-z0-9_]+)'", tpl)
+    m = re.search(r"states\('(media_player\.[a-z0-9_]+)'\)", tpl)       # 鬧鐘 MUSIC:喇叭還在播嗎
+    if m:
+        # 響鈴的 play_media 走 ESPHome 原生 API,這裡收不到 → 一律 idle(韌體會每 15 秒重播,log 看得到)
+        return "idle" if m.group(1) in dict(SPEAKERS) else "unknown"
+    if "states.tts" in tpl:                                            # TTS 引擎清單(PLAN_ALARM.md)
+        return "".join(f"{e}|{n}\n" for e, n in TTS)
     if "states.media_player" in tpl:                                   # do_speakers
         return "".join(f"{e}|{n}\n" for e, n in SPEAKERS)
     if "states.sensor" in tpl:                                         # do_ha_list
@@ -198,10 +283,25 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self.reply(400, "bad json")
             return
-        if self.path == "/api/template":
+        url = urlsplit(self.path)
+        want_resp = "return_response" in parse_qs(url.query, keep_blank_values=True)
+        if url.path == "/api/template":
             self.reply(200, render(body.get("template", "")))
             return
-        m = re.fullmatch(r"/api/services/([a-z_]+)/([a-z_]+)", self.path)
+        m = re.fullmatch(r"/api/services/([a-z_]+)/([a-z_]+)", url.path)
+        if m and (m.group(1), m.group(2)) == ("media_player", "browse_media"):
+            if not want_resp:   # 同 HA:只回傳資料的動作一定要帶 ?return_response
+                self.reply(400, json.dumps({"message": "Service call requires responses but caller did not ask "
+                                            "for responses. Add ?return_response to query parameters."}),
+                           "application/json")
+                return
+            code, out = browse(body)
+            self.reply(code, json.dumps(out, ensure_ascii=False), "application/json")
+            return
+        if m and want_resp:
+            self.reply(400, json.dumps({"message": "Service does not support responses. "
+                                        "Remove return_response from request."}), "application/json")
+            return
         if m:
             ok = call_service(m.group(1), m.group(2), body)
             self.reply(200 if ok else 400, "[]" if ok else "unknown entity", "application/json")

@@ -1,0 +1,28 @@
+# 鬧鐘後端測試(PLAN_ALARM.md 第 2 段):不看畫面,看 log
+#   tools/sim.sh --headless --ha --fresh --script sim/demo/alarm_backend.txt 2>&1 | grep -E "alarm|browse|tts"
+0 set HA URL = http://127.0.0.1:8123
+0 set HA Token = sim-demo
+0 set Alarm Speaker = media_player.living_room_speaker
+0 set Alarm 1 Speaker = media_player.bedroom_speaker
+0 set Alarm Sound URL = http://example.invalid/beep.mp3
+# 鬧鐘 1:MUSIC(曲目手填,沒有 meta → 類型 music、曲名取網址最後一段)
+0 set Alarm 1 Sound = MUSIC
+0 set Alarm 1 Media = media-source://media_source/local/鬧鈴音效/晨間鳥鳴.mp3
+# 鬧鐘 2:VOICE,中文,全部項目
+0 set Alarm 2 Sound = VOICE
+0 set TTS Engine = tts.google_translate_zh_tw
+0 set TTS Language = zh-TW
+# 鬧鐘 3:MUSIC 但沒選曲目 → 退回 DEFAULT
+0 set Alarm 3 Sound = MUSIC
+
+10   hook scan_root
++3   hook scan_music
++3   hook scan_tts
++3   hook ring1                 # MUSIC:每 15 秒問喇叭狀態,假 HA 回 idle → 重播
++40  tap 520 284                # DISMISS
++1   hook ring2                 # VOICE
++3   tap 520 284                # DISMISS
++1   hook ring3                 # MUSIC 沒曲目 → DEFAULT
++3   tap 520 284                # DISMISS
++1   hook scan_tts              # 開機時佇列常滿,這裡再抓一次
++3   quit

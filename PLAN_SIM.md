@@ -56,7 +56,10 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
   - 「+秒」是相對上一行的**開始**時間;拖曳後馬上點會點在回彈中的清單上(LVGL 當成停止捲動)。
 - **假 HA**(`tools/sim_ha.py`,`--ha`):只回應韌體實際發的 `/api/template`(依模板特徵字認種類,
   回 HA 渲染後的同格式文字)與 `/api/services/...`(改狀態,下次輪詢讀得到)。虛構的高雄住家:
-  10 個感測器、6 個燈 / 冷氣 / 窗簾 / 風扇、2 個喇叭。
+  10 個感測器、6 個燈 / 冷氣 / 窗簾 / 風扇、2 個喇叭、3 個 TTS 引擎;`browse_media?return_response`
+  回一棵假媒體庫(鬧鈴音效、120 首的音樂資料夾、廣播電台,格式同 HA media source)。
+- **鬧鐘 hook**(PLAN_ALARM.md):`ring1`..`ring4` 直接觸發該組鬧鐘,`scan_root` / `scan_music` / `scan_tts`
+  發鬧鐘 SCAN 的背景請求;響鈴的 HA 動作走原生 API,模擬器只看得到韌體的 log(sim/demo/alarm_backend.txt)。
 - **hook hist**:卡片曲線是實機每分鐘取樣累積的,示範影片沒辦法等 24 小時;這個 hook 依目前值
   補一條日夜起伏的曲線。只有模擬器有。
 
