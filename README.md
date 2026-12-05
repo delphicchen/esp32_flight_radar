@@ -11,13 +11,15 @@ Home Assistant 控制面板与闹钟。
 
 **[English](#english) · [繁體中文](#繁體中文) · [简体中文](#简体中文)**
 
-![ESP32 Flight Radar — radar sweep, ATC mode and the alarm page](docs/ATC_clock.gif)
+![ESP32 Flight Radar — the radar sweep lighting up the Kaohsiung coastline](docs/radar_sweep.gif)
 
 | 🆕 Home Assistant control / 裝置控制 | Flight strips / 航班列表 |
 |---|---|
-| ![Clock page controlling a light, curtain, AC and fan](docs/ctrl_page.webp) | ![Flight strip list with a selected aircraft and its track](docs/flight_strips.png) |
+| ![Clock page controlling a light, curtain, AC and fan](docs/ctrl_page.webp) | ![Flight strip list with a selected aircraft and its route](docs/flight_strips.png) |
 | **Sensor page / 感測器頁** | **🆕 Large clock / 大時鐘** |
 | ![Clock page with sensor curves](docs/sensor_page.webp) | ![Large clock with three control cards](docs/large_clock.webp) |
+| **ATC mode / 航管模式** | **Alarms / 鬧鐘** |
+| ![ATC mode with target squares, speed vectors and the layer panel](docs/atc_mode.webp) | ![Alarm page with a weekday alarm and its speaker](docs/alarm_page.webp) |
 
 ▶ **[Demo video / 示範影片 / 示范影片](docs/demo.mp4)** · Inspired by [AnthonySturdy/micro-radar](https://github.com/AnthonySturdy/micro-radar)
 
