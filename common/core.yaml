@@ -47,6 +47,10 @@ esphome:
     #  # xTaskCreate 收的是「位元組」。照 LVGL 預設 8KB 會變成實際 2KB → 繪圖執行緒
     #  # 爆堆疊。32768/4 = 實際 8KB/條,兩條共 16KB 內部 RAM。
     #  - "-DLV_DRAW_THREAD_STACK_SIZE=32768"
+    # LVGL 只編 YAML 用到的元件;鬧鐘設定頁的時間捲輪是 alarm_ui.h 用 C++ 建的,要自己打開
+    # (各板的 build_flags 會跟這裡合併)
+    build_flags:
+      - "-DLV_USE_ROLLER=1"
   includes:
     - map_tiles.h          # 取代 map_data.h:地圖改成執行期從 maps 分割區載入
     - presets.h            # discussion #18 預設地點(PLAN_PRESETS.md)
@@ -57,6 +61,7 @@ esphome:
     - track_hist.h         # #22 選中航班的完整航跡歷史
     - sensors_hub.h        # #24 時鐘/感測器頁:數值登記 + 24h 曲線 + 卡片排版
     - ctrl_hub.h           # 時鐘頁 CTRL 模式:HA 裝置控制卡片(PLAN_CTRL.md)
+    - alarm_ui.h           # 時鐘頁 ALARM 模式:鬧鐘卡片、strip 設定頁、SCAN(PLAN_ALARM.md)
     - sweep_fx.h           # 掃描線 CRT 餘暉:漸層扇形 + 飛機被掃到後的長餘暉
     - sensors_i2c.h        # #24 I2C 本地感測器自動偵測(匯流排 id: sens_i2c,見各板檔)
   on_boot:
@@ -79,9 +84,8 @@ esphome:
             }
           }
           // 開機重建底圖(map_on/echo_on 已自 NVS 還原),同時蓋掉 PSRAM 未初始化雜訊
-          // 喇叭下拉選單:字型無 FontAwesome 箭頭字形(U+F078),移除符號免警告
-          LvDropdownType *dds[8] = { id(a0_dd), id(a1_dd), id(a2_dd), id(a3_dd), id(spk_dd), id(tz_dd),
-                                     id(src_dd), id(unit_dd) };
+          // 下拉選單:字型無 FontAwesome 箭頭字形(U+F078),移除符號免警告
+          LvDropdownType *dds[3] = { id(tz_dd), id(src_dd), id(unit_dd) };
           for (auto *d : dds) lv_dropdown_set_symbol(d->obj, nullptr);
           // 還原時區:NVS 的 index → POSIX TZ 執行期套用,並把下拉同步到該項
           // AUTO 先用上次存下的結果,開機後第一次天氣更新再校正
@@ -141,24 +145,73 @@ esphome:
               radar_bg::request_ctl_list(url, id(ha_token).state);
             };
             ctrl::g_on_poll = []() { id(ctl_poll).execute(); };
-            // 操作:排進背景 task(插隊);佇列滿回 false,ctrl::tick() 下一輪重送
+            // 操作:排進控制通道(兩條並行,radar_bg::ctl_queue);佇列滿回 false,ctrl::tick() 下一輪重送
             ctrl::g_send = [](int src, const std::string &path, const std::string &body) -> bool {
               if (id(ha_token).state.empty() || !wifi::global_wifi_component->is_connected()) return false;
               std::string url = id(ha_url).state;
               if (url.empty()) url = "http://homeassistant.local:8123";
               return radar_bg::request_ctl_call(url, id(ha_token).state, path, body, src);
             };
+            ctrl::g_started = [](int src) -> uint32_t {
+              const int s = src / 1000;
+              if (s < 0 || s >= radar_bg::CTL_SLOTS || radar_bg::g_ctl_run_src[s] != src) return 0;
+              return (uint32_t) radar_bg::g_ctl_run_ms[s];
+            };
             {
               text::Text *T[6] = { id(ctl_ent0), id(ctl_ent1), id(ctl_ent2), id(ctl_ent3), id(ctl_ent4), id(ctl_ent5) };
               for (int i = 0; i < 6; i++) ctrl::set_ent(i, T[i]->state);
             }
-            shub::g_on_mode = [](bool c) {
-              auto call = id(shub_ctrl_sel).make_call();
-              call.set_index(c ? 1 : 0);
+            // 鬧鐘列表 / 設定頁 / SCAN(alarm_ui.h):每組設定存在 alarm_ui 的表,網路請求丟背景 task。
+            // 讀不到表 = 第一次用新格式 → 把舊版 4 組(al0..al3 + Alarm N Speaker)搬進來
+            if (!alarmui::load()) {
+              const uint32_t A[4] = { id(al0), id(al1), id(al2), id(al3) };
+              const std::string P[4] = { id(al_spk0).state, id(al_spk1).state, id(al_spk2).state, id(al_spk3).state };
+              alarmui::migrate(A, P, 4);
+            }
+            alarmui::build(lv_obj_get_style_text_font(id(cp_time_l), LV_PART_MAIN),
+                           lv_obj_get_style_text_font(id(cp_midfont_l), LV_PART_MAIN),
+                           lv_obj_get_style_text_font(id(st0_a), LV_PART_MAIN),   // font_mono
+                           lv_obj_get_style_text_font(id(cp_tinyfont_l), LV_PART_MAIN),
+                           lv_obj_get_style_text_font(id(wifi_icon), LV_PART_MAIN));
+            alarmui::g_on_def_spk = [](const std::string &v) {
+              auto call = id(alarm_speaker).make_call();
+              call.set_value(v);
               call.perform();
             };
+            alarmui::g_on_engine = [](const std::string &v) {
+              auto call = id(tts_engine).make_call();
+              call.set_value(v);
+              call.perform();
+            };
+            alarmui::g_req_spk = []() {
+              std::string url = id(ha_url).state;
+              if (url.empty()) url = "http://homeassistant.local:8123";
+              radar_bg::request_speakers(url, id(ha_token).state);
+            };
+            alarmui::g_req_tts = []() {
+              std::string url = id(ha_url).state;
+              if (url.empty()) url = "http://homeassistant.local:8123";
+              radar_bg::request_tts_list(url, id(ha_token).state);
+            };
+            alarmui::g_req_browse = [](const std::string &spk, const std::string &cid, const std::string &ctype) {
+              std::string url = id(ha_url).state;
+              if (url.empty()) url = "http://homeassistant.local:8123";
+              radar_bg::request_browse(url, id(ha_token).state, spk, cid, ctype);
+            };
+            alarmui::g_test = [](int i, bool start) {
+              if (start) id(alarm_arm).execute(i, true);
+              else id(hush_alarm).execute();
+            };
+            id(alarm_sync).execute();
+            // 卡片區 SENSOR / CTRL / ALARM:按鈕或滑動 → 走 select 的 set_action(寫 NVS、同步網頁、重排)
+            shub::g_on_mode = [](int m) {
+              auto call = id(shub_ctrl_sel).make_call();
+              call.set_index((size_t) m);
+              call.perform();
+            };
+            if (id(shub_ctrl) >= shub::M_N) id(shub_ctrl) = shub::M_SENSOR;
             shub::set_mode(id(shub_ctrl));
-            id(shub_ctrl_sel)->publish_state((size_t) (id(shub_ctrl) ? 1 : 0));
+            id(shub_ctrl_sel)->publish_state((size_t) id(shub_ctrl));
             // 卡片齒輪選單選定 → 走該格 select 的 set_action(寫 NVS、同步網頁、重排)
             shub::g_on_pick = [](int slot, int val) {
               select::Select *SS[6] = { id(shub_slot0_sel), id(shub_slot1_sel), id(shub_slot2_sel),
@@ -209,8 +262,7 @@ esphome:
             };
           }
           // 鎖定所有頁面的捲動:避免三指截圖手勢把頁面拖出位移,截到偏移後的內容
-          lv_obj_t *pgs[4] = { id(main_page)->obj, id(alarm_page)->obj,
-                               id(config_page)->obj, id(settings_page)->obj };
+          lv_obj_t *pgs[3] = { id(main_page)->obj, id(config_page)->obj, id(settings_page)->obj };
           for (auto *p : pgs) lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
           radar_rebuild_base((lv_obj_t *) id(base_canvas), id(home_lat).state,
                              id(home_lon).state, id(radar_range).state,
@@ -249,6 +301,8 @@ esphome:
             // 右緣 SYS/PWR 略擴熱區,減輕邊緣觸控偏差(不拉伸全局 calibration)
             lv_obj_set_ext_click_area((lv_obj_t *) id(info_btn), 12);
             lv_obj_set_ext_click_area((lv_obj_t *) id(pwr_btn), 8);
+            // 鬧鐘響鈴覆蓋層再壓在工具列之上(否則響鈴時 MAP…SYS 會蓋住它)
+            lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
           // ATC 圖層開關按鈕:還原 NVS 儲存的勾選狀態
           struct { bool on; lv_obj_t *btn, *lbl; } lay[5] = {
@@ -365,21 +419,21 @@ time:
               auto t = id(rtc_time).now();
               lv_label_set_text(id(cp_time_l), t.strftime("%H:%M:%S").c_str());
               shub::set_text(id(cp_date_l), shub::date_str(t).c_str());
+              // 鬧鐘卡片:網頁 / HA 改的設定、NEXT 倒數、SCAN 重試
+              id(alarm_sync).execute();
+              if (t.is_valid()) alarmui::tick(alarmpk::iso_today(t.day_of_week), t.hour, t.minute);
       - seconds: 0           # 每分鐘檢查鬧鐘
         then:
           - lambda: |-
               auto t = id(rtc_time).now();
               if (!t.is_valid() || id(alarm_ringing)) return;
               int iso = alarmpk::iso_today(t.day_of_week);
-              uint32_t A[4] = { id(al0), id(al1), id(al2), id(al3) };
-              std::string sp[4] = { id(al_spk0).state, id(al_spk1).state,
-                                    id(al_spk2).state, id(al_spk3).state };
-              for (int i = 0; i < 4; i++) {
-                if (alarmpk::due(A[i], t.hour, t.minute, iso)) {
-                  // 該組鬧鐘的專屬喇叭,留空 → 預設喇叭
-                  id(ring_spk) = sp[i].empty() ? id(alarm_speaker).state : sp[i];
-                  ESP_LOGI("alarm", "alarm %d fired -> %s", i, id(ring_spk).c_str());
-                  id(start_alarm).execute();
+              for (int i = 0; i < alarmui::g_n; i++) {
+                if (alarmpk::due(alarmui::g_cfg[i].a, t.hour, t.minute, iso)) {
+                  id(alarm_arm).execute(i, false);   // 解析該組的喇叭與聲音,再開始響
+                  // 只響一次的那組:響了就關掉(貪睡重響照常,用的是響鈴當下解析好的內容)
+                  if (alarmpk::once(alarmui::g_cfg[i].a))
+                    alarmui::commit_alarm(i, alarmpk::set_en(alarmui::g_cfg[i].a, false), true);
                   break;
                 }
               }
@@ -562,36 +616,50 @@ text:
     restore_value: true
     entity_category: config
   - platform: template
-    name: Alarm 1 Speaker       # 鬧鐘 1 專屬喇叭,留空 = 用 Alarm Speaker
+    name: Alarm 1 Speaker       # 舊版(4 組)的專屬喇叭:只在第一次開機搬進 alarm_ui.h 的表,之後不再使用
     id: al_spk0
+    internal: true
     mode: text
     optimistic: true
     restore_value: true
-    entity_category: config
   - platform: template
     name: Alarm 2 Speaker
     id: al_spk1
+    internal: true
     mode: text
     optimistic: true
     restore_value: true
-    entity_category: config
   - platform: template
     name: Alarm 3 Speaker
     id: al_spk2
+    internal: true
     mode: text
     optimistic: true
     restore_value: true
-    entity_category: config
   - platform: template
     name: Alarm 4 Speaker
     id: al_spk3
+    internal: true
+    mode: text
+    optimistic: true
+    restore_value: true
+  - platform: template
+    name: Alarm Sound URL       # 鬧鈴音檔 URL(mp3),留空則只發 media_player 動作(聲音選 DEFAULT 的鬧鐘用)
+    id: alarm_media
     mode: text
     optimistic: true
     restore_value: true
     entity_category: config
   - platform: template
-    name: Alarm Sound URL       # 鬧鈴音檔 URL(mp3),留空則只發 media_player 動作
-    id: alarm_media
+    name: TTS Engine            # 鬧鐘 VOICE 用的 tts 實體(如 tts.home_assistant_cloud;鬧鐘頁可掃描挑選)
+    id: tts_engine
+    mode: text
+    optimistic: true
+    restore_value: true
+    entity_category: config
+  - platform: template
+    name: TTS Language          # 交給 tts.speak 的語言(如 zh-TW);zh 開頭用中文播報,留空 = 引擎預設、英文播報
+    id: tts_lang
     mode: text
     optimistic: true
     restore_value: true
@@ -690,13 +758,12 @@ number:
     entity_category: config
 
 # ---- 航班資料抓取(OpenSky OAuth2)----
-# ---- 時區(網頁版):與鬧鐘頁的 TIMEZONE 下拉是同一個設定 ----
+# ---- 時區(網頁版):與設定頁(LOCATION)的 TIMEZONE 下拉是同一個設定 ----
 # 真正存 NVS 的是 tz_sel(globals),這裡只是它在網頁/HA 的鏡像,所以不設
 # restore_value。選項文字與 ui/ 的 tz_dd options 逐字相同、index 對齊
 # radar_bg::tz_posix()。螢幕那邊改了會在 tz_dd 的 on_value 回推 publish_state。
 # (#17:使用者從網頁找不到時區設定,時鐘一直停在預設的台北時間)
 select:
-  # #18 預設地點:選了就套用座標/半徑。選項在開機時改指向 presets.h 的緩衝("1 VHHH" 這種)
   - platform: template
     name: Location Preset        # 選項固定編號,名稱見 Location Presets
     id: preset_sel
@@ -786,17 +853,17 @@ select:
           else:
             - lvgl.page.show: main_page
       - lambda: 'id(screen_sel).publish_state(x);'
-  # 時鐘頁卡片區:SENSOR(感測器曲線)/ CTRL(HA 裝置控制);畫面上的按鈕與左右滑動也走這裡
+  # 時鐘頁卡片區:SENSOR(感測器曲線)/ CTRL(HA 裝置控制)/ ALARM(鬧鐘);畫面上的按鈕與左右滑動也走這裡
   - platform: template
     name: Clock Cards
     id: shub_ctrl_sel
     entity_category: config
-    options: ["SENSOR", "CTRL"]
+    options: ["SENSOR", "CTRL", "ALARM"]
     set_action:
       - lambda: |-
           auto i = id(shub_ctrl_sel).index_of(x);
           if (!i.has_value()) return;
-          id(shub_ctrl) = (*i == 1);
+          id(shub_ctrl) = (uint8_t) *i;
           shub::set_mode(id(shub_ctrl));
           id(shub_ctrl_sel).publish_state(x);
           id(shub_refresh).execute();
@@ -974,7 +1041,7 @@ globals:
   # #24 時鐘/感測器頁:格數 0=AUTO 或 1/2/3/4/6;各格指定 0=自動、1..10 = shub::Key+1
   - { id: shub_mode, type: int, restore_value: true, initial_value: '0' }
   - { id: shub_big, type: bool, restore_value: true, initial_value: 'false' }   # 時鐘頁大時鐘模式
-  - { id: shub_ctrl, type: bool, restore_value: true, initial_value: 'false' }  # 時鐘頁卡片區:false=SENSOR true=CTRL
+  - { id: shub_ctrl, type: uint8_t, restore_value: true, initial_value: '0' }  # 時鐘頁卡片區 shub::Mode:0=SENSOR 1=CTRL 2=ALARM(以前是 bool,舊值照用)
   - { id: sweep_per, type: int, restore_value: true, initial_value: '2' }      # 掃描一圈:0=4.8s 1=6s 2=12s
   - { id: shub_pin, type: 'std::vector<int>' }   # 開機時由下面 6 個 NVS 值組成
   - { id: shub_p0, type: int, restore_value: true, initial_value: '0' }
@@ -988,11 +1055,11 @@ globals:
   - { id: list_page, type: int, initial_value: '0' }                           # 目前頁數(超出範圍時 strips_update 會繞回)
   - { id: strip_map, type: 'std::vector<int>' }                                 # 各 strip 對應的資料索引,-1=空
   - { id: sel_route_g, type: std::string }                                      # 選中航班的起訖站(給 strip 第 3 行)
+  # 舊版(4 組)的鬧鐘:只在第一次開機搬進 alarm_ui.h 的表(PLAN_ALARM.md),之後不再使用
   - { id: al0, type: uint32_t, restore_value: true, initial_value: '0' }
   - { id: al1, type: uint32_t, restore_value: true, initial_value: '0' }
   - { id: al2, type: uint32_t, restore_value: true, initial_value: '0' }
   - { id: al3, type: uint32_t, restore_value: true, initial_value: '0' }
-  - { id: al_edit, type: int, initial_value: '0' }   # 目前編輯中的鬧鐘 index
   - { id: alarm_ringing, type: bool, initial_value: 'false' }
   - { id: snooze_at, type: uint32_t, initial_value: '0' }   # >0=貪睡中,到期 epoch 秒
   - { id: ring_last_ms, type: uint32_t, initial_value: '0' }   # 上次向喇叭發聲的 millis
@@ -1002,8 +1069,13 @@ globals:
   - { id: maps_key, type: std::string }                     # 上次**成功**下載的「座標,層級」;相同就不重抓
   - { id: maps_key_try, type: std::string }                 # 進行中那次的 key,成功才寫進 maps_key
   - { id: maps_try_ms, type: uint32_t, initial_value: '0' } # 上次嘗試的 millis(失敗後 5 分鐘再試)
-  - { id: spk_ids, type: 'std::vector<std::string>' }       # SCAN 到的喇叭 entity id(與下拉選單同序)
   - { id: ring_spk, type: std::string }                      # 響鈴中鬧鐘解析出的喇叭(貪睡重響沿用)
+  - { id: ring_kind, type: int, initial_value: '0' }         # 響鈴中鬧鐘的聲音 alarmpk::Sound(alarm_arm 解析,含退回 DEFAULT)
+  - { id: ring_media, type: std::string }                    # MUSIC 的 media_content_id
+  - { id: ring_mtype, type: std::string }                    # MUSIC 的 media_content_type
+  - { id: ring_voice, type: int, initial_value: '15' }       # VOICE 播報項目
+  - { id: ring_msg, type: std::string }                      # 最近一次播報的內容(log / 除錯)
+  - { id: spk_poll_ms, type: uint32_t, initial_value: '0' }  # MUSIC 響鈴中上次查喇叭狀態的 millis
 
 script:
   - id: fetch_flights            # 丟給 core 1 背景 task,UI 不阻塞
@@ -1490,6 +1562,45 @@ script:
                              id(map_on), id(echo_on),
                              atc_layer_mask(id(atc_on), id(atc_asp_on), id(atc_rwy_on), id(atc_apt_on), id(atc_fix_on)));
 
+  # 鬧鐘 i 到點:把該組的喇叭與聲音(PLAN_ALARM.md)解析進 ring_*,貪睡重響也沿用。
+  # 退回 DEFAULT:MUSIC 沒選曲目、VOICE 沒設 TTS 引擎、喇叭是板載喇叭(只會 rtttl)
+  # test = 設定頁的 TEST:同樣解析,但只發聲一次、不開響鈴面板(STOP = hush_alarm)
+  - id: alarm_arm
+    mode: single
+    parameters:
+      i: int
+      test: bool
+    then:
+      - lambda: |-
+          if (i < 0 || i >= alarmui::g_n) return;
+          const alarmui::Cfg &c = alarmui::g_cfg[i];
+          // 該組鬧鐘的專屬喇叭,留空 → 預設喇叭
+          id(ring_spk) = c.spk.empty() ? id(alarm_speaker).state : c.spk;
+          int kind = c.sound;
+          const std::string &media = c.media;
+          if (alarmpk::is_local_spk(id(ring_spk)) ||
+              (kind == alarmpk::SND_MUSIC && media.empty()) ||
+              (kind == alarmpk::SND_VOICE && id(tts_engine).state.empty()))
+            kind = alarmpk::SND_DEFAULT;
+          id(ring_kind) = kind;
+          id(ring_media) = kind == alarmpk::SND_MUSIC ? media : std::string();
+          id(ring_mtype) = kind == alarmpk::SND_MUSIC ? alarmui::media_type(c) : "music";
+          id(ring_voice) = c.voice;
+          static const char *K[3] = { "DEFAULT", "MUSIC", "VOICE" };
+          ESP_LOGI("alarm", "alarm %d %s -> %s, %s", i, test ? "test" : "fired", id(ring_spk).c_str(), K[kind]);
+          if (!test) {
+            alarmui::g_ring = i;
+            alarmui::g_snooze = false;
+            alarmui::changed();
+          }
+      - if:
+          condition:
+            lambda: 'return test;'
+          then:
+            - script.execute: fire_alarm
+          else:
+            - script.execute: start_alarm
+
   - id: start_alarm            # 開始響鈴:亮背光、顯示面板、發聲
     mode: single
     then:
@@ -1510,6 +1621,9 @@ script:
           id(alarm_ringing) = false;
           id(snooze_at) = 0;
           lv_obj_add_flag((lv_obj_t *) id(alarm_overlay), LV_OBJ_FLAG_HIDDEN);
+          alarmui::g_ring = -1;
+          alarmui::g_snooze = false;
+          alarmui::changed();
       - script.execute: hush_alarm
 
   - id: snooze_alarm           # 貪睡:停聲、收面板、9 分鐘後再響
@@ -1520,11 +1634,13 @@ script:
           auto t = id(rtc_time).now();
           if (t.is_valid()) id(snooze_at) = (uint32_t) t.timestamp + 540;   // 9 分鐘
           lv_obj_add_flag((lv_obj_t *) id(alarm_overlay), LV_OBJ_FLAG_HIDDEN);
+          alarmui::g_snooze = true;
+          alarmui::changed();
       - script.execute: hush_alarm
 
   # 發聲/停聲都看目標是不是板載喇叭:是 → 走 board 套件的 local_ring_*(rtttl),
-  # 否則 → 走 HA 的 media_player(需在 HA 裝置頁允許執行動作)。
-  - id: fire_alarm             # 觸發響鈴
+  # 否則 → 走 HA(需在 HA 裝置頁允許執行動作):VOICE = tts.speak,其餘 = media_player.play_media。
+  - id: fire_alarm             # 觸發響鈴(聲音由 alarm_arm 解析在 ring_*)
     mode: single
     then:
       - if:
@@ -1533,12 +1649,59 @@ script:
           then:
             - script.execute: local_ring_start
           else:
-            - homeassistant.action:
-                action: media_player.play_media
-                data:
-                  entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
-                  media_content_id: !lambda 'return id(alarm_media).state;'
-                  media_content_type: music
+            - if:
+                condition:
+                  lambda: 'return id(ring_kind) == alarmpk::SND_VOICE;'
+                then:
+                  - lambda: |-
+                      // 每次重播都重組:時間、天氣、航班數是當下的
+                      auto t = id(rtc_time).now();
+                      const std::string &lang = id(tts_lang).state;
+                      bool zh = lang.size() >= 2 && tolower(lang[0]) == 'z' && tolower(lang[1]) == 'h';
+                      std::vector<alarmpk::SpokenReading> rs;
+                      for (int k = shub::HA1; k <= shub::HA4; k++) {   // HA 感測器照 HA 給的單位念
+                        const shub::Reading &r = shub::g_rd[k];
+                        if (r.registered && !std::isnan(r.value)) rs.push_back({r.name, r.unit, r.value, r.decimals});
+                      }
+                      const bool imp = id(units_imperial);
+                      const float temp = imp ? radar_bg::g_wx.temp * 1.8f + 32.0f : radar_bg::g_wx.temp;
+                      id(ring_msg) = alarmpk::voice_msg(zh, id(ring_voice), t.is_valid() ? t.hour : 0,
+                                                        t.is_valid() ? t.minute : 0, radar_bg::g_wx_valid, temp,
+                                                        radar_bg::g_wx.hum, imp, rs, (int) id(ac_lat).size());
+                      ESP_LOGI("alarm", "tts.speak %s -> %s: %s", id(tts_engine).state.c_str(),
+                               (id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk)).c_str(),
+                               id(ring_msg).c_str());
+                  - if:
+                      condition:
+                        lambda: 'return !id(tts_lang).state.empty();'
+                      then:
+                        - homeassistant.action:
+                            action: tts.speak
+                            data:
+                              entity_id: !lambda 'return id(tts_engine).state;'
+                              media_player_entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
+                              message: !lambda 'return id(ring_msg);'
+                              language: !lambda 'return id(tts_lang).state;'
+                      else:   # 語言留空:不帶 language,用引擎預設(帶空字串 HA 會回語言不支援)
+                        - homeassistant.action:
+                            action: tts.speak
+                            data:
+                              entity_id: !lambda 'return id(tts_engine).state;'
+                              media_player_entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
+                              message: !lambda 'return id(ring_msg);'
+                else:
+                  - lambda: |-
+                      ESP_LOGI("alarm", "play_media %s (%s) -> %s",
+                               (id(ring_kind) == alarmpk::SND_MUSIC ? id(ring_media) : id(alarm_media).state).c_str(),
+                               id(ring_mtype).empty() ? "music" : id(ring_mtype).c_str(),
+                               (id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk)).c_str());
+                  - homeassistant.action:
+                      action: media_player.play_media
+                      data:
+                        entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
+                        # DEFAULT 讀當下的 Alarm Sound URL(跟以前一樣,改了馬上生效)
+                        media_content_id: !lambda 'return id(ring_kind) == alarmpk::SND_MUSIC ? id(ring_media) : id(alarm_media).state;'
+                        media_content_type: !lambda 'return id(ring_mtype).empty() ? std::string("music") : id(ring_mtype);'
 
   - id: hush_alarm             # 停止響鈴(DISMISS/SNOOZE 共用)
     mode: single
@@ -1554,89 +1717,12 @@ script:
                 data:
                   entity_id: !lambda 'return id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk);'
 
-  - id: alarm_refresh          # 依 globals 重繪鬧鐘頁所有欄位
+  - id: alarm_sync             # 網頁 / HA 也能改的鬧鐘設定 → alarm_ui.h;沒變就不重畫
     mode: single
     then:
       - lambda: |-
-          uint32_t A[4] = { id(al0), id(al1), id(al2), id(al3) };
-          lv_obj_t *en[4]  = { id(a0_en), id(a1_en), id(a2_en), id(a3_en) };
-          lv_obj_t *enl[4] = { id(a0_enl), id(a1_enl), id(a2_enl), id(a3_enl) };
-          lv_obj_t *tl[4]  = { id(a0_tl), id(a1_tl), id(a2_tl), id(a3_tl) };
-          lv_obj_t *wd[4][7] = {
-            { id(a0d0),id(a0d1),id(a0d2),id(a0d3),id(a0d4),id(a0d5),id(a0d6) },
-            { id(a1d0),id(a1d1),id(a1d2),id(a1d3),id(a1d4),id(a1d5),id(a1d6) },
-            { id(a2d0),id(a2d1),id(a2d2),id(a2d3),id(a2d4),id(a2d5),id(a2d6) },
-            { id(a3d0),id(a3d1),id(a3d2),id(a3d3),id(a3d4),id(a3d5),id(a3d6) } };
-          for (int i = 0; i < 4; i++) {
-            bool e = alarmpk::en(A[i]);
-            if (e) lv_obj_add_state(en[i], LV_STATE_CHECKED);
-            else   lv_obj_clear_state(en[i], LV_STATE_CHECKED);
-            lv_label_set_text(enl[i], e ? "ON" : "OFF");
-            lv_obj_set_style_text_color(enl[i], lv_color_hex(e ? 0x04180C : 0x6E8273), 0);
-            char b[8];
-            snprintf(b, sizeof(b), "%02d:%02d", alarmpk::hh(A[i]), alarmpk::mm(A[i]));
-            lv_label_set_text(tl[i], b);
-            for (int k = 0; k < 7; k++) {
-              bool on = alarmpk::day_on(A[i], k);
-              if (on) lv_obj_add_state(wd[i][k], LV_STATE_CHECKED);
-              else    lv_obj_clear_state(wd[i][k], LV_STATE_CHECKED);
-            }
-          }
-
-  - id: spk_dd_refresh         # 各喇叭下拉選單顯示其目標(鬧鐘 1-4 專屬/預設)目前指派的喇叭
-    mode: single
-    then:
-      - lambda: |-
-          // 注意:dropdown 的 id() 是 LvDropdownType*(compound),不可硬轉 lv_obj_t*
-          LvDropdownType *dd[5] = { id(a0_dd), id(a1_dd), id(a2_dd), id(a3_dd), id(spk_dd) };
-          esphome::text::Text *t[5] = { id(al_spk0), id(al_spk1), id(al_spk2),
-                                        id(al_spk3), id(alarm_speaker) };
-          for (int k = 0; k < 5; k++) {
-            std::string cur = t[k]->state;
-            for (size_t j = 0; j < id(spk_ids).size(); j++)
-              if (id(spk_ids)[j] == cur) {
-                dd[k]->set_selected_index(j, LV_ANIM_OFF);
-                break;
-              }
-          }
-
-  - id: spk_scan               # 掃描 HA 的 media_player 清單 → 背景抓,結果填入 5 個下拉選單
-    mode: single
-    then:
-      - lambda: |-
-          LvDropdownType *dd[5] = { id(a0_dd), id(a1_dd), id(a2_dd), id(a3_dd), id(spk_dd) };
-          // 板載喇叭永遠排第一,不依賴 HA:沒填 token 也選得到(見 alarm.h)
-          id(spk_ids).clear();
-          std::vector<std::string> names;
-          #if RADAR_LOCAL_SPK
-          id(spk_ids).push_back(alarmpk::LOCAL_SPK_ID);
-          names.push_back(alarmpk::LOCAL_SPK_NAME);
-          #endif
-          if (id(ha_token).state.empty()) {
-            names.push_back("SET HA TOKEN FIRST");   // 只是提示,選它不會寫入實體
-            for (auto *d : dd) d->set_options(names);
-            id(spk_dd_refresh).execute();
-            return;
-          }
-          std::string url = id(ha_url).state;
-          if (url.empty()) url = "http://homeassistant.local:8123";
-          names.push_back("SCANNING ...");
-          for (auto *d : dd) d->set_options(names);
-          radar_bg::request_speakers(url, id(ha_token).state);
-
-  - id: tp_open                # 開啟時間選擇覆蓋層,捲輪定位到 al_edit 那組的時分
-    mode: single
-    then:
-      - lambda: |-
-          uint32_t A[4] = { id(al0), id(al1), id(al2), id(al3) };
-          int i = id(al_edit);
-          char b[12];
-          snprintf(b, sizeof(b), "ALARM %d", i + 1);
-          lv_label_set_text(id(tp_title), b);
-          // 注意:roller 的 id() 是 LvRollerType*(compound),不可硬轉 lv_obj_t*
-          id(tp_hr)->set_selected_index(alarmpk::hh(A[i]), LV_ANIM_OFF);
-          id(tp_mr)->set_selected_index(alarmpk::mm(A[i]), LV_ANIM_OFF);
-          lv_obj_clear_flag((lv_obj_t *) id(tp_overlay), LV_OBJ_FLAG_HIDDEN);
+          alarmui::sync(id(alarm_speaker).state, id(tts_engine).state, !id(ha_token).state.empty(),
+                        RADAR_LOCAL_SPK != 0);
 
 # ---- 掃描線開關(網頁版):與設定頁 RADAR SWEEP 按鈕是同一個設定(#21)----
 # 真正存 NVS 的是 sweep_on(globals),這裡只是鏡像,所以不設 restore_mode 還原。
@@ -1668,6 +1754,7 @@ switch:
 
 sensor:
   - platform: wifi_signal
+    id: wifi_rssi_sensor        # 電腦模擬器(sim/board_sdl.yaml)靠這個 id 把它拿掉
     name: WiFi Signal
     update_interval: 60s
   - platform: uptime
@@ -1747,33 +1834,61 @@ interval:
           // #22 列表模式 → 每秒重排 strip(距離、高度會變)
           if (id(list_on)) id(strips_update).execute();
           // 工具列每秒置頂一次:航班 mark 顯隱/set_pos 後偶發搶上層,SYS 就點不到
+          // 最上面是鬧鐘響鈴覆蓋層(要壓過工具列),其次才是工具列
           {
             lv_obj_t *tb[] = {
               (lv_obj_t *) id(map_btn), (lv_obj_t *) id(echo_btn),
               (lv_obj_t *) id(atc_btn), (lv_obj_t *) id(pwr_btn),
-              (lv_obj_t *) id(info_btn),
+              (lv_obj_t *) id(info_btn), (lv_obj_t *) id(alarm_overlay),
             };
             // move_foreground 每次都會 invalidate 整個 main_page(等於全螢幕重繪),
             // 所以只有順序真的被打亂時才重排(P4 上原本每秒整屏重畫 5 次、一幀 100ms+)
             bool top = true;
-            for (int k = 0; k < 5; k++)
-              if (!tb[k] || lv_obj_get_child(lv_obj_get_parent(tb[k]), k - 5) != tb[k]) { top = false; break; }
+            for (int k = 0; k < 6; k++)
+              if (!tb[k] || lv_obj_get_child(lv_obj_get_parent(tb[k]), k - 6) != tb[k]) { top = false; break; }
             if (!top) {
               for (auto *b : tb) {
                 if (b) lv_obj_move_foreground(b);
               }
             }
           }
-          // 響鈴中 → 每 15 秒重播一次,直到使用者按 DISMISS
-          if (id(alarm_ringing) && (millis() - id(ring_last_ms)) >= 15000) {
-            id(ring_last_ms) = millis();
-            id(fire_alarm).execute();
+          // 響鈴中重播,直到使用者按 DISMISS:DEFAULT 每 15 秒、VOICE 每 60 秒;
+          // MUSIC 可能是整首歌或電台,不能定時從頭播 → 每 15 秒問 HA 喇叭還在不在播,停了才重播
+          if (id(alarm_ringing)) {
+            const int kind = id(ring_kind);
+            const uint32_t itv = kind == alarmpk::SND_VOICE ? 60000 : 15000;
+            if (kind != alarmpk::SND_MUSIC && millis() - id(ring_last_ms) >= itv) {
+              id(ring_last_ms) = millis();
+              id(fire_alarm).execute();
+            } else if (kind == alarmpk::SND_MUSIC && !id(ha_token).state.empty() &&
+                       millis() - id(ring_last_ms) >= 10000 && millis() - id(spk_poll_ms) >= itv) {
+              id(spk_poll_ms) = millis();
+              std::string url = id(ha_url).state;
+              if (url.empty()) url = "http://homeassistant.local:8123";
+              radar_bg::request_spk_state(url, id(ha_token).state,
+                                          id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk));
+            }
+          }
+          if (radar_bg::g_spk_state_ready) {
+            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
+            radar_bg::g_spk_state_ready = false;
+            std::string ss = radar_bg::g_spk_state;
+            xSemaphoreGive(radar_bg::mtx());
+            // 查不到(空字串)就不動作,避免 HA 斷線時一直重送
+            if (id(alarm_ringing) && id(ring_kind) == alarmpk::SND_MUSIC && !ss.empty() &&
+                ss != "playing" && ss != "buffering") {
+              ESP_LOGI("alarm", "speaker %s -> replay", ss.c_str());
+              id(ring_last_ms) = millis();
+              id(fire_alarm).execute();
+            }
           }
           // 貪睡到期 → 重新響
           if (id(snooze_at) > 0 && !id(alarm_ringing)) {
             auto t = id(rtc_time).now();
             if (t.is_valid() && (uint32_t) t.timestamp >= id(snooze_at)) {
               id(snooze_at) = 0;
+              alarmui::g_snooze = false;
+              alarmui::changed();
               id(start_alarm).execute();
             }
           }
@@ -1807,6 +1922,14 @@ interval:
           if (!echo_init && id(echo_on) && millis() > 8000 &&
               wifi::global_wifi_component->is_connected()) {
             echo_init = true;
+            id(echo_refresh).execute();
+          }
+          // 回波請求被丟掉(佇列滿/中繼資料抓失敗)→ 每 5 秒重排一次,直到排進去為止
+          static uint32_t echo_retry_ms = 0;
+          if (radar_bg::g_echo_retry && id(echo_on) && millis() - echo_retry_ms > 5000 &&
+              wifi::global_wifi_component->is_connected()) {
+            echo_retry_ms = millis();
+            radar_bg::g_echo_retry = false;
             id(echo_refresh).execute();
           }
           if (radar_bg::g_echo_ready) {
@@ -1884,6 +2007,11 @@ interval:
             xSemaphoreGive(radar_bg::mtx());
           }
           // 在地天氣:開機 8 秒後首抓,之後每 10 分鐘;座標變更時 wx_last_ms 歸零強制重抓
+          // 失敗(連線失敗/佇列滿)→ 把上次時間往回撥,1 分鐘後重抓,不必乾等 10 分鐘(#23)
+          if (radar_bg::g_wx_retry) {
+            radar_bg::g_wx_retry = false;
+            id(wx_last_ms) = millis() - 540000;
+          }
           if (millis() > 8000 && wifi::global_wifi_component->is_connected() &&
               (id(wx_last_ms) == 0 || millis() - id(wx_last_ms) > 600000)) {
             id(wx_last_ms) = millis();
@@ -1966,43 +2094,38 @@ interval:
             for (auto &c : calls) ctrl::call_done(c.first, c.second);
             if (!calls.empty()) id(ctl_call_ts).publish_state(ctrl::g_call_dbg);
           }
-          // 喇叭掃描結果 → 填入鬧鐘頁 5 個下拉選單(1-4 專屬 + DEF 預設)
+          // 喇叭掃描結果 / 媒體庫一層 / TTS 引擎清單 → 鬧鐘設定頁(alarm_ui.h)
           if (radar_bg::g_speakers_ready) {
             xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
             radar_bg::g_speakers_ready = false;
             std::string raw = radar_bg::g_speakers;
             int st2 = radar_bg::g_spk_status;
             xSemaphoreGive(radar_bg::mtx());
-            // 注意:dropdown 的 id() 是 LvDropdownType*(compound),不可硬轉 lv_obj_t*
-            LvDropdownType *dd[5] = { id(a0_dd), id(a1_dd), id(a2_dd), id(a3_dd), id(spk_dd) };
-            id(spk_ids).clear();
-            std::vector<std::string> names;
-            #if RADAR_LOCAL_SPK
-            id(spk_ids).push_back(alarmpk::LOCAL_SPK_ID);   // 板載喇叭固定在第一項
-            names.push_back(alarmpk::LOCAL_SPK_NAME);
-            #endif
-            const size_t base_n = names.size();             // HA 之外已有幾項
-            if (st2 == 401 || st2 == 403) {
-              names.push_back("TOKEN INVALID");
-            } else if (st2 != 200) {
-              names.push_back("HA UNREACHABLE");
-            } else {
-              size_t pos = 0;
-              while (pos < raw.size()) {
-                size_t nl = raw.find('\n', pos);
-                if (nl == std::string::npos) nl = raw.size();
-                std::string line = raw.substr(pos, nl - pos);
-                pos = nl + 1;
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                size_t bar = line.find('|');
-                if (bar == std::string::npos || bar == 0) continue;
-                id(spk_ids).push_back(line.substr(0, bar));
-                names.push_back(line.substr(bar + 1));
-              }
-              if (names.size() == base_n) names.push_back("NO SPEAKERS FOUND");
+            alarmui::on_speakers(raw, st2);
+          }
+          if (radar_bg::g_browse_ready) {
+            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
+            radar_bg::g_browse_ready = false;
+            std::vector<alarmui::Item> items;
+            items.reserve(radar_bg::g_browse.size());
+            for (auto &m : radar_bg::g_browse) {
+              alarmui::Item it;
+              it.title = m.title; it.cls = m.cls; it.id = m.id; it.type = m.type;
+              it.play = m.play; it.expand = m.expand;
+              items.push_back(std::move(it));
             }
-            for (auto *d : dd) d->set_options(names);
-            id(spk_dd_refresh).execute();   // 各選單同步顯示目前指派的喇叭
+            std::string title = radar_bg::g_browse_title, req = radar_bg::g_browse_req;
+            int more = radar_bg::g_browse_more, st3 = radar_bg::g_browse_status;
+            xSemaphoreGive(radar_bg::mtx());
+            alarmui::on_browse(std::move(items), title, req, more, st3);
+          }
+          if (radar_bg::g_tts_ready) {
+            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
+            radar_bg::g_tts_ready = false;
+            std::string raw = radar_bg::g_tts_list;
+            int st4 = radar_bg::g_tts_status;
+            xSemaphoreGive(radar_bg::mtx());
+            alarmui::on_tts(raw, st4);
           }
           if (!radar_bg::g_states_ready) return;
           xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);

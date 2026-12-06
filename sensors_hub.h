@@ -781,20 +781,25 @@ inline std::string date_str(esphome::ESPTime t) {   // ESPTime::strftime 不是 
   return b;
 }
 
-// ---- 卡片區模式:SENSOR(感測器曲線)/ CTRL(HA 裝置控制,ctrl_hub.h,PLAN_CTRL.md)----
-// 兩顆互斥按鈕 + 卡片區左右滑動切換;格數共用 GRID。實際切換走 yaml 的 select(存 NVS、同步網頁)。
-inline bool g_ctrl = false;
+// ---- 卡片區模式:SENSOR(感測器曲線)/ CTRL(HA 裝置控制,ctrl_hub.h,PLAN_CTRL.md)
+//      / ALARM(鬧鐘卡片,alarm_ui.h,PLAN_ALARM.md)----
+// 三顆互斥按鈕 + 卡片區左右滑動切換;格數共用 GRID(ALARM 是一組一列的列表,不看 GRID)。實際切換走 yaml 的 select(存 NVS、同步網頁)。
+enum Mode : int { M_SENSOR = 0, M_CTRL = 1, M_ALARM = 2, M_N = 3 };
+inline int g_mode = M_SENSOR;
+inline bool g_ctrl = false;                               // = (g_mode == M_CTRL),舊程式沿用
 inline int g_ctl_n = 0;                                   // 已設定的控制卡片數(CTRL 的 AUTO 用)
 inline int g_ctl_shown = -1;                              // 目前排出的控制卡片數(-1 = 要重排)
-inline void (*g_on_mode)(bool ctrl) = nullptr;            // 按鈕/滑動 → yaml
+inline void (*g_on_mode)(int mode) = nullptr;             // 按鈕/滑動 → yaml
 inline void (*g_ctrl_place)(int n, const lv_area_t *r) = nullptr;   // ctrl_hub 排自己的卡片;n=0 全藏
-inline lv_obj_t *g_mb[2] = {nullptr, nullptr};            // [0]=SENSOR [1]=CTRL
+inline void (*g_alarm_place)(int n, const lv_area_t *r) = nullptr;  // alarm_ui 排自己的卡片;n=0 全藏
+inline int g_al_shown = -1;                               // 鬧鐘列表已排好 = 1(-1 = 要重排)
+inline lv_obj_t *g_mb[M_N] = {nullptr, nullptr, nullptr}; // [0]=SENSOR [1]=CTRL [2]=ALARM
 inline uint32_t g_gesture_ms = 0;                         // 最近一次滑動(卡片按鈕忽略緊接著的點擊)
 
 inline void mode_style() {
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < M_N; i++) {
     if (!g_mb[i]) continue;
-    bool on = (i == 1) == g_ctrl;
+    bool on = i == g_mode;
     lv_obj_set_style_bg_color(g_mb[i], lv_color_hex(on ? 0x00C060 : 0x040C08), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(g_mb[i], 0), lv_color_hex(on ? 0x04180C : 0x00C060), 0);
   }
@@ -804,8 +809,8 @@ inline void clock_init(lv_obj_t *time_l, lv_obj_t *date_l, lv_obj_t *sep, const 
                        const lv_font_t *f_xl) {
   g_time_l = time_l; g_date_l = date_l; g_sep = sep;
   g_f_clk = f_clk; g_f_xl = f_xl;
-  static const char *const TXT[2] = {"SENSOR", "CTRL"};
-  for (int i = 0; i < 2; i++) {
+  static const char *const TXT[M_N] = {"SENSOR", "CTRL", "ALARM"};
+  for (int i = 0; i < M_N; i++) {
     lv_obj_t *b = lv_btn_create(g_page);
     lv_obj_set_style_radius(b, 4, 0);
     lv_obj_set_style_border_width(b, 1, 0);
@@ -818,13 +823,13 @@ inline void clock_init(lv_obj_t *time_l, lv_obj_t *date_l, lv_obj_t *sep, const 
     lv_obj_center(l);
     lv_obj_set_ext_click_area(b, S(4));
     lv_obj_add_event_cb(b, [](lv_event_t *e) {
-      bool want = (bool) (intptr_t) lv_event_get_user_data(e);
-      if (want != g_ctrl && g_on_mode) g_on_mode(want);
+      int want = (int) (intptr_t) lv_event_get_user_data(e);
+      if (want != g_mode && g_on_mode) g_on_mode(want);
     }, LV_EVENT_CLICKED, (void *) (intptr_t) i);
     g_mb[i] = b;
   }
   mode_style();
-  // 卡片區左右滑動:往左 → CTRL,往右 → SENSOR(只認卡片區,時鐘那一帶不算)
+  // 卡片區左右滑動:往左 → 下一個模式,往右 → 上一個(SENSOR ⇄ CTRL ⇄ ALARM;只認卡片區,時鐘那一帶不算)
   lv_obj_add_event_cb(g_page, [](lv_event_t *e) {
     lv_indev_t *in = lv_indev_get_act();
     if (!in) return;
@@ -834,22 +839,23 @@ inline void clock_init(lv_obj_t *time_l, lv_obj_t *date_l, lv_obj_t *sep, const 
     lv_dir_t d = lv_indev_get_gesture_dir(in);
     if (d != LV_DIR_LEFT && d != LV_DIR_RIGHT) return;
     g_gesture_ms = millis();
-    bool want = (d == LV_DIR_LEFT);
-    if (want != g_ctrl && g_on_mode) g_on_mode(want);
+    int want = g_mode + (d == LV_DIR_LEFT ? 1 : -1);
+    if (want >= 0 && want < M_N && g_on_mode) g_on_mode(want);
   }, LV_EVENT_GESTURE, nullptr);
 }
 
-// 切換卡片區模式(yaml 的 select 呼叫);另一組卡片馬上藏起來,下次 layout() 重排
-inline void set_mode(bool ctrl) {
-  g_ctrl = ctrl;
+// 切換卡片區模式(yaml 的 select 呼叫);其他組卡片馬上藏起來,下次 layout() 重排
+inline void set_mode(int mode) {
+  g_mode = (mode >= 0 && mode < M_N) ? mode : M_SENSOR;
+  g_ctrl = g_mode == M_CTRL;
   mode_style();
-  if (ctrl) {
+  if (g_mode != M_SENSOR)
     for (int i = 0; i < SLOT_MAX; i++) if (g_card[i].box) lv_obj_add_flag(g_card[i].box, LV_OBJ_FLAG_HIDDEN);
-  } else if (g_ctrl_place) {
-    g_ctrl_place(0, nullptr);
-  }
+  if (g_mode != M_CTRL && g_ctrl_place) g_ctrl_place(0, nullptr);
+  if (g_mode != M_ALARM && g_alarm_place) g_alarm_place(0, nullptr);
   g_shown = -1;
   g_ctl_shown = -1;
+  g_al_shown = -1;
 }
 
 inline void set_big(bool big) {
@@ -871,14 +877,15 @@ inline void set_big(bool big) {
     lv_obj_align(g_date_l, LV_ALIGN_TOP_RIGHT, -S(16), S(62));   // 右緣對齊 RADAR 鈕
     lv_obj_clear_flag(g_sep, LV_OBJ_FLAG_HIDDEN);
   }
-  // SENSOR / CTRL:一般模式在時間正下方(原本日期的位置);大時鐘時左上角是空的,移到按鈕列
-  for (int i = 0; i < 2; i++) {
+  // SENSOR / CTRL / ALARM:一般模式在時間正下方(原本日期的位置);大時鐘時左上角是空的,移到按鈕列
+  for (int i = 0; i < M_N; i++) {
     if (!g_mb[i]) continue;
     lv_obj_set_size(g_mb[i], S(84), big ? S(32) : S(28));
     lv_obj_set_pos(g_mb[i], S(22) + i * S(92), big ? S(20) : S(84));
   }
   g_shown = -1;   // 卡片區高度變了,下次 layout() 一定重排
   g_ctl_shown = -1;
+  g_al_shown = -1;
 }
 
 // 格數 → 欄列
@@ -922,10 +929,21 @@ inline bool layout_ctrl(int mode) {
   return true;
 }
 
+// ALARM 模式:整個卡片區交給 alarm_ui 排鬧鐘列表(一組一列 strip,排不下自己翻頁)
+inline bool layout_alarm() {
+  if (g_al_shown == 1 || !g_alarm_place) return false;
+  lv_area_t r[1];
+  slot_rects(1, r);
+  g_alarm_place(1, r);
+  g_al_shown = 1;
+  return true;
+}
+
 // mode:0=AUTO,其餘 = 指定格數(1/2/3/4/6);pin[i]:0=自動,1..KEY_N = 指定 key+1
 // 回傳 true = 版面有變(呼叫端接著 refresh)
 inline bool layout(int mode, const int *pin) {
   if (!g_built) return false;
+  if (g_mode == M_ALARM) return layout_alarm();
   if (g_ctrl) return layout_ctrl(mode);
   // 自動清單:登記過、且沒被任何一格手動指定的 key,依 enum 順序
   int autos[KEY_N], na = 0;
@@ -999,7 +1017,7 @@ inline uint32_t color_of(int k, float v) {
 
 // 數值、標籤、曲線全部重畫(頁面顯示中才呼叫;不在畫面上時 LVGL 不會重繪)
 inline void refresh(bool imperial) {
-  if (!g_built || g_ctrl) return;   // CTRL 模式時感測卡片藏著
+  if (!g_built || g_mode != M_SENSOR) return;   // CTRL / ALARM 模式時感測卡片藏著
   imperial_now = imperial;
   char b[32];
   for (int i = 0; i < SLOT_MAX; i++) {

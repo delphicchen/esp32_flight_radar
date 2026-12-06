@@ -3,6 +3,75 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.1] — 2026-12-06
+
+Prebuilt image for the P4 (`v1.6.1-p4`). It also brings v1.6.0's new alarm clock to the P4, so read
+the v1.6.0 upgrade notes below. The S3 boards get the same changes as v1.6.0 and v1.6.1.
+
+### Added
+- **One-time alarms.** **DAYS → ONCE** (or no day selected) rings the next time the clock reaches that
+  time, then switches itself off. The list shows `ONCE` in place of the days. An alarm that was switched
+  on with no day selected used to never ring; it now rings once.
+- Every minute or so the log prints one line per background lane (`lane main` / `lane ha` / `lane ctl0`): how many
+  jobs of each kind ran, how long they queued and ran, and how many were dropped because the queue was full.
+
+### Changed
+- **Home Assistant controls respond faster.** Everything that talks to Home Assistant (controls, sensor
+  values, the alarm's SCAN, speakers, TTS) now has background lanes of its own, so it no longer waits
+  behind flight, rain-echo and map downloads. Commands get two lanes to themselves: Home Assistant
+  answers only after the device has finished, and some cloud lights and fans take 2–3 s, which used to
+  hold up the next tap and the sensor values. Now a light and a curtain tapped one after the other go
+  out together; two taps on the same card still go out in order. "NO RESPONSE" counts from when the
+  command is actually sent.
+- Turning a light back on shows its last brightness right away.
+- **Rain echo no longer holds up flights.** The pause between echo tiles now runs the other queued jobs
+  (flights, weather, the tapped flight's route). On the test board, weather waited 23 s behind the echo
+  at boot; now about 4 s.
+- The tapped aircraft's route and type are looked up ahead of the queue.
+- The clock page's top-right **ALARM** button is gone: it did the same as the **ALARM** mode button.
+
+### Fixed
+- The ringing alarm's **SNOOZE / DISMISS** panel was partly covered by the radar page's MAP … SYS buttons.
+- **P4: rain echo and local weather now retry** after a failed or dropped request (about 5 s for the
+  echo, 1 minute for the weather) instead of waiting 10 minutes for the next refresh. The S3 boards
+  have had this since v1.3.19 / v1.3.21 (#23).
+
+## [v1.6.0] — 2026-12-06
+
+S3 boards only; the P4 gets these changes with v1.6.1-p4.
+
+### Upgrade notes
+
+- **Your alarms move automatically.** On the first boot the four alarms and their speakers are
+  copied into the new alarm list. Each alarm's settings now live on the device, so the
+  *Alarm 1–4 Speaker* entities disappear from the web UI and Home Assistant. *Alarm Speaker*
+  (the default speaker) and *Alarm Sound URL* stay.
+- **Timezone moved** to the coordinates screen (top right), because the old alarm page is gone.
+- *Clock Cards* in the web UI and Home Assistant gets a third option, **ALARM**.
+
+### Added
+
+- **New alarm clock:**
+  - **Alarm list on the clock page:** switch the cards to **ALARM** (button, swipe or the top
+    **ALARM** button). Each alarm is one flight-strip row: time, days, sound, speaker, a **NEXT**
+    countdown and an **OFF | ON** slider. The coloured bar shows armed / off / ringing / snoozed.
+  - **Up to 10 alarms**, added with **+ NEW ALARM** and deleted on the device.
+  - **Strip-style settings:** TIME (scroll wheels), DAYS, SPKR and SOUND, one strip open at a time,
+    with **TEST**.
+  - **A sound for each alarm, one of three:**
+    - **DEFAULT**: *Alarm Sound URL*.
+    - **MUSIC**: anything from Home Assistant's media library, browsed on the device with **SCAN**
+      (folders, radio, Spotify / Music Assistant libraries, depending on the speaker).
+    - **VOICE**: a spoken briefing through any HA TTS engine (time, outside weather, HA sensors,
+      aircraft on radar; Chinese or English). New web entities *TTS Engine* and *TTS Language*.
+  - **SCAN for speakers and TTS engines** right in the strip.
+  - MUSIC re-plays when the speaker stops instead of on a timer, so a song is not cut off.
+
+### Other
+
+- A PC simulator (`tools/sim.sh`) runs the same firmware code in a window. The README images and
+  the demo video now come from it.
+
 ## [v1.5.4] — 2026-12-02
 
 Prebuilt image for the P4 (`v1.5.4-p4`). The S3 boards get the same changes as v1.5.4.
