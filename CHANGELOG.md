@@ -3,6 +3,43 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.0] — 2026-12-06
+
+S3 boards only for now; the P4 stays on v1.5.4-p4 (with the old alarm page) until the new alarm is
+ported to it.
+
+### Upgrade notes
+
+- **Your alarms move automatically.** On the first boot the four alarms and their speakers are
+  copied into the new alarm list. Each alarm's settings now live on the device, so the
+  *Alarm 1–4 Speaker* entities disappear from the web UI and Home Assistant. *Alarm Speaker*
+  (the default speaker) and *Alarm Sound URL* stay.
+- **Timezone moved** to the coordinates screen (top right), because the old alarm page is gone.
+- *Clock Cards* in the web UI and Home Assistant gets a third option, **ALARM**.
+
+### Added
+
+- **New alarm clock:**
+  - **Alarm list on the clock page:** switch the cards to **ALARM** (button, swipe or the top
+    **ALARM** button). Each alarm is one flight-strip row: time, days, sound, speaker, a **NEXT**
+    countdown and an **OFF | ON** slider. The coloured bar shows armed / off / ringing / snoozed.
+  - **Up to 10 alarms**, added with **+ NEW ALARM** and deleted on the device.
+  - **Strip-style settings:** TIME (scroll wheels), DAYS, SPKR and SOUND, one strip open at a time,
+    with **TEST**.
+  - **A sound for each alarm, one of three:**
+    - **DEFAULT**: *Alarm Sound URL*.
+    - **MUSIC**: anything from Home Assistant's media library, browsed on the device with **SCAN**
+      (folders, radio, Spotify / Music Assistant libraries, depending on the speaker).
+    - **VOICE**: a spoken briefing through any HA TTS engine (time, outside weather, HA sensors,
+      aircraft on radar; Chinese or English). New web entities *TTS Engine* and *TTS Language*.
+  - **SCAN for speakers and TTS engines** right in the strip.
+  - MUSIC re-plays when the speaker stops instead of on a timer, so a song is not cut off.
+
+### Other
+
+- A PC simulator (`tools/sim.sh`) runs the same firmware code in a window. The README images and
+  the demo video now come from it.
+
 ## [v1.5.4] — 2026-12-02
 
 The P4 gets the same changes in v1.5.4-p4.

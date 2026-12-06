@@ -12,14 +12,55 @@ to Home Assistant, and using the radar outside Taiwan.
 ## English
 ## Alarm clock
 
-- Tap the **clock**, then **ALARM**, to open the alarm page (4 slots). For each: enable, tap the time to open a large scroll-wheel time picker, choose the weekdays, and (optionally) pick that alarm's own speaker from the dropdown at the end of its row.
-- In the config fields set **Alarm Speaker** (a Home Assistant `media_player` entity, e.g. `media_player.living_room`) and optionally **Alarm Sound URL** (an mp3).
+From v1.6.0 on the S3 boards. The P4 (v1.5.4-p4) still has the previous alarm page with four fixed
+alarms; see [its guide](https://github.com/delphicchen/esp32_flight_radar/blob/v1.5.4/docs/USAGE.md#alarm-clock).
+
+- **The list:** tap the clock, then **ALARM** (or switch the cards to **ALARM** with the mode buttons
+  or a swipe). Each alarm is one strip: time, the seven days (`S M T W T F S`, lit = on), the sound and
+  speaker, a **NEXT** countdown on the one that rings next, and an **OFF | ON** slider. The bar on the
+  left is green = armed, grey = off, red = ringing, amber = snoozed.
+- **Up to 10 alarms.** **+ NEW ALARM** at the end of the list adds one (weekdays 07:00); ◀ ▶ page
+  through the list when it does not fit.
+- **Settings:** tap an alarm. Each field is a strip; tap one to open it:
+  - **TIME**: hour and minute scroll wheels.
+  - **DAYS**: `SU`…`SA`, or **WEEKDAYS** / **WEEKEND** / **DAILY**.
+  - **SPKR**: this alarm's speaker. **DEF** uses the default speaker (*Alarm Speaker*); **SCAN** lists
+    the `media_player`s in Home Assistant (see below).
+  - **SOUND**: exactly one of **DEFAULT** (plays *Alarm Sound URL*), **MUSIC** (something you pick
+    from Home Assistant's media library) or **VOICE** (a spoken briefing). **TEST** plays it now.
+  - **DELETE** (tap twice to confirm) and the **OFF | ON** slider are in the top bar.
+- Each alarm's settings are stored on the device. The web UI and Home Assistant keep the shared
+  ones: **Alarm Speaker** (default speaker), **Alarm Sound URL** (an mp3), **TTS Engine** and
+  **TTS Language**.
+- **Upgrading from v1.5.x:** your four alarms and their speakers move into the list on the first
+  boot. The *Alarm 1–4 Speaker* entities disappear from Home Assistant.
 - In Home Assistant, open the device page and enable **"Allow the device to perform Home Assistant actions."** Otherwise the ESP32 cannot command the speaker.
-- When an alarm fires, a **SNOOZE 9m / DISMISS** panel appears on screen. The sound **re-plays every 15 s until you press DISMISS**, so a short mp3 still keeps ringing.
+- When an alarm fires, a **SNOOZE 9m / DISMISS** panel appears on screen and the sound keeps
+  coming back until you press DISMISS: DEFAULT re-plays every 15 s, MUSIC when the speaker stops,
+  VOICE every 60 s.
+- MUSIC without a track, or VOICE without a TTS engine, rings with DEFAULT instead; the list shows
+  that alarm's sound in amber.
+
+### MUSIC: picking from the media library
+
+**SCAN** on the SOUND strip browses what the alarm's speaker can play (Home Assistant's
+`media_player.browse_media`): your own files under *Media → My media*, radio stations and, for
+Spotify or Music Assistant speakers, their library. A radar sweep turns while it loads. Tap a folder
+to open it and a track to pick it; **USE ALL** picks a whole playable folder. Up to 50 items per
+folder are listed (the header says *FIRST 50 OF 120*). What appears depends on the speaker's
+integration. Needs *HA URL* and *HA Token* (see Speaker auto-discovery below).
+
+### VOICE: a spoken briefing
+
+The alarm builds the text itself and has Home Assistant speak it with `tts.speak`, for example
+*"Good morning. It's 7:05. Outside it's 18 degrees, humidity 66 percent. Living room temperature
+26.4 degrees. 5 aircraft on radar."* Pick the items (TIME, WEATHER, SENSORS, FLIGHTS) on the SOUND
+strip and the engine with **SCAN** next to it (or set *TTS Engine*, e.g. `tts.google_translate_en_com`).
+*TTS Language* is passed to the engine; when it starts with `zh` the briefing is in Chinese.
 
 ### LOCAL SPEAKER (boards with onboard audio)
 
-On boards that have an audio codec and a speaker header, the speaker dropdowns list **LOCAL SPEAKER** as the first entry. Pick it and the alarm beeps from the board itself — no Home Assistant, no token, no network involved. It is the only entry you get without an HA token.
+On boards that have an audio codec and a speaker header, the speaker list (SPKR) shows **LOCAL SPEAKER** as an entry. Pick it and the alarm beeps from the board itself — no Home Assistant, no token, no network involved. It is the only entry you get without an HA token, and it always plays the built-in tone (MUSIC and VOICE need a Home Assistant speaker).
 
 The beep is a synthesised RTTTL tone (three short 1 kHz chirps per group, ~9 s, repeated every 15 s until DISMISS). To change the melody, edit the `rtttl.play` string in that board's file under `boards/`.
 
@@ -44,17 +85,17 @@ Plug a small 4–8 Ω speaker into the header; USB power is enough for a beep.
 
 ### Speaker auto-discovery (SCAN button)
 
-Instead of typing the entity id by hand, the alarm page can list every `media_player` in your Home Assistant. One-time setup:
+Instead of typing the entity id by hand, an alarm's SPKR strip can list every `media_player` in your Home Assistant. The same setup also enables MUSIC and VOICE. One-time setup:
 
 1. In Home Assistant open your **profile (bottom-left avatar) → Security → Long-lived access tokens → Create token**. Copy it — it is shown only once.
 2. Open the device's web page at `http://flight-radar.local` (or the device page in HA) and paste the token into **HA Token**. **HA URL** can stay empty — it defaults to `http://homeassistant.local:8123`; if the scan later reports `HA UNREACHABLE`, set it to your HA address by IP instead (e.g. `http://192.168.1.10:8123` — mDNS name resolution is unreliable on some networks). Both fields are saved to flash and survive reboots.
-3. Open the alarm page — it **scans automatically** on entry once the token is set (or press **SCAN** in the top bar). All speaker dropdowns fill with friendly names: the **DEF** dropdown in the top bar is the default speaker (used by any alarm without its own), and each alarm row ends with that alarm's own dropdown. Picking a speaker saves immediately. Manual entry still works too (entities **Alarm Speaker** and **Alarm 1–4 Speaker**; leave an alarm's entry empty to use the default).
+3. Open an alarm and its **SPKR** strip: it **scans automatically** once the token is set (or press **SCAN**). The list shows friendly names; pick one for this alarm, or **DEF** to use the default speaker. The default speaker can also be typed into **Alarm Speaker** by hand.
 
 **If the alarm screen appears but nothing plays**, check **"Allow the device to perform Home Assistant actions"** on the device page in Home Assistant (step above). With it off, nothing reports an error: the ESP32 sends the action, Home Assistant drops it, and the alarm screen still comes up. To confirm the alarm fired at all, look for `[I][alarm]: alarm N fired -> media_player.…` in the logs.
 
-Troubleshooting: `SET HA TOKEN FIRST` = step 2 not done yet; `TOKEN INVALID` = the token is wrong or was revoked; `HA UNREACHABLE` = wrong HA URL / use the IP; `NO SPEAKERS FOUND` = HA has no `media_player` entities (add the Google Cast / Sonos / etc. integration first).
+Troubleshooting: `SET HA URL / TOKEN IN WEB UI` = step 2 not done yet; `TOKEN INVALID` = the token is wrong or was revoked; `HA UNREACHABLE` = wrong HA URL / use the IP; an empty list = HA has no `media_player` entities (add the Google Cast / Sonos / etc. integration first).
 
-> **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the firmware only uses it for this read-only speaker query.
+> **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the alarm only uses it for read-only queries (speaker list, media library, TTS engines, speaker state).
 >
 > Worth knowing: ESPHome's `web_server` returns the raw value of a `mode: password` text entity in the JSON `value` field even though it masks `state`, and the web server has no authentication. Anyone on your LAN can therefore read the token from `http://<device>/events`. This is an upstream ESPHome issue, present in 2026.8.1. If your network is not one you trust, leave the token unset and type the speaker entity ids by hand instead.
 
@@ -66,7 +107,7 @@ came in v1.4.1 (S3) and v1.4.4-p4 (P4).
 - **Open it:** tap the clock on the radar page. **RADAR** goes back. The web UI's *Screen* select
   (RADAR / CLOCK) switches pages too, also from Home Assistant.
 - **Large clock:** tap the time to switch between the normal layout and a large clock with one row of up to 3 cards (also **Large Clock** on the web page).
-  **ALARM** opens the alarm page, and **PWR** turns the screen off (touch to wake).
+  **ALARM** shows the alarm list in the cards area, and **PWR** turns the screen off (touch to wake).
 - **Cards:** each card shows a name, a source tag, the value, MAX/MIN and a curve. One point is
   recorded every minute and kept for 24 hours in RAM, so a reboot starts the curves empty. The
   curve covers the data collected so far: from 1 hour up to 24 hours (the label in the
@@ -108,8 +149,9 @@ came in v1.4.1 (S3) and v1.4.4-p4 (P4).
 
 From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Token* in the web UI.
 
-- **Switch:** **SENSOR** / **CTRL** under the time (top-left in large-clock mode), or swipe the
-  cards left (CTRL) and right (SENSOR). Web UI: *Clock Cards*. GRID sets the card count for both.
+- **Switch:** **SENSOR** / **CTRL** / **ALARM** under the time (top-left in large-clock mode), or swipe
+  the cards left and right to step through them. Web UI: *Clock Cards*. GRID sets the card count for
+  SENSOR and CTRL (ALARM is a list; see [Alarm clock](#alarm-clock)).
 - **Add a device:** tap **+ ADD** (or a card's ⚙ → **CHANGE DEVICE**), pick LIGHT / COVER /
   CLIMATE / FAN, then the entity. Card *N* is stored as *Control N* in the web UI; ⚙ → type menu →
   **REMOVE** clears it. In AUTO, one empty **+ ADD** card follows the last configured one.
@@ -219,8 +261,8 @@ coordinates on first boot, from [flight-radar-maps](https://github.com/delphicch
 and stores them in flash. A prebuilt image works anywhere; the screen shows
 `DOWNLOADING MAP` under the callsign while it fetches.
 
-**Set your timezone, though** — the clock defaults to Taipei. Tap the clock, then **ALARM**, and pick it under
-**TIMEZONE** at the bottom of the alarm page, or use *Timezone* in the web UI. The easiest
+**Set your timezone, though** — the clock defaults to Taipei. Tap the coordinates line on the radar page and pick it under
+**TIMEZONE** at the top right (on the P4 and before v1.6.0: at the bottom of the alarm page), or use *Timezone* in the web UI. The easiest
 choice is **AUTO (BY LOCATION)**: the timezone is looked up from your coordinates (with the local
 weather, every 10 minutes) and daylight saving switches by itself — there is no separate DST
 setting, and the listed cities switch by themselves too. Otherwise choose a city in the same zone
@@ -288,14 +330,47 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 ## 中文
 ## 鬧鐘
 
-- 點**時鐘**再點 **ALARM** 開啟鬧鐘頁(4 組)。每組:啟用、點時間彈出大型捲輪選擇器設定時 / 分、選擇星期幾,列尾的下拉選單可(選擇性)指定該組專屬喇叭。
-- 在設定欄位填入 **Alarm Speaker**(Home Assistant 的 `media_player` 實體,例如 `media_player.living_room`),以及可選的 **Alarm Sound URL**(mp3)。
+S3 板子從 v1.6.0 起提供。P4(v1.5.4-p4)仍是舊版的鬧鐘頁(固定 4 組),說明見
+[v1.5.4 的使用指南](https://github.com/delphicchen/esp32_flight_radar/blob/v1.5.4/docs/USAGE.md#鬧鐘)。
+
+- **列表:** 點**時鐘**再點 **ALARM**(或用模式按鈕 / 左右滑動把卡片區切到 **ALARM**)。每組鬧鐘一列 strip:
+  時間、七天(`S M T W T F S`,亮 = 有選)、聲音與喇叭、下一個要響的那組顯示 **NEXT** 倒數,最右邊是
+  **OFF | ON** 滑塊。左側色條:綠 = 待命、灰 = 關、紅 = 響鈴中、琥珀 = 貪睡中。
+- **最多 10 組。** 列表最後的 **+ NEW ALARM** 新增一組(週一到週五 07:00);排不下時用 ◀ ▶ 翻頁。
+- **設定:** 點一組進入。每個欄位一條 strip,點一條展開一條:
+  - **TIME**:時、分捲輪。
+  - **DAYS**:`SU`…`SA`,或 **WEEKDAYS** / **WEEKEND** / **DAILY**。
+  - **SPKR**:這組的喇叭。**DEF** = 用預設喇叭(*Alarm Speaker*);**SCAN** 列出 Home Assistant 裡的
+    `media_player`(見下方)。
+  - **SOUND**:三選一 —— **DEFAULT**(播 *Alarm Sound URL*)、**MUSIC**(從 HA 媒體庫挑)、**VOICE**(語音播報)。
+    **TEST** 立刻播一次。
+  - 頂列有 **DELETE**(按兩下確認)與 **OFF | ON** 滑塊。
+- 每組的設定存在裝置上。網頁介面與 Home Assistant 保留共用的設定:**Alarm Speaker**(預設喇叭)、
+  **Alarm Sound URL**(mp3)、**TTS Engine**、**TTS Language**。
+- **從 v1.5.x 升級:** 舊的 4 組鬧鐘與各自的喇叭,第一次開機會自動搬進列表;Home Assistant 裡的
+  *Alarm 1–4 Speaker* 實體會消失。
 - 在 Home Assistant 的裝置頁開啟「**允許此裝置執行 Home Assistant 動作**」,否則 ESP32 無法命令喇叭。
-- 鬧鐘響時,螢幕會出現 **SNOOZE 9m / DISMISS** 面板。聲音會**每 15 秒重播一次,直到你按下 DISMISS**,所以短音檔也能持續響。
+- 鬧鐘響時,螢幕會出現 **SNOOZE 9m / DISMISS** 面板,聲音會一直回來直到你按下 DISMISS:DEFAULT 每 15 秒重播、
+  MUSIC 在喇叭停下時重播、VOICE 每 60 秒播報一次。
+- MUSIC 沒選曲目、VOICE 沒有 TTS 引擎時改用 DEFAULT 響;列表上那組的聲音會變成琥珀色。
+
+### MUSIC:從媒體庫挑
+
+SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `media_player.browse_media`):*媒體 → My media*
+裡你自己的檔案、廣播電台,Spotify 或 Music Assistant 的喇叭還有它們的曲庫。載入時掃描線轉圈。點資料夾往下一層、
+點曲目就選定;**USE ALL** 選整個可播放的資料夾。每層最多列 50 筆(標題列會寫 *FIRST 50 OF 120*)。
+看得到什麼取決於喇叭的整合。需要 *HA URL* 與 *HA Token*(見下方「自動搜尋喇叭」)。
+
+### VOICE:語音播報
+
+鬧鐘自己組出播報內容,交給 Home Assistant 的 `tts.speak` 念,例如「早安。現在 7 點 05 分。外面 18 度，濕度 66%。
+客廳溫度 26.4度。雷達上有 5 架飛機。」播報項目(TIME、WEATHER、SENSORS、FLIGHTS)在 SOUND 欄勾選,引擎用旁邊的
+**SCAN** 挑(或在網頁填 *TTS Engine*,例如 `tts.google_translate_zh_tw`)。*TTS Language* 會交給引擎,
+以 `zh` 開頭時用中文播報。中文口音取決於引擎(HA Cloud 有台灣口音、Google Translate 可用、Piper 只有簡中)。
 
 ### LOCAL SPEAKER(板載喇叭的板子)
 
-板子上有音訊 codec 與喇叭座時,喇叭下拉選單的第一項會是 **LOCAL SPEAKER**。選它,鬧鐘就由板子自己發聲——不經 Home Assistant、不用權杖、不用網路。沒填 HA Token 時,清單裡也只有這一項。
+板子上有音訊 codec 與喇叭座時,喇叭清單(SPKR)會多出 **LOCAL SPEAKER** 這一項。選它,鬧鐘就由板子自己發聲——不經 Home Assistant、不用權杖、不用網路。沒填 HA Token 時,清單裡也只有這一項;它一律播內建提示音(MUSIC 與 VOICE 要用 Home Assistant 的喇叭)。
 
 聲音是 RTTTL 合成音(每組三聲約 1 kHz 短鳴,約 9 秒,每 15 秒重播直到 DISMISS)。想換旋律直接改該板子 `boards/` 檔案裡的 `rtttl.play` 字串。
 
@@ -320,17 +395,17 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 
 ### 自動搜尋喇叭(SCAN 鈕)
 
-不必手打 entity id,鬧鐘頁可以直接列出 HA 裡所有的 `media_player`。一次性設定:
+不必手打 entity id,鬧鐘的 SPKR 欄可以直接列出 HA 裡所有的 `media_player`;MUSIC 與 VOICE 也靠同一組設定。一次性設定:
 
 1. 在 Home Assistant 開啟**個人資料(左下角頭像)→ 安全性 → 長期存取權杖 → 建立權杖**,複製起來——它只會顯示這一次。
 2. 開啟裝置網頁 `http://flight-radar.local`(或 HA 的裝置頁),把權杖貼進 **HA Token**。**HA URL** 可以留空——預設 `http://homeassistant.local:8123`;若之後掃描顯示 `HA UNREACHABLE`,請改填 HA 的 IP(如 `http://192.168.1.10:8123`,mDNS 名稱解析在部分網路不可靠)。兩個欄位都會存進 flash,重開機不會消失。
-3. 開啟鬧鐘頁——權杖填好後**進頁會自動掃描**(也可按頂列的 **SCAN**)。所有喇叭下拉選單會列出友善名稱:頂列 **DEF** 選單是預設喇叭(沒有專屬喇叭的鬧鐘用它),每組鬧鐘列尾則是該組的專屬選單。挑了就立即存檔。仍然可以手動填寫(實體 **Alarm Speaker** 與 **Alarm 1–4 Speaker**;某組留空 = 用預設)。
+3. 打開一組鬧鐘的 **SPKR** 欄——權杖填好後**會自動掃描**(也可按 **SCAN**)。清單列出友善名稱,挑一個給這組用,或選 **DEF** 用預設喇叭。預設喇叭也可以手動填進 **Alarm Speaker**。
 
 **如果鬧鐘畫面有跳出來、卻沒有聲音**,請檢查 Home Assistant 裝置頁的「**允許此裝置執行 Home Assistant 動作**」(見前面步驟)。這個開關關著的時候三邊都不會報錯:ESP32 送出動作、Home Assistant 靜默丟棄,鬧鐘畫面照樣跳出來。要確認鬧鐘到底有沒有觸發,看 log 裡有沒有 `[I][alarm]: alarm N fired -> media_player.…`。
 
-疑難排解:`SET HA TOKEN FIRST` = 還沒做第 2 步;`TOKEN INVALID` = 權杖錯誤或已撤銷;`HA UNREACHABLE` = HA URL 不對,改用 IP;`NO SPEAKERS FOUND` = HA 裡沒有任何 `media_player` 實體(先新增 Google Cast / Sonos 等整合)。
+疑難排解:`SET HA URL / TOKEN IN WEB UI` = 還沒做第 2 步;`TOKEN INVALID` = 權杖錯誤或已撤銷;`HA UNREACHABLE` = HA URL 不對,改用 IP;清單是空的 = HA 裡沒有任何 `media_player` 實體(先新增 Google Cast / Sonos 等整合)。
 
-> **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;韌體只會用它做這個唯讀的喇叭查詢。
+> **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;鬧鐘只會用它做唯讀的查詢(喇叭清單、媒體庫、TTS 引擎、喇叭狀態)。
 >
 > 另外要知道:ESPHome 的 `web_server` 雖然把 `mode: password` 文字實體的 `state` 遮罩掉,卻仍以原文輸出 JSON 的 `value` 欄位,而網頁伺服器預設沒有認證。因此**同一區網上的任何人都能從 `http://<裝置>/events` 讀到這個權杖**。這是 ESPHome 上游的問題,2026.8.1 仍存在。若你的網路環境不完全可信,請不要設定權杖,改用手動輸入喇叭實體 id。
 
@@ -338,7 +413,7 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 
 S3 板子從 v1.4.0、P4 從 v1.4.3-p4 起提供;大時鐘與室外氣壓是 v1.4.1(S3)/ v1.4.4-p4(P4)加入。
 
-- **進入:** 在雷達頁點時鐘。**RADAR** 回雷達。網頁介面的 *Screen*(RADAR / CLOCK)也能切換,Home Assistant 同樣可以。點時間切換大時鐘模式(時間放大、卡片收成一列最多 3 張;網頁 **Large Clock** 同步)。**ALARM** 進鬧鐘頁,**PWR** 關螢幕(觸控喚醒)。
+- **進入:** 在雷達頁點時鐘。**RADAR** 回雷達。網頁介面的 *Screen*(RADAR / CLOCK)也能切換,Home Assistant 同樣可以。點時間切換大時鐘模式(時間放大、卡片收成一列最多 3 張;網頁 **Large Clock** 同步)。**ALARM** 把卡片區切到鬧鐘列表,**PWR** 關螢幕(觸控喚醒)。
 - **卡片:** 每張卡片顯示名稱、來源標籤、數值、MAX/MIN 和曲線。每分鐘記一點,在 RAM 裡保留
   24 小時,重開機會從空的開始。曲線涵蓋目前已有的資料,範圍 1 到 24 小時(左下角標示)。
   超過 30 分鐘沒更新的數值顯示 `--`。
@@ -374,8 +449,8 @@ S3 板子從 v1.4.0、P4 從 v1.4.3-p4 起提供;大時鐘與室外氣壓是 v1.
 
 S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA URL* 與 *HA Token*。
 
-- **切換:** 時間下方的 **SENSOR** / **CTRL**(大時鐘模式在左上角),或把卡片區往左滑(CTRL)、
-  往右滑(SENSOR)。網頁介面是 *Clock Cards*。兩種模式共用 GRID 格數。
+- **切換:** 時間下方的 **SENSOR** / **CTRL** / **ALARM**(大時鐘模式在左上角),或把卡片區左右滑動
+  依序切換。網頁介面是 *Clock Cards*。SENSOR 與 CTRL 共用 GRID 格數(ALARM 是列表,見「[鬧鐘](#鬧鐘)」)。
 - **加裝置:** 點 **+ ADD**(或卡片 ⚙ → **CHANGE DEVICE**),選 LIGHT / COVER / CLIMATE / FAN,
   再選實體。第 *N* 格存在網頁介面的 *Control N*;⚙ → 類型選單 → **REMOVE** 清掉。AUTO 時,
   最後一張有設定的卡片後面會多一張空的 **+ ADD**。
@@ -477,7 +552,7 @@ automation:
 [flight-radar-maps](https://github.com/delphicchen/flight-radar-maps) 下載對應的圖磚存進 flash,
 預編韌體在任何地方都能用;抓取期間呼號下方會顯示 `DOWNLOADING MAP`。
 
-**但時區要自己設** —— 時鐘預設台北時間。點時鐘再點 **ALARM**,在鬧鐘頁最下方的 **TIMEZONE** 選擇,
+**但時區要自己設** —— 時鐘預設台北時間。在雷達頁點座標列,在右上角的 **TIMEZONE** 選擇(P4 與 v1.6.0 以前:鬧鐘頁最下方),
 或在網頁介面的 *Timezone* 改。最省事是選 **AUTO (BY LOCATION)**:依你的座標查時區(隨在地天氣
 每 10 分鐘更新),日光節約自動切換 —— 沒有另外的日光節約開關,清單上的城市也都會自動切換。
 不然就選同時區的城市(例:羅馬、馬德里 → PARIS 或 BERLIN)。

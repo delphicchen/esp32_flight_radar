@@ -13,7 +13,7 @@
 #include <vector>
 
 // 板載喇叭:有音訊硬體的板子在 boards/*.yaml 加 -DRADAR_LOCAL_SPK=1 打開,
-// 鬧鐘頁的喇叭下拉才會多出 LOCAL SPEAKER 這一項。沒有的板子維持 0。
+// 鬧鐘設定頁的 SPKR 清單才會多出 LOCAL SPEAKER 這一項。沒有的板子維持 0。
 // 兩種板子都要提供 local_ring_start / local_ring_stop 兩個 script(沒喇叭的
 // 是空實作),common/core.yaml 才能無條件呼叫。
 #ifndef RADAR_LOCAL_SPK
@@ -46,7 +46,7 @@ inline uint32_t add_m(uint32_t a, int d)   { return pack(en(a), dow(a), hh(a), (
 inline uint32_t set_h(uint32_t a, int h)   { return pack(en(a), dow(a), h, mm(a)); }
 inline uint32_t set_m(uint32_t a, int m)   { return pack(en(a), dow(a), hh(a), m); }
 // k=0..6,週日起算(0=Sun … 6=Sat)—— 與 day_on()、iso_today() 同一套索引,
-// 也與鬧鐘頁上 Su…Sa 的按鈕順序一致。改成週一起算會讓鬧鐘整整早響一天。
+// 也與鬧鐘設定頁 DAYS 的 SU…SA 按鈕、列表的 S M T W T F S 順序一致。改成週一起算會讓鬧鐘整整早響一天。
 inline uint32_t toggle_day(uint32_t a, int k) {
   return pack(en(a), dow(a) ^ (uint8_t)(1u << k), hh(a), mm(a));
 }
@@ -60,53 +60,40 @@ inline bool due(uint32_t a, int hour, int minute, int iso) {
   return en(a) && hh(a) == hour && mm(a) == minute && ((dow(a) >> iso) & 1u);
 }
 
+// 從現在(wd = 週日起算的星期、時、分)到這組下次響還有幾分鐘;沒啟用或沒選星期 → -1。
+// 時鐘頁 ALARM 卡片的 NEXT 標示用。
+inline int mins_until(uint32_t a, int wd, int hour, int minute) {
+  if (!en(a) || !dow(a)) return -1;
+  const int now = hour * 60 + minute;
+  for (int d = 0; d <= 7; d++) {          // d = 7:今天已過 → 下週同一天
+    if (!day_on(a, (wd + d) % 7)) continue;
+    int m = d * 1440 + hh(a) * 60 + mm(a) - now;
+    if (m > 0) return m;
+  }
+  return -1;
+}
+
 // ---- 每組鬧鐘的聲音(PLAN_ALARM.md):DEFAULT / MUSIC / VOICE 三選一 ----
 // 與 Alarm N Sound 選單的選項順序一致
 enum Sound : int { SND_DEFAULT = 0, SND_MUSIC = 1, SND_VOICE = 2 };
 
-// MUSIC 挑選時順帶記下的媒體類型與曲名,存在 Alarm N Media Meta(內部文字實體):
-//   "<media_content_type>\t<曲名>\t<media_content_id 的 FNV-1a 雜湊,8 位十六進位>"
-// 雜湊用來認出 Media 是否被網頁 / HA 手動改過:對不上就不採用(類型當 music、曲名取網址最後一段),
-// 不會拿舊曲目的類型去播新網址。
-inline uint32_t fnv1a(const std::string &s) {
-  uint32_t h = 2166136261u;
-  for (unsigned char c : s) { h ^= c; h *= 16777619u; }
-  return h;
-}
-// UTF-8 安全截斷:不切在多位元組字元中間
+// UTF-8 安全截斷:不切在多位元組字元中間(存進固定長度欄位用)
 inline std::string utf8_cut(const std::string &s, size_t max) {
   if (s.size() <= max) return s;
   size_t n = max;
   while (n > 0 && (((unsigned char) s[n]) & 0xC0) == 0x80) n--;
   return s.substr(0, n);
 }
-inline std::string meta_pack(const std::string &type, const std::string &title, const std::string &media) {
-  char h[12];
-  snprintf(h, sizeof(h), "%08x", (unsigned) fnv1a(media));
-  return utf8_cut(type, 40) + "\t" + utf8_cut(title, 150) + "\t" + h;
-}
-struct MediaMeta { std::string type, title; };
-inline MediaMeta meta_get(const std::string &meta, const std::string &media) {
-  MediaMeta m;
-  size_t a = meta.find('\t'), b = a == std::string::npos ? a : meta.find('\t', a + 1);
-  char h[12];
-  snprintf(h, sizeof(h), "%08x", (unsigned) fnv1a(media));
-  if (b != std::string::npos && meta.compare(b + 1, std::string::npos, h) == 0) {
-    m.type = meta.substr(0, a);
-    m.title = meta.substr(a + 1, b - a - 1);
-  }
-  if (m.type.empty()) m.type = "music";
-  if (m.title.empty()) {                          // 網址最後一段(去掉查詢字串)
-    std::string t = media.substr(0, media.find('?'));
-    while (!t.empty() && t.back() == '/') t.pop_back();
-    size_t k = t.rfind('/');
-    m.title = k == std::string::npos ? t : t.substr(k + 1);
-  }
-  return m;
+// MUSIC 沒記到曲名時(舊資料、手填網址)的顯示名稱:網址最後一段,去掉查詢字串
+inline std::string media_tail(const std::string &media) {
+  std::string t = media.substr(0, media.find('?'));
+  while (!t.empty() && t.back() == '/') t.pop_back();
+  size_t k = t.rfind('/');
+  return k == std::string::npos ? t : t.substr(k + 1);
 }
 
 // ---- VOICE:響鈴時由裝置組出播報內容,交給 HA 的 tts.speak ----
-// 播報項目(Alarm N Voice 的位元)
+// 播報項目(每組鬧鐘的位元,存在 alarm_ui.h 的表)
 enum VoiceItem : int { V_TIME = 1, V_WX = 2, V_SENSORS = 4, V_FLIGHTS = 8 };
 struct SpokenReading { std::string name, unit; float value; int decimals; };
 

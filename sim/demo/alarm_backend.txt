@@ -3,17 +3,12 @@
 0 set HA URL = http://127.0.0.1:8123
 0 set HA Token = sim-demo
 0 set Alarm Speaker = media_player.living_room_speaker
-0 set Alarm 1 Speaker = media_player.bedroom_speaker
 0 set Alarm Sound URL = http://example.invalid/beep.mp3
-# 鬧鐘 1:MUSIC(曲目手填,沒有 meta → 類型 music、曲名取網址最後一段)
-0 set Alarm 1 Sound = MUSIC
-0 set Alarm 1 Media = media-source://media_source/local/鬧鈴音效/晨間鳥鳴.mp3
-# 鬧鐘 2:VOICE,中文,全部項目
-0 set Alarm 2 Sound = VOICE
 0 set TTS Engine = tts.google_translate_zh_tw
 0 set TTS Language = zh-TW
-# 鬧鐘 3:MUSIC 但沒選曲目 → 退回 DEFAULT
-0 set Alarm 3 Sound = MUSIC
+# 每組鬧鐘沒有網頁實體:hook 放好 3 組(sim/board_sdl.yaml)——
+#   1 MUSIC(主臥,只有網址 → 類型 music、曲名取網址最後一段)、2 VOICE(中文,全部項目)、3 MUSIC 沒選曲目 → 退回 DEFAULT
+5    hook alarm_backend
 
 10   hook scan_root
 +3   hook scan_music

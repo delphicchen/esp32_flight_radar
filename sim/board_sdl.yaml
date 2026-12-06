@@ -141,11 +141,75 @@ interval:
               id(shub_refresh).execute();
             };
             // 鬧鐘測試(PLAN_ALARM.md):ring1..ring4 直接觸發該組鬧鐘(同到點);
-            // scan_root / scan_music / scan_tts 走鬧鐘 SCAN 的背景請求,結果看 radar_bg 的 log
+            // scan_root / scan_music / scan_tts 走鬧鐘 SCAN 的背景請求,結果看 radar_bg 的 log。
+            // 每組鬧鐘存在 alarm_ui.h 的表(沒有網頁實體),腳本用 hook 放好:
+            //   alarm_demo    截圖 / 示範用的 4 組;alarm_backend  後端測試(sim/demo/alarm_backend.txt)
             for (int i = 0; i < 4; i++)
-              simscript::g_hooks["ring" + std::to_string(i + 1)] = [i] { id(alarm_arm).execute(i); };
+              simscript::g_hooks["ring" + std::to_string(i + 1)] = [i] { id(alarm_arm).execute(i, false); };
+            auto mk = [](uint32_t a, const char *spk, int sound, const char *media, const char *mtitle, int voice) {
+              alarmui::Cfg c;
+              c.a = a; c.spk = spk; c.sound = sound; c.media = media; c.mtitle = mtitle; c.voice = voice;
+              if (*mtitle) c.mtype = "audio/mpeg";   // 有曲名 = 從 SCAN 挑的;沒有 = 手填網址
+              return c;
+            };
+            auto seed = [](const std::vector<alarmui::Cfg> &v) {
+              alarmui::g_n = 0;
+              for (auto &c : v) alarmui::g_cfg[alarmui::g_n++] = c;
+              alarmui::save(true);
+              alarmui::changed();
+              alarmui::layout_list();
+            };
+            simscript::g_hooks["alarm_demo"] = [mk, seed] {
+              seed({mk(alarmpk::pack(true, 0x3E, 6, 30), "media_player.bedroom_speaker", alarmpk::SND_MUSIC,
+                       "media-source://media_source/local/鬧鈴音效/晨間鳥鳴.mp3", "晨間鳥鳴.mp3", 15),
+                    mk(alarmpk::pack(true, 0x41, 8, 0), "", alarmpk::SND_VOICE, "", "", 15),
+                    mk(alarmpk::pack(false, 0x7F, 22, 30), "", alarmpk::SND_DEFAULT, "", "", 15),
+                    mk(alarmpk::pack(true, 0x02, 5, 40), "media_player.living_room_speaker", alarmpk::SND_MUSIC,
+                       "media-source://media_source/local/鬧鈴音效/海浪.mp3", "海浪.mp3", 15)});
+            };
+            simscript::g_hooks["alarm_backend"] = [mk, seed] {
+              // 1:MUSIC 只有網址(沒有曲名 → 取網址最後一段);2:VOICE;3:MUSIC 沒選曲目 → 退回 DEFAULT
+              seed({mk(alarmpk::pack(false, 0, 7, 0), "media_player.bedroom_speaker", alarmpk::SND_MUSIC,
+                       "media-source://media_source/local/鬧鈴音效/晨間鳥鳴.mp3", "", 15),
+                    mk(alarmpk::pack(false, 0, 7, 0), "", alarmpk::SND_VOICE, "", "", 15),
+                    mk(alarmpk::pack(false, 0, 7, 0), "", alarmpk::SND_MUSIC, "", "", 15)});
+            };
+            // 腳本 hook tap_plane:點雷達上一架有輪廓圖的飛機(翼展最大、離中心 25~85% 半徑,點擊圓圈才看得清楚);
+            // 已經選了一架就點那一架(= 取消選取)。飛機位置是即時資料,腳本寫不死座標。
+            // 投影與外插同 core.yaml 雷達點選(radar_tap),點下去選到的就是這一架。
+            simscript::g_hooks["tap_plane"] = [] {
+              const float lat0 = id(home_lat).state, lon0 = id(home_lon).state, rng = id(radar_range).state;
+              const float coslat = cosf(lat0 * 3.14159265f / 180.0f);
+              float dt = id(fetch_ms) > 0 ? (millis() - id(fetch_ms)) / 1000.0f : 0.0f;
+              if (dt > 180.0f) dt = 180.0f;
+              int best = -1, best_score = -1;
+              float bx = 0, by = 0;
+              for (int k = 0; k < (int) id(ac_lat).size(); k++) {
+                const float rad = id(ac_trk)[k] * 3.14159265f / 180.0f, vkm = id(ac_vel)[k] * dt / 1000.0f;
+                const float e = (id(ac_lon)[k] - lon0) * 111.320f * coslat + vkm * sinf(rad);
+                const float no = (id(ac_lat)[k] - lat0) * 110.574f + vkm * cosf(rad);
+                const float r = sqrtf(e * e + no * no) / rng;
+                const bool sel = !id(sel_cs_g).empty() && id(ac_cs)[k] == id(sel_cs_g);
+                int score;
+                if (sel) score = 1000000;
+                else {
+                  if (r < 0.25f || r > 0.85f) continue;
+                  const AcSpec *sp = k < (int) id(ac_ty).size() ? ac_spec_find(id(ac_ty)[k].c_str()) : nullptr;
+                  if (!sp || sp->sil < 0) continue;
+                  score = sp->span_dm;
+                }
+                if (score <= best_score) continue;
+                best = k; best_score = score;
+                bx = RS(240) + e / rng * (float) RADAR_R;
+                by = RS(240) - no / rng * (float) RADAR_R;
+              }
+              if (best < 0) { ESP_LOGW("script", "tap_plane: no aircraft with a silhouette in view"); return; }
+              ESP_LOGI("script", "tap_plane: %s %s at (%.0f, %.0f)", id(ac_cs)[best].c_str(),
+                       id(ac_ty)[best].c_str(), bx, by);
+              simscript::tap_now(bx, by);
+            };
             auto scan = [](const char *cid) {
-              const std::string &spk = id(al_spk0).state.empty() ? id(alarm_speaker).state : id(al_spk0).state;
+              const std::string spk = alarmui::g_n > 0 ? alarmui::eff_spk(0) : id(alarm_speaker).state;
               radar_bg::request_browse(id(ha_url).state, id(ha_token).state, spk, cid, "");
             };
             simscript::g_hooks["scan_root"] = [scan] { scan(""); };

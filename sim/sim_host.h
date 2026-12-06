@@ -263,7 +263,7 @@ inline double env_secs(const char *name, double def) {
 //                               (捲輪要停在準確的那一格就給 0.2 左右,不然放開時有慣性)
 //   +1     shot [名字]          存 PNG(有名字就存 sim/out/名字.png)
 //   +1     rec start [名字]     開始錄影(虛擬時間,見上);rec stop 停止
-//   +1     hook 名字            呼叫 board 註冊的 g_hooks[名字](例:hist 補 24 小時曲線)
+//   +1     hook 名字            呼叫 board 註冊的 g_hooks[名字](例:hist 補 24 小時曲線、tap_plane 點一架飛機)
 //   +1     log 文字             印到 log(對時間軸用)
 //   +1     quit                 結束(錄影中會先停)
 // 點擊由另一個 LVGL 指標輸入裝置送進去(跟 SDL 滑鼠並存),所以按鈕、捲輪、滑動手勢都跟實機手指一樣。
@@ -433,6 +433,15 @@ inline void read_cb(lv_indev_drv_t *, lv_indev_data_t *d) {
   lv_obj_clear_flag(g_ring, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_pos(g_ring, (lv_coord_t) x - RING / 2, (lv_coord_t) y - RING / 2);
   lv_obj_set_style_opa(g_ring, (lv_opa_t) (opa * 255), 0);
+}
+
+// hook 用:現在點一下 (x, y) —— 位置要執行期才知道的點擊(例:點某一架飛機,見 board 的 tap_plane)。
+// 排在進行中的手勢之後;腳本裡至少要有一個 tap,觸控才會裝上(install)。
+inline void tap_now(float x, float y) {
+  const double t = now_s();
+  size_t k = g_gi;
+  while (k < g_gest.size() && g_gest[k].t0 <= t) k++;
+  g_gest.insert(g_gest.begin() + k, Gest{t, t + 0.12, x, y, x, y, t + 0.12});
 }
 
 inline void install() {

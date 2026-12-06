@@ -1292,7 +1292,15 @@ inline void request_weather(float lat, float lon) {
 inline void request_speakers(const std::string &url, const std::string &token) {
   ensure_task();
   Job *j = new Job{5, url, token, "", 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;
+  if (xQueueSend(queue(), &j, 0) != pdTRUE) {   // 佇列滿也給 UI 一個結果(-2),不要一直 SCANNING
+    delete j;
+    ESP_LOGW("radar_bg", "speakers: queue full, dropped");
+    xSemaphoreTake(mtx(), portMAX_DELAY);
+    g_spk_status = -2;
+    g_speakers.clear();
+    g_speakers_ready = true;
+    xSemaphoreGive(mtx());
+  }
 }
 
 // 鬧鐘 SCAN:瀏覽喇叭 spk 的媒體庫,cid 空 = 最上層。佇列滿也要給 UI 一個結果(不要一直 SCANNING)

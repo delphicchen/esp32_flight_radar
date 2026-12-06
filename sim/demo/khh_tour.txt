@@ -1,7 +1,8 @@
-# 高雄示範(800x480):地圖、ATC、flight strip、HA 感測器、HA 控制、鬧鐘、ECHO,各錄一段母帶。
+# 高雄示範(800x480):地圖、ATC、flight strip、機型輪廓、HA 感測器、HA 控制、鬧鐘、ECHO,各錄一段母帶。
 #   tools/sim.sh --headless --ha --fresh --echo 22.6273,120.3014 --script sim/demo/khh_tour.txt
-#   → sim/out/khh-01-map.mkv … khh-07-echo.mkv(約 3 分鐘,錄影跟真實時間同步)
-#   一定要 --fresh:腳本假設全新設定(MAP / ECHO 開、ATC 關、SENSOR 模式、鬧鐘全關),點的是切換鈕
+#   → sim/out/khh-01-map.mkv … khh-07-echo.mkv(約 4 分鐘,錄影跟真實時間同步)
+#   一定要 --fresh:腳本假設全新設定(MAP / ECHO 開、ATC 關、SENSOR 模式、沒有鬧鐘),點的是切換鈕
+#   串成 README 的示範影片:tools/sim_promo.sh
 # 格式見 sim/sim_host.h 的 simscript。座標是 800x480 的螢幕像素;1024x600 要另外量。
 # HA 是假的(tools/sim_ha.py):一個虛構的高雄住家。雨區回波也是合成的(tools/sim_echo.py)。
 
@@ -21,6 +22,9 @@
 0 set Control 4 = fan.living_room_fan
 0 set Control 5 = light.dining_room
 0 set Control 6 = light.balcony
+0 set Alarm Speaker = media_player.living_room_speaker
+0 set TTS Engine = tts.google_translate_zh_tw
+0 set TTS Language = zh-TW
 
 # 新燒錄預設 MAP / ECHO 開:先關掉,第 1 段再開地圖。
 # 第 1 段在開機 52 秒才錄:第一筆航班有時 40 幾秒才到,太早錄狀態列還是開機時的字
@@ -55,11 +59,20 @@
 +4   tap 640 165                 # 再點一次:取消選取
 +1.5 tap 640 62                  # 把手 ▼
 +2   rec stop
+
+# ---- 3b. 點一架飛機 → 點機型徽章:輪廓由上而下掃出來 + 規格 ----
+#      飛機位置是即時的:hook tap_plane 挑翼展最大、有輪廓圖的那架去點(sim/board_sdl.yaml)
++1   rec start khh-03b-type
++1   hook tap_plane              # 點飛機 → 右欄航班資訊(起訖、高度、速度、機型徽章)
++3   tap 744 222                 # 機型徽章 → 等比例輪廓 + 規格
++6   tap 744 222                 # 收回
++1.5 hook tap_plane              # 再點同一架:取消選取
++1.5 rec stop
 +0.5 set Radar Range = 60        # 後面 HA 幾段看不到雷達;航班少,背景佇列才不會滿
 
 # ---- 4. HA 感測器:時鐘頁卡片 + 從 HA 清單挑一個 ----
-122  hook hist                   # 卡片補 24 小時曲線(模擬器專用,見 sim/board_sdl.yaml)
-124  rec start khh-04-ha-sensors
+136  hook hist                   # 卡片補 24 小時曲線(模擬器專用,見 sim/board_sdl.yaml)
+138  rec start khh-04-ha-sensors
 +1   tap 640 40                  # 點時鐘 → 時鐘頁
 +3.5 tap 772 318                 # 第 6 格齒輪
 +1.5 drag 400 400 400 120 0.6 0.4    # 選單捲到底
@@ -69,7 +82,7 @@
 +3.8 rec stop
 
 # ---- 5. HA 控制:燈、冷氣、窗簾、風扇 ----
-140  rec start khh-05-ha-ctrl
+154  rec start khh-05-ha-ctrl
 +1   tap 155 98                  # CTRL
 +3   tap 110 255                 # 客廳燈:點卡片 = 關
 +2   tap 110 255                 # 再點 = 開
@@ -82,33 +95,32 @@
 +2.5 tap 720 420                 # 陽台燈 開
 +3   rec stop
 
-# ---- 6. 鬧鐘:開啟、設 07:00、週一到週五、指定喇叭 ----
-166  rec start khh-06-alarm
-+1   tap 595 36                  # ALARM
-+2   tap 61 106                  # 鬧鐘 1 ON
-+1.2 tap 177 106                 # 時間 → 捲輪
-+1.5 drag 322 300 322 120 0.6 0.25   # 每次往上 2 格(起點不能壓到下面的 DONE)
-+1.2 drag 322 300 322 120 0.6 0.25
-+1.2 drag 322 300 322 120 0.6 0.25
-+1.2 drag 322 300 322 210 0.4 0.25   # 再 1 格 → 07
-+1.4 tap 407 340                 # DONE
-+1.3 tap 318 106                 # Mo
-+0.4 tap 362 106                 # Tu
-+0.4 tap 406 106                 # We
-+0.4 tap 450 106                 # Th
-+0.4 tap 494 106                 # Fr
-+1.4 tap 674 106                 # 鬧鐘 1 的喇叭
-+1.5 tap 674 200                 # 主臥 Nest Mini
-+2.5 rec stop
-+0.5 tap 720 30                  # BACK → 時鐘頁
-+1   tap 745 36                  # RADAR → 雷達頁
+# ---- 6. 鬧鐘:一組一列的鬧鐘列表 → 滑塊開一組 → 新增一組 06:00、指定喇叭、SCAN 從 HA 媒體庫挑鬧鈴 ----
+#      先用 hook 放好 4 組(每組設定存在裝置上,沒有網頁實體可以 set)
+180  hook alarm_demo
+181  rec start khh-06-alarm
++1   tap 595 36                  # ALARM → 卡片區切到鬧鐘列表
++2.5 tap 734 249                 # AL3 滑塊 OFF → ON(列表出現 NEXT 倒數)
++1.5 tap 300 353                 # + NEW ALARM → 設定頁,TIME 展開(新的一組:週一到週五 07:00)
++1.5 drag 323 160 323 215 0.4 0.25   # 07 → 06
++1.4 tap 300 350                 # SPKR
++1.5 tap 300 328                 # 主臥 Nest Mini
++1.4 tap 300 442                 # SOUND
++1   tap 248 291                 # MUSIC
++1   tap 721 343                 # SCAN:掃描線轉圈,結果一條條出現
++3   tap 300 83                  # My media
++3   tap 300 83                  # 鬧鈴音效
++3   tap 300 187                 # 航站鐘聲.mp3
++1.5 tap 60 30                   # BACK → 列表多了 AL5
++3   rec stop
++0.5 tap 745 36                  # RADAR → 雷達頁
 
 # ---- 7. ECHO(放最後:半徑大時航班多,背景佇列會滿,HA 清單會回 -2)----
 #      回波是 --echo 的合成雨區(西邊海上颮線 + 東邊山區雷雨胞);不加 --echo 就是當下真實天氣
-188  tap 582 170                 # ECHO 開(換半徑後背景先抓好新範圍的回波)
+209  tap 582 170                 # ECHO 開(換半徑後背景先抓好新範圍的回波)
 +0.2 set Radar Range = 100
-215  tap 582 170                 # ECHO 關
-216  rec start khh-07-echo
+236  tap 582 170                 # ECHO 關
+237  rec start khh-07-echo
 +1.5 tap 582 170                 # ECHO 開:已抓好的回波立刻疊上
 +10.5 rec stop
 +0.5 quit
