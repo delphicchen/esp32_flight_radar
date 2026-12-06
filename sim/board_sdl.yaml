@@ -145,6 +145,7 @@ interval:
             // scan_root / scan_music / scan_tts 走鬧鐘 SCAN 的背景請求,結果看 radar_bg 的 log。
             // 每組鬧鐘存在 alarm_ui.h 的表(沒有網頁實體),腳本用 hook 放好:
             //   alarm_demo    截圖 / 示範用的 4 組;alarm_backend  後端測試(sim/demo/alarm_backend.txt)
+            //   alarm_once    一組只響一次的鬧鐘,下一分鐘響(驗證響了會自動關)
             for (int i = 0; i < 4; i++)
               simscript::g_hooks["ring" + std::to_string(i + 1)] = [i] { id(alarm_arm).execute(i, false); };
             auto mk = [](uint32_t a, const char *spk, int sound, const char *media, const char *mtitle, int voice) {
@@ -167,6 +168,11 @@ interval:
                     mk(alarmpk::pack(false, 0x7F, 22, 30), "", alarmpk::SND_DEFAULT, "", "", 15),
                     mk(alarmpk::pack(true, 0x02, 5, 40), "media_player.living_room_speaker", alarmpk::SND_MUSIC,
                        "media-source://media_source/local/鬧鈴音效/海浪.mp3", "海浪.mp3", 15)});
+            };
+            simscript::g_hooks["alarm_once"] = [mk, seed] {
+              auto t = id(rtc_time).now();
+              const int m = t.hour * 60 + t.minute + 1;
+              seed({mk(alarmpk::pack(true, 0, (m / 60) % 24, m % 60), "", alarmpk::SND_DEFAULT, "", "", 15)});
             };
             simscript::g_hooks["alarm_backend"] = [mk, seed] {
               // 1:MUSIC 只有網址(沒有曲名 → 取網址最後一段);2:VOICE;3:MUSIC 沒選曲目 → 退回 DEFAULT

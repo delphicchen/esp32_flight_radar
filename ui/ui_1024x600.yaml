@@ -5987,7 +5987,7 @@ lvgl:
         - line: { id: cp_sep, points: ["10, 145", "990, 145"], line_color: 0x003820, line_width: 1 }
         - button:
             id: cp_grid
-            x: 565
+            x: 673   # 右邊原本還有一顆 ALARM,跟卡片區的 ALARM 分頁重複,拿掉了
             y: 25
             width: 120
             height: 40
@@ -6012,25 +6012,6 @@ lvgl:
                   id(shub_mode) = M[mi];
                   id(shub_grid_sel).publish_state((size_t) mi);
               - script.execute: shub_refresh
-        - button:
-            id: cp_alarm
-            x: 695
-            y: 25
-            width: 98
-            height: 40
-            radius: 5
-            bg_color: 0x040C08
-            border_width: 1
-            border_color: 0x00A050
-            widgets:
-              - label:
-                  id: cp_alarm_l
-                  align: CENTER
-                  text: "ALARM"
-                  text_font: font_small
-                  text_color: 0x00C060
-            on_click:   # 卡片區切到 ALARM 模式(同卡片區的 ALARM 鈕 / 左右滑動)
-              - lambda: 'if (shub::g_on_mode) shub::g_on_mode(shub::M_ALARM);'
         - button:
             id: cp_pwr
             x: 803

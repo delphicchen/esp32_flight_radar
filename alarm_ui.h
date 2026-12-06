@@ -300,7 +300,7 @@ inline std::string days_str(uint32_t a) {
   if (d == 0x7F) return "EVERY DAY";
   if (d == 0x3E) return "WEEKDAYS";
   if (d == 0x41) return "WEEKEND";
-  if (d == 0) return "NO DAYS";
+  if (d == 0) return "ONCE";   // 只響一次,響了自動關
   std::string s;
   for (int k = 0; k < 7; k++)
     if (alarmpk::day_on(a, k)) { if (!s.empty()) s += ' '; s += DAY2[k]; }
@@ -389,7 +389,7 @@ inline void req_speakers() {
 
 // ================= 時鐘頁 ALARM 列表:一組一列 strip,最後一列 + NEW ALARM,排不下就翻頁 =================
 static const int LROWS = 8;        // 一頁最多幾列(800x480 一般模式排得下 6)
-struct LRow { lv_obj_t *box, *bar, *code, *time, *day[7], *kind, *snd, *stat, *sw; };
+struct LRow { lv_obj_t *box, *bar, *code, *time, *day[7], *once, *kind, *snd, *stat, *sw; };
 inline LRow g_lr[LROWS];
 inline int g_lidx[LROWS];          // 各列顯示哪一組(-1 = 不用)
 inline lv_obj_t *g_list = nullptr, *g_new, *g_new_bar, *g_lp_prev, *g_lp_next, *g_lp_lbl;
@@ -416,7 +416,13 @@ inline void render_list() {
     snprintf(b, sizeof(b), "%02d:%02d", alarmpk::hh(f.a), alarmpk::mm(f.a));
     text(w.time, b);
     tcolor(w.time, on ? C_BRIGHT : C_DIM);
-    for (int d = 0; d < 7; d++) tcolor(w.day[d], alarmpk::day_on(f.a, d) ? (on ? C_BRIGHT : C_DIM) : C_DARK);
+    const bool once = alarmpk::once(f.a);   // 只響一次:星期那欄改寫 ONCE
+    for (int d = 0; d < 7; d++) {
+      show(w.day[d], !once);
+      tcolor(w.day[d], alarmpk::day_on(f.a, d) ? (on ? C_BRIGHT : C_DIM) : C_DARK);
+    }
+    show(w.once, once);
+    tcolor(w.once, on ? C_BRIGHT : C_DIM);
     text(w.kind, KIND[f.sound]);
     tcolor(w.kind, sound_ok(k) ? C_SOFT : C_AMBER);   // 琥珀 = 響的時候會退回 DEFAULT
     text(w.snd, sound_str(k) + "  >  " + spk_name(eff_spk(k)));
@@ -487,6 +493,7 @@ inline void place(int n, const lv_area_t *r) {
     lv_obj_align(w.code, LV_ALIGN_LEFT_MID, S(16), 0);
     lv_obj_align(w.time, LV_ALIGN_LEFT_MID, S(66), 0);
     for (int d = 0; d < 7; d++) lv_obj_align(w.day[d], LV_ALIGN_LEFT_MID, S(148) + d * S(15), 0);
+    lv_obj_align(w.once, LV_ALIGN_LEFT_MID, S(148), 0);
     lv_obj_align(w.kind, LV_ALIGN_LEFT_MID, S(266), 0);
     lv_obj_align(w.snd, LV_ALIGN_LEFT_MID, S(356), 0);
     lv_obj_align(w.stat, LV_ALIGN_RIGHT_MID, -S(106), 0);
@@ -520,6 +527,8 @@ inline void build_list() {
       w.day[d] = label(w.box, g_f_mono, C_DARK);
       lv_label_set_text(w.day[d], DAY1[d]);
     }
+    w.once = label(w.box, g_f_mono, C_BRIGHT);
+    lv_label_set_text(w.once, "ONCE");
     w.kind = label(w.box, g_f_mono, C_SOFT);
     w.snd = label(w.box, shub::g_f_name, C_TEXT);
     w.stat = label(w.box, g_f_mono, C_AMBER);
@@ -566,7 +575,7 @@ inline lv_obj_t *g_ed_title, *g_ed_stat, *g_ed_sw, *g_ed_del;
 inline bool g_del_arm = false;                         // DELETE 按了一下,3 秒內再按 = 確定
 inline uint32_t g_del_ms = 0;
 inline lv_obj_t *g_rh, *g_rm;                          // TIME:時 / 分捲輪
-inline lv_obj_t *g_dbtn[7], *g_qbtn[3];                // DAYS
+inline lv_obj_t *g_dbtn[7], *g_qbtn[4];                // DAYS
 static const int SP_ROWS = 3;
 inline lv_obj_t *g_sp_row[SP_ROWS], *g_sp_def[SP_ROWS], *g_sp_prev, *g_sp_next, *g_sp_scan, *g_sp_msg;
 inline int g_sp_page = 0;
@@ -631,8 +640,8 @@ inline void render_edit() {
   // DAYS
   text(g_st[ST_DAYS].val, days_str(c.a));
   for (int k = 0; k < 7; k++) checked(g_dbtn[k], alarmpk::day_on(c.a, k));
-  static const uint8_t QM[3] = {0x3E, 0x41, 0x7F};
-  for (int q = 0; q < 3; q++) checked(g_qbtn[q], alarmpk::dow(c.a) == QM[q]);
+  static const uint8_t QM[4] = {0x3E, 0x41, 0x7F, 0x00};
+  for (int q = 0; q < 4; q++) checked(g_qbtn[q], alarmpk::dow(c.a) == QM[q]);
   // SPKR
   text(g_st[ST_SPKR].val, c.spk.empty() ? "DEFAULT  >  " + spk_name(g_def_spk) : spk_name(c.spk));
   sp_rebuild();
@@ -820,11 +829,12 @@ inline void build_edit() {
       lv_obj_set_size(g_dbtn[k], dw, S(42));
       lv_obj_set_pos(g_dbtn[k], k * (dw + S(8)), 0);
     }
-    static const char *const QN[3] = {"WEEKDAYS", "WEEKEND", "DAILY"};
-    const lv_coord_t qw = (bw - 2 * S(8)) / 3;
-    for (int q = 0; q < 3; q++) {
+    // ONCE = 星期全部取消:只響一次,響了自動關(同手機鬧鐘)
+    static const char *const QN[4] = {"WEEKDAYS", "WEEKEND", "DAILY", "ONCE"};
+    const lv_coord_t qw = (bw - 3 * S(8)) / 4;
+    for (int q = 0; q < 4; q++) {
       g_qbtn[q] = button(bd, QN[q], shub::g_f_name, [](lv_event_t *e) {
-        static const uint8_t QM[3] = {0x3E, 0x41, 0x7F};
+        static const uint8_t QM[4] = {0x3E, 0x41, 0x7F, 0x00};
         const uint32_t a = g_cfg[g_ei].a;
         commit_alarm(g_ei, alarmpk::pack(alarmpk::en(a), QM[(int) (intptr_t) lv_event_get_user_data(e)],
                                          alarmpk::hh(a), alarmpk::mm(a)), false);

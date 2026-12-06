@@ -122,12 +122,17 @@ esphome:
               radar_bg::request_ctl_list(url, id(ha_token).state);
             };
             ctrl::g_on_poll = []() { id(ctl_poll).execute(); };
-            // 操作:排進背景 task(插隊);佇列滿回 false,ctrl::tick() 下一輪重送
+            // 操作:排進控制通道(兩條並行,radar_bg::ctl_queue);佇列滿回 false,ctrl::tick() 下一輪重送
             ctrl::g_send = [](int src, const std::string &path, const std::string &body) -> bool {
               if (id(ha_token).state.empty() || !wifi::global_wifi_component->is_connected()) return false;
               std::string url = id(ha_url).state;
               if (url.empty()) url = "http://homeassistant.local:8123";
               return radar_bg::request_ctl_call(url, id(ha_token).state, path, body, src);
+            };
+            ctrl::g_started = [](int src) -> uint32_t {
+              const int s = src / 1000;
+              if (s < 0 || s >= radar_bg::CTL_SLOTS || radar_bg::g_ctl_run_src[s] != src) return 0;
+              return (uint32_t) radar_bg::g_ctl_run_ms[s];
             };
             {
               text::Text *T[6] = { id(ctl_ent0), id(ctl_ent1), id(ctl_ent2), id(ctl_ent3), id(ctl_ent4), id(ctl_ent5) };
@@ -275,6 +280,8 @@ esphome:
             lv_obj_set_ext_click_area((lv_obj_t *) id(pwr_btn), 8);
             // ECHO 滑桿軌只有 10px 高,放大熱區(滑桿在 atc_panel 內,離 SYS/ATC 鈕與其他鈕都夠遠)
             lv_obj_set_ext_click_area((lv_obj_t *) id(echo_opa_slider), 12);
+            // 鬧鐘響鈴覆蓋層再壓在工具列之上(否則響鈴時 MAP…SYS 會蓋住它)
+            lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
           // ATC 圖層開關按鈕:還原 NVS 儲存的勾選狀態
           struct { bool on; lv_obj_t *btn, *lbl; } lay[5] = {
@@ -405,6 +412,9 @@ time:
               for (int i = 0; i < alarmui::g_n; i++) {
                 if (alarmpk::due(alarmui::g_cfg[i].a, t.hour, t.minute, iso)) {
                   id(alarm_arm).execute(i, false);   // 解析該組的喇叭與聲音,再開始響
+                  // 只響一次的那組:響了就關掉(貪睡重響照常,用的是響鈴當下解析好的內容)
+                  if (alarmpk::once(alarmui::g_cfg[i].a))
+                    alarmui::commit_alarm(i, alarmpk::set_en(alarmui::g_cfg[i].a, false), true);
                   break;
                 }
               }
@@ -1822,17 +1832,18 @@ interval:
           // i 鈕開啟中 → 每秒刷新系統資訊(RAM/PSRAM/運行時間會變)
           if (id(info_on)) id(show_sysinfo).execute();
           // 工具列每秒置頂一次:航班 mark 顯隱/set_pos 後偶發搶上層,SYS 就點不到
+          // 最上面是鬧鐘響鈴覆蓋層(要壓過工具列),其次才是工具列
           {
             lv_obj_t *tb[] = {
               (lv_obj_t *) id(map_btn), (lv_obj_t *) id(echo_btn),
               (lv_obj_t *) id(atc_btn), (lv_obj_t *) id(pwr_btn),
-              (lv_obj_t *) id(info_btn),
+              (lv_obj_t *) id(info_btn), (lv_obj_t *) id(alarm_overlay),
             };
             // move_foreground 每次都會 invalidate 整個 main_page(等於全螢幕重繪),
             // 所以只有順序真的被打亂時才重排
             bool top = true;
-            for (int k = 0; k < 5; k++)
-              if (!tb[k] || lv_obj_get_child(lv_obj_get_parent(tb[k]), k - 5) != tb[k]) { top = false; break; }
+            for (int k = 0; k < 6; k++)
+              if (!tb[k] || lv_obj_get_child(lv_obj_get_parent(tb[k]), k - 6) != tb[k]) { top = false; break; }
             if (!top) {
               for (auto *b : tb) {
                 if (b) lv_obj_move_foreground(b);

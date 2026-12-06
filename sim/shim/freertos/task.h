@@ -13,10 +13,15 @@ inline BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *, uint3
   if (handle) *handle = nullptr;
   return pdPASS;
 }
+inline BaseType_t xTaskCreatePinnedToCoreWithCaps(TaskFunction_t fn, const char *name, uint32_t stack, void *arg,
+                                                  UBaseType_t prio, TaskHandle_t *handle, BaseType_t core, uint32_t) {
+  return xTaskCreatePinnedToCore(fn, name, stack, arg, prio, handle, core);
+}
 inline BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack, void *arg, UBaseType_t prio,
                               TaskHandle_t *handle) {
   return xTaskCreatePinnedToCore(fn, name, stack, arg, prio, handle, 0);
 }
+inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t) { return 0; }   // 電腦上沒有意義
 inline void vTaskDelay(TickType_t ticks) { std::this_thread::sleep_for(std::chrono::milliseconds(ticks)); }
 inline TickType_t xTaskGetTickCount() {
   using namespace std::chrono;

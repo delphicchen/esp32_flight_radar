@@ -2,7 +2,7 @@
 // (media_player.play_media),或板載 I2S 喇叭(見下方 RADAR_LOCAL_SPK)。
 // 每組鬧鐘打包進一個 uint32_t:
 //   bit0      : enabled
-//   bit1..7   : 星期遮罩(bit1=Sun … bit7=Sat,週日起算)
+//   bit1..7   : 星期遮罩(bit1=Sun … bit7=Sat,週日起算);全部沒選 = 只響一次(同手機鬧鐘)
 //   bit8..12  : 時 (0-23)
 //   bit13..18 : 分 (0-59)
 #pragma once
@@ -51,20 +51,26 @@ inline uint32_t toggle_day(uint32_t a, int k) {
   return pack(en(a), dow(a) ^ (uint8_t)(1u << k), hh(a), mm(a));
 }
 inline bool day_on(uint32_t a, int k) { return (dow(a) >> k) & 1u; }
+// 一天都沒選 = 只響一次:下一次到這個時間就響,響了就自動關掉(common/core.yaml 的每分鐘檢查)
+inline bool once(uint32_t a) { return dow(a) == 0; }
 
 // ESPHome day_of_week:1=週日 … 7=週六 → 週日起算 index:週日=0 … 週六=6
 inline int iso_today(int day_of_week) { return day_of_week - 1; }
 
 // 是否此刻該響
 inline bool due(uint32_t a, int hour, int minute, int iso) {
-  return en(a) && hh(a) == hour && mm(a) == minute && ((dow(a) >> iso) & 1u);
+  return en(a) && hh(a) == hour && mm(a) == minute && (once(a) || ((dow(a) >> iso) & 1u));
 }
 
-// 從現在(wd = 週日起算的星期、時、分)到這組下次響還有幾分鐘;沒啟用或沒選星期 → -1。
+// 從現在(wd = 週日起算的星期、時、分)到這組下次響還有幾分鐘;沒啟用 → -1。
 // 時鐘頁 ALARM 卡片的 NEXT 標示用。
 inline int mins_until(uint32_t a, int wd, int hour, int minute) {
-  if (!en(a) || !dow(a)) return -1;
+  if (!en(a)) return -1;
   const int now = hour * 60 + minute;
+  if (once(a)) {   // 今天還沒到就今天,過了就明天
+    const int m = hh(a) * 60 + mm(a) - now;
+    return m > 0 ? m : m + 1440;
+  }
   for (int d = 0; d <= 7; d++) {          // d = 7:今天已過 → 下週同一天
     if (!day_on(a, (wd + d) % 7)) continue;
     int m = d * 1440 + hh(a) * 60 + mm(a) - now;

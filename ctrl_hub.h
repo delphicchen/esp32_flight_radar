@@ -6,7 +6,9 @@
 // 第 i 格固定對應網頁的 *Control 1..6*(text,存 entity_id)。網路一律走 radar_bg 背景 task:
 // 清單 = Job 11,狀態 = Job 12(頁面顯示中每 5 秒);結果由主迴圈交給 show_list() / apply()。
 // 操作 = Job 13(服務呼叫):act() 先改畫面(樂觀更新)、排進 g_pend,tick() 到時間才送(− / + 去抖動),
-// 結果回來 call_done():成功 → 0.7 秒後回讀確認;失敗或 4 秒沒回應 → 恢復原狀並在卡片上顯示錯誤。
+// 結果回來 call_done():成功 → 0.7 秒後回讀確認;失敗或送出後 4 秒沒回應 → 恢復原狀並在卡片上顯示錯誤。
+// Job 12 走 HA 專用的背景 task(radar_bg::ha_queue),Job 13 走兩條並行的控制通道(radar_bg::ctl_queue),
+// 都不跟航班、回波、底圖的下載排隊。同一格一次只送一個指令(inflight),上一個回來才送下一個。
 #include "sensors_hub.h"
 
 namespace ctrl {
@@ -33,6 +35,7 @@ struct Ent {
   uint32_t feat = 0;     // supported_features
   bool valid = false;    // 收過至少一次狀態
   float ct = NAN, ctmin = NAN, ctmax = NAN;   // 燈的色溫(K)與範圍
+  float bri_on = NAN;    // 最近一次開著時的亮度:關燈時 HA 不給亮度,點開的樂觀更新先用它
   std::string effects, effect;               // 燈的模式清單(; 分隔)與目前模式
   std::string err;       // 最近一次操作失敗的訊息(顯示 4 秒)
   uint32_t err_ms = 0;
@@ -56,6 +59,7 @@ inline bool g_ha_ok = false;                                 // 有 HA URL / tok
 inline void (*g_on_pick)(int slot, const std::string &id) = nullptr;   // yaml:寫 Control N(空字串 = 移除)
 inline void (*g_on_list_req)() = nullptr;                    // yaml:發清單請求
 inline void (*g_on_poll)() = nullptr;                        // yaml:立刻抓一次狀態
+inline uint32_t (*g_started)(int src) = nullptr;             // yaml:這個呼叫開始送的 millis(),0 = 還在排隊
 
 // AUTO 格數 = 最後一個有設定的格 + 1,再多留一格「+ ADD」(最多 6)
 inline void recount() {
@@ -100,6 +104,7 @@ inline bool cov_stop(const Ent &e) { return !e.feat || (e.feat & 8); }    // STO
 // ---------------- 操作(Job 13)----------------
 struct Pend {
   bool active = false;     // 有操作還沒確認(期間狀態輪詢不覆寫這格)
+  bool inflight = false;   // 已送出、HA 還沒回(兩條控制通道並行,同一格要等它回來才送下一個,順序才不會反)
   Ent snap;                // 操作前的狀態,失敗時還原
   std::string path, body;  // 最新一次要送的服務與 JSON
   uint32_t seq = 0, sent_seq = 0, due = 0, sent_ms = 0;
@@ -138,6 +143,7 @@ inline void call_done(int src, int status) {
   int slot = src / 1000;
   if (slot < 0 || slot >= shub::SLOT_MAX) return;
   Pend &p = g_pend[slot];
+  p.inflight = false;
   g_call_dbg = p.path + " " + p.body + " -> HTTP " + std::to_string(status);
   if (!p.active) return;
   if (status != 200 && status != 201) {
@@ -158,14 +164,19 @@ inline void tick() {
   for (int i = 0; i < shub::SLOT_MAX; i++) {
     Pend &p = g_pend[i];
     if (p.active && p.sent_seq != p.seq && (int32_t) (now - p.due) >= 0) {
-      if (g_send && g_send(i * 1000 + (int) (p.seq % 1000), p.path, p.body)) {
+      // 這格上一個指令還在 HA 那邊跑(HA 最多 10 秒一定會回):等它回來再送
+      const bool busy = p.inflight && now - p.sent_ms < 10000;
+      if (!busy && g_send && g_send(i * 1000 + (int) (p.seq % 1000), p.path, p.body)) {
         p.sent_seq = p.seq;
         p.sent_ms = now;
+        p.inflight = true;
       } else if (now - p.due > 4000) {
-        rollback(i, "NOT SENT");   // 沒網路 / 沒 token / 佇列一直滿
+        rollback(i, busy ? "NO RESPONSE" : "NOT SENT");   // 上一個卡住 / 沒網路 / 沒 token / 佇列一直滿
       }
-    } else if (p.active && p.sent_seq == p.seq && now - p.sent_ms > 4000) {
-      rollback(i, "NO RESPONSE");
+    } else if (p.active && p.sent_seq == p.seq) {
+      // 逾時從背景真的開始送算起(HA 慢或連不上);還在排隊的話最多等 8 秒
+      const uint32_t t0 = g_started ? g_started(i * 1000 + (int) (p.seq % 1000)) : 0;
+      if (t0 ? now - t0 > 4000 : now - p.sent_ms > 8000) rollback(i, "NO RESPONSE");
     }
     Ent &e = g_ent[i];
     if (!e.err.empty() && now - e.err_ms > 4000) { e.err.clear(); render(i); }
@@ -442,6 +453,7 @@ inline void apply(const std::string &raw) {
       x.state = f[2];
       float br = fnum(f[3]);
       x.bri = std::isnan(br) ? NAN : br * 100.0f / 255.0f;
+      if (!std::isnan(x.bri)) x.bri_on = x.bri;
       x.pos = fnum(f[4]);
       x.cur_t = fnum(f[5]);
       x.tgt_t = fnum(f[6]);
@@ -639,6 +651,7 @@ inline void tap(int i) {
   if (e.dom == D_LIGHT || e.dom == D_FAN) {
     act(i, e.dom == D_LIGHT ? "light/toggle" : "fan/toggle", body_id(e));
     e.state = e.state == "on" ? "off" : "on";
+    if (e.state == "on" && std::isnan(e.bri)) e.bri = e.bri_on;   // HA 開燈沿用上次亮度,滑桿先畫上去
     render(i);
   }
 }

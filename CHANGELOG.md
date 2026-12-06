@@ -3,6 +3,35 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.1] — 2026-12-06
+
+S3 boards only; the P4 stays on v1.5.4-p4 until the new alarm is ported to it.
+
+### Added
+- **One-time alarms.** **DAYS → ONCE** (or no day selected) rings the next time the clock reaches that
+  time, then switches itself off. The list shows `ONCE` in place of the days. An alarm that was switched
+  on with no day selected used to never ring; it now rings once.
+- Every minute or so the log prints one line per background lane (`lane main` / `lane ha` / `lane ctl0`): how many
+  jobs of each kind ran, how long they queued and ran, and how many were dropped because the queue was full.
+
+### Changed
+- **Home Assistant controls respond faster.** Everything that talks to Home Assistant (controls, sensor
+  values, the alarm's SCAN, speakers, TTS) now has background lanes of its own, so it no longer waits
+  behind flight, rain-echo and map downloads. Commands get two lanes to themselves: Home Assistant
+  answers only after the device has finished, and some cloud lights and fans take 2–3 s, which used to
+  hold up the next tap and the sensor values. Now a light and a curtain tapped one after the other go
+  out together; two taps on the same card still go out in order. "NO RESPONSE" counts from when the
+  command is actually sent.
+- Turning a light back on shows its last brightness right away.
+- **Rain echo no longer holds up flights.** The pause between echo tiles now runs the other queued jobs
+  (flights, weather, the tapped flight's route). On the test board, weather waited 23 s behind the echo
+  at boot; now about 4 s.
+- The tapped aircraft's route and type are looked up ahead of the queue.
+- The clock page's top-right **ALARM** button is gone: it did the same as the **ALARM** mode button.
+
+### Fixed
+- The ringing alarm's **SNOOZE / DISMISS** panel was partly covered by the radar page's MAP … SYS buttons.
+
 ## [v1.6.0] — 2026-12-06
 
 S3 boards only for now; the P4 stays on v1.5.4-p4 (with the old alarm page) until the new alarm is

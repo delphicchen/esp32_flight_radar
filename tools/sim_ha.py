@@ -8,6 +8,7 @@
   POST /api/services/media_player/browse_media?return_response
                                    假的媒體庫(PLAN_ALARM.md):同 HA media source 的樹狀結構與回傳格式
 不解析 Jinja;實體是一個虛構的高雄住家。只聽 127.0.0.1。
+環境變數 SIM_HA_SLOW=light=2.5,fan=2:這些 domain 的服務呼叫延遲幾秒才回(模擬雲端整合,測控制通道用)。
 """
 import argparse
 import itertools
@@ -19,6 +20,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+import os
+
+SLOW = {k: float(v) for k, v in (kv.split("=") for kv in os.environ.get("SIM_HA_SLOW", "").split(",") if "=" in kv)}
 
 T0 = time.time()
 
@@ -303,6 +307,7 @@ class Handler(BaseHTTPRequestHandler):
                                         "Remove return_response from request."}), "application/json")
             return
         if m:
+            time.sleep(SLOW.get(m.group(1), 0))   # 模擬雲端整合:HA 等裝置做完才回
             ok = call_service(m.group(1), m.group(2), body)
             self.reply(200 if ok else 400, "[]" if ok else "unknown entity", "application/json")
             return

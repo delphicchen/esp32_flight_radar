@@ -15,15 +15,15 @@ to Home Assistant, and using the radar outside Taiwan.
 From v1.6.0 on the S3 boards. The P4 (v1.5.4-p4) still has the previous alarm page with four fixed
 alarms; see [its guide](https://github.com/delphicchen/esp32_flight_radar/blob/v1.5.4/docs/USAGE.md#alarm-clock).
 
-- **The list:** tap the clock, then **ALARM** (or switch the cards to **ALARM** with the mode buttons
-  or a swipe). Each alarm is one strip: time, the seven days (`S M T W T F S`, lit = on), the sound and
+- **The list:** tap the clock, then the **ALARM** mode button (or swipe the cards to **ALARM**). Each alarm is one strip: time, the seven days (`S M T W T F S`, lit = on; `ONCE` for a one-time alarm), the sound and
   speaker, a **NEXT** countdown on the one that rings next, and an **OFF | ON** slider. The bar on the
   left is green = armed, grey = off, red = ringing, amber = snoozed.
 - **Up to 10 alarms.** **+ NEW ALARM** at the end of the list adds one (weekdays 07:00); ◀ ▶ page
   through the list when it does not fit.
 - **Settings:** tap an alarm. Each field is a strip; tap one to open it:
   - **TIME**: hour and minute scroll wheels.
-  - **DAYS**: `SU`…`SA`, or **WEEKDAYS** / **WEEKEND** / **DAILY**.
+  - **DAYS**: `SU`…`SA`, or **WEEKDAYS** / **WEEKEND** / **DAILY** / **ONCE**. **ONCE** (no day selected)
+    rings the next time the clock reaches that time, then switches itself off.
   - **SPKR**: this alarm's speaker. **DEF** uses the default speaker (*Alarm Speaker*); **SCAN** lists
     the `media_player`s in Home Assistant (see below).
   - **SOUND**: exactly one of **DEFAULT** (plays *Alarm Sound URL*), **MUSIC** (something you pick
@@ -107,7 +107,7 @@ came in v1.4.1 (S3) and v1.4.4-p4 (P4).
 - **Open it:** tap the clock on the radar page. **RADAR** goes back. The web UI's *Screen* select
   (RADAR / CLOCK) switches pages too, also from Home Assistant.
 - **Large clock:** tap the time to switch between the normal layout and a large clock with one row of up to 3 cards (also **Large Clock** on the web page).
-  **ALARM** shows the alarm list in the cards area, and **PWR** turns the screen off (touch to wake).
+  **PWR** turns the screen off (touch to wake).
 - **Cards:** each card shows a name, a source tag, the value, MAX/MIN and a curve. One point is
   recorded every minute and kept for 24 hours in RAM, so a reboot starts the curves empty. The
   curve covers the data collected so far: from 1 hour up to 24 hours (the label in the
@@ -333,13 +333,14 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 S3 板子從 v1.6.0 起提供。P4(v1.5.4-p4)仍是舊版的鬧鐘頁(固定 4 組),說明見
 [v1.5.4 的使用指南](https://github.com/delphicchen/esp32_flight_radar/blob/v1.5.4/docs/USAGE.md#鬧鐘)。
 
-- **列表:** 點**時鐘**再點 **ALARM**(或用模式按鈕 / 左右滑動把卡片區切到 **ALARM**)。每組鬧鐘一列 strip:
-  時間、七天(`S M T W T F S`,亮 = 有選)、聲音與喇叭、下一個要響的那組顯示 **NEXT** 倒數,最右邊是
+- **列表:** 點**時鐘**再點模式按鈕的 **ALARM**(或左右滑動把卡片區切到 **ALARM**)。每組鬧鐘一列 strip:
+  時間、七天(`S M T W T F S`,亮 = 有選;一次性鬧鐘顯示 `ONCE`)、聲音與喇叭、下一個要響的那組顯示 **NEXT** 倒數,最右邊是
   **OFF | ON** 滑塊。左側色條:綠 = 待命、灰 = 關、紅 = 響鈴中、琥珀 = 貪睡中。
 - **最多 10 組。** 列表最後的 **+ NEW ALARM** 新增一組(週一到週五 07:00);排不下時用 ◀ ▶ 翻頁。
 - **設定:** 點一組進入。每個欄位一條 strip,點一條展開一條:
   - **TIME**:時、分捲輪。
-  - **DAYS**:`SU`…`SA`,或 **WEEKDAYS** / **WEEKEND** / **DAILY**。
+  - **DAYS**:`SU`…`SA`,或 **WEEKDAYS** / **WEEKEND** / **DAILY** / **ONCE**。**ONCE**(一天都沒選)
+    只響一次:下一次到這個時間響,響完自動關掉。
   - **SPKR**:這組的喇叭。**DEF** = 用預設喇叭(*Alarm Speaker*);**SCAN** 列出 Home Assistant 裡的
     `media_player`(見下方)。
   - **SOUND**:三選一 —— **DEFAULT**(播 *Alarm Sound URL*)、**MUSIC**(從 HA 媒體庫挑)、**VOICE**(語音播報)。
@@ -413,7 +414,7 @@ SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `medi
 
 S3 板子從 v1.4.0、P4 從 v1.4.3-p4 起提供;大時鐘與室外氣壓是 v1.4.1(S3)/ v1.4.4-p4(P4)加入。
 
-- **進入:** 在雷達頁點時鐘。**RADAR** 回雷達。網頁介面的 *Screen*(RADAR / CLOCK)也能切換,Home Assistant 同樣可以。點時間切換大時鐘模式(時間放大、卡片收成一列最多 3 張;網頁 **Large Clock** 同步)。**ALARM** 把卡片區切到鬧鐘列表,**PWR** 關螢幕(觸控喚醒)。
+- **進入:** 在雷達頁點時鐘。**RADAR** 回雷達。網頁介面的 *Screen*(RADAR / CLOCK)也能切換,Home Assistant 同樣可以。點時間切換大時鐘模式(時間放大、卡片收成一列最多 3 張;網頁 **Large Clock** 同步)。**PWR** 關螢幕(觸控喚醒)。
 - **卡片:** 每張卡片顯示名稱、來源標籤、數值、MAX/MIN 和曲線。每分鐘記一點,在 RAM 裡保留
   24 小時,重開機會從空的開始。曲線涵蓋目前已有的資料,範圍 1 到 24 小時(左下角標示)。
   超過 30 分鐘沒更新的數值顯示 `--`。

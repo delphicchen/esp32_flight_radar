@@ -116,12 +116,14 @@ struct Job {
              // 8 = 下載地圖圖磚,9 = HA 感測器清單(#24),10 = HA 感測器數值(callsign 欄放逗號分隔的 entity_id)
              // 11 = HA 控制實體清單,12 = HA 控制實體狀態(callsign 同 10)(時鐘頁 CTRL,PLAN_CTRL.md)
              // 13 = HA 服務呼叫(callsign = "domain/service\nJSON body",src = 格號*1000+序號)
+             // 5 / 9~16 是 Home Assistant 的工作,走自己的 ha task(見 ha_queue()),其餘走 radar_fetch
              // 14 = HA 媒體庫瀏覽(callsign = "喇叭 entity_id\nmedia_content_id\nmedia_content_type")
              // 15 = HA TTS 引擎清單(鬧鐘 VOICE,PLAN_ALARM.md)
              // 16 = 喇叭目前狀態(callsign = entity_id;鬧鐘 MUSIC 播完才重播)
   std::string cid, sec, callsign;
   float lat, lon, range;
   int src;   // states 資料來源:0=OpenSky 1=airplanes.live 2=adsb.lol
+  uint32_t t_q = 0;   // 排進佇列的 millis()(HA 控制的 log 印排隊多久)
 };
 
 // ---- task → main 的結果(g_states_ready/g_route_ready 當柵欄)----
@@ -177,6 +179,11 @@ inline volatile bool g_ctl_states_ready = false;
 // 服務呼叫結果:(src, HTTP 狀態);可能連續好幾個才被主迴圈收,所以排成一列
 inline std::vector<std::pair<int, int>> g_ctl_calls;
 inline volatile bool g_ctl_calls_ready = false;
+// 每格正在送的服務呼叫(src)與開始的 millis():ctrl 的「沒回應」逾時從真的送出算起,不含排隊。
+// 兩條控制通道會同時送不同格的指令,所以一格一組(格號 = src / 1000)
+inline constexpr int CTL_SLOTS = 8;
+inline volatile int g_ctl_run_src[CTL_SLOTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+inline volatile uint32_t g_ctl_run_ms[CTL_SLOTS] = {};
 inline volatile bool g_speakers_ready = false;
 inline int g_spk_status = 0;               // HTTP 狀態:200 成功 / 401 token 錯 / <=0 連不上
 // 鬧鐘 MUSIC 的 SCAN:media_player.browse_media 的一層(PLAN_ALARM.md)
@@ -201,7 +208,8 @@ inline std::string g_spk_state;
 inline volatile bool g_spk_state_ready = false;
 
 inline volatile int g_os_remaining = -1;   // OpenSky X-Rate-Limit-Remaining(-1=未知)
-inline bool g_want_rl = false;             // 只在 states 請求期間擷取(bg task 序列執行,無競態)
+inline bool g_want_rl = false;             // 只在 states 請求期間擷取(bg task 序列執行,無競態;
+                                           // 同時在連線的 HA 控制 task 不會收到這個 header)
 inline volatile uint32_t g_os_cooldown_until = 0;  // OpenSky 失敗冷卻期限(millis 秒),期間走免費來源
 inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(0/1/2,-1=尚未成功)
 // 免費 v2 來源的 429 退避:冷卻期限(millis 秒)+ 目前的懲罰秒數(成功後歸位)。
@@ -959,8 +967,15 @@ inline void do_ctl_call(const Job &j) {
   while (!url.empty() && url.back() == '/') url.pop_back();
   url += "/api/services/" + j.callsign.substr(0, nl);
   int st = 0;
+  const uint32_t t0 = millis();
+  const int slot = j.src / 1000;
+  if (slot >= 0 && slot < CTL_SLOTS) {
+    g_ctl_run_ms[slot] = t0;
+    g_ctl_run_src[slot] = j.src;
+  }
   http_req(url, true, j.callsign.substr(nl + 1), "application/json", j.sec, st);
-  ESP_LOGI("radar_bg", "ctl call %s http %d", j.callsign.substr(0, nl).c_str(), st);
+  ESP_LOGI("radar_bg", "ctl call %s http %d (queued %u ms, took %u ms)", j.callsign.substr(0, nl).c_str(), st,
+           (unsigned) (t0 - j.t_q), (unsigned) (millis() - t0));
   xSemaphoreTake(mtx(), portMAX_DELAY);
   g_ctl_calls.emplace_back(j.src, st);
   g_ctl_calls_ready = true;
@@ -1040,6 +1055,26 @@ inline void echo_composite_tile(const std::string &url, int16_t *map, int tw, in
 }
 
 // RainViewer:抓最新圖層 → 2x2 拼磚,全程背景下載+解碼+合成到 g_echo_buf
+// 回波每塊圖之間的空檔(分散 PSRAM / 網路壓力):期間佇列裡有別的工作就先做,不要讓航班、點選的
+// 起訖站、天氣乾等(白牌實測:開機那次回波佔住通道 23 秒,天氣排了 23 秒)。又來一個回波請求就丟掉、
+// 記 g_echo_retry,這一幀做完主迴圈再重排(g_echo_buf 只能有一個人寫)。
+inline void run_main(Job *j);
+inline void serve_while_waiting(uint32_t ms) {
+  const uint32_t end = millis() + ms;
+  for (;;) {
+    const int32_t left = (int32_t) (end - millis());
+    if (left <= 0) return;
+    Job *j = nullptr;
+    if (xQueueReceive(queue(), &j, pdMS_TO_TICKS(left)) != pdTRUE || j == nullptr) continue;
+    if (j->type == 3) {
+      delete j;
+      g_echo_retry = true;
+      continue;
+    }
+    run_main(j);
+  }
+}
+
 inline void do_echo(const Job &j) {
   int st = 0;
   std::string r = http_req("https://api.rainviewer.com/public/weather-maps.json",
@@ -1091,7 +1126,7 @@ inline void do_echo(const Job &j) {
     snprintf(url, sizeof(url), "%s%s/512/%d/%ld/%ld/2/1_1.png",
              host.c_str(), path.c_str(), zbest, x0 + k % 2, y0 + k / 2);
     echo_composite_tile(url, map, TW, TH, k % 2, k / 2, bx, by, tkm, j.range);
-    vTaskDelay(pdMS_TO_TICKS(2500));   // 每塊間隔,分散 PSRAM/網路壓力
+    if (k < 3) serve_while_waiting(2500);   // 每塊間隔,分散 PSRAM/網路壓力(空檔先做別的工作)
   }
   xSemaphoreTake(mtx(), portMAX_DELAY);
   g_echo_ready = true;   // 整幀就緒,等主迴圈 memcpy 換上
@@ -1223,28 +1258,70 @@ inline void do_maps(const Job &j) {
   g_maps_busy = false;
 }
 
+// ---- 量測:每條背景通道約每 60 秒印一行各類工作的次數、排隊與執行時間(平均 / 最長 ms)
+//      與佇列滿被丟掉的次數,例:lane main 61s: t1:4 w0/2 r812/1203 t6:15 w2300/6100 r640/980 d3
+//      (t = Job 種類,w = 排隊,r = 執行,d = 丟掉,stk = stack 最少剩幾 bytes)。查「點了多久才有反應」、決定佇列深度用。
+struct JobStat {
+  uint16_t n;
+  uint32_t w_sum, w_max, r_sum, r_max;
+};
+struct LaneStat {
+  const char *name;
+  uint32_t since;
+  JobStat s[17];
+  volatile uint16_t drop[17];   // 主迴圈寫(佇列滿)、背景 task 印完歸零;差一兩次無妨
+};
+inline LaneStat g_lane_main{"main", 0, {}, {}};
+inline LaneStat g_lane_ha{"ha", 0, {}, {}};
+inline LaneStat g_lane_ctl[2] = {{"ctl0", 0, {}, {}}, {"ctl1", 0, {}, {}}};
+
+inline void stat_add(LaneStat &L, const Job &j, uint32_t t0, uint32_t t1) {
+  if (j.type <= 0 || j.type >= 17) return;
+  JobStat &x = L.s[j.type];
+  const uint32_t w = j.t_q ? t0 - j.t_q : 0, r = t1 - t0;
+  x.n++;
+  x.w_sum += w;
+  x.r_sum += r;
+  if (w > x.w_max) x.w_max = w;
+  if (r > x.r_max) x.r_max = r;
+  if (L.since == 0) L.since = t0;
+  if (t1 - L.since < 60000) return;
+  char b[480];
+  int n = 0;
+  for (int t = 1; t < 17 && n < (int) sizeof(b) - 56; t++) {
+    const JobStat &y = L.s[t];
+    if (y.n)
+      n += snprintf(b + n, sizeof(b) - n, " t%d:%u w%u/%u r%u/%u", t, (unsigned) y.n, (unsigned) (y.w_sum / y.n),
+                    (unsigned) y.w_max, (unsigned) (y.r_sum / y.n), (unsigned) y.r_max);
+    if (L.drop[t]) n += snprintf(b + n, sizeof(b) - n, " d%d:%u", t, (unsigned) L.drop[t]);
+  }
+  // stk = 這條 task 開機以來 stack 最少剩多少 bytes(回波空檔裡會巢狀跑別的工作,盯著它)
+  ESP_LOGI("radar_bg", "lane %s %us:%s stk%u", L.name, (unsigned) ((t1 - L.since) / 1000), b,
+           (unsigned) uxTaskGetStackHighWaterMark(nullptr));
+  memset(L.s, 0, sizeof(L.s));
+  for (auto &d : L.drop) d = 0;
+  L.since = t1;
+}
+
+// 主通道:航班、起訖站 / 機型、回波、天氣、底圖(多半是網際網路上的 TLS 下載)。
+// run_main 也會在回波的空檔裡被叫(serve_while_waiting),那時的回波執行時間含這些工作。
+inline void run_main(Job *j) {
+  const uint32_t t0 = millis();
+  if (j->type == 1) do_states(*j);
+  else if (j->type == 2) do_route(*j);
+  else if (j->type == 6) do_route_cache(*j);
+  else if (j->type == 7) do_type_cache(*j);
+  else if (j->type == 3) do_echo(*j);
+  else if (j->type == 4) do_weather(*j);
+  else if (j->type == 8) do_maps(*j);
+  stat_add(g_lane_main, *j, t0, millis());
+  delete j;
+}
+
 inline void task_fn(void *arg) {
   for (;;) {
     Job *j = nullptr;
-    if (xQueueReceive(queue(), &j, portMAX_DELAY) == pdTRUE && j != nullptr) {
-      if (j->type == 1) do_states(*j);
-      else if (j->type == 2) do_route(*j);
-      else if (j->type == 6) do_route_cache(*j);
-      else if (j->type == 7) do_type_cache(*j);
-      else if (j->type == 3) do_echo(*j);
-      else if (j->type == 4) do_weather(*j);
-      else if (j->type == 5) do_speakers(*j);
-      else if (j->type == 8) do_maps(*j);
-      else if (j->type == 9) do_ha_list(*j);
-      else if (j->type == 10) do_ha_vals(*j);
-      else if (j->type == 11) do_ctl_list(*j);
-      else if (j->type == 12) do_ctl_states(*j);
-      else if (j->type == 13) do_ctl_call(*j);
-      else if (j->type == 14) do_browse(*j);
-      else if (j->type == 15) do_tts_list(*j);
-      else if (j->type == 16) do_spk_state(*j);
-      delete j;
-    }
+    if (xQueueReceive(queue(), &j, portMAX_DELAY) == pdTRUE && j != nullptr) run_main(j);
   }
 }
 
@@ -1259,18 +1336,110 @@ inline void ensure_task() {
   }
 }
 
+// Home Assistant 的工作(喇叭 / 感測器 / 控制實體清單、感測器數值、控制狀態與服務呼叫、媒體庫、TTS、
+// 喇叭狀態)走自己的佇列與 task:以前跟航班 / 回波 / 底圖共用上面那條,控制指令插隊也得等手上那件
+// (TLS 下載,一件可能好幾秒)做完,回讀狀態、SCAN 排在後面還常因佇列滿被丟掉 → 點了燈好幾秒才動、
+// 開機頭 20 秒 SCAN 等很久。HA 多半在區網,一件約 0.1 秒。
+// stack 放 PSRAM(ESP-IDF 5.5 的 WithCaps),不吃 1024 板吃緊的內部 RAM;只做 HTTP,不碰 flash。
+inline QueueHandle_t ha_queue() {
+  static QueueHandle_t q = xQueueCreate(8, sizeof(Job *));
+  return q;
+}
+
+inline void ha_task_fn(void *arg) {
+  for (;;) {
+    Job *j = nullptr;
+    if (xQueueReceive(ha_queue(), &j, portMAX_DELAY) == pdTRUE && j != nullptr) {
+      const uint32_t t0 = millis();
+      if (j->type == 5) do_speakers(*j);
+      else if (j->type == 9) do_ha_list(*j);
+      else if (j->type == 10) do_ha_vals(*j);
+      else if (j->type == 11) do_ctl_list(*j);
+      else if (j->type == 12) do_ctl_states(*j);
+      else if (j->type == 13) do_ctl_call(*j);   // 平常走控制通道;只有控制通道開不起來時才會到這
+      else if (j->type == 14) do_browse(*j);
+      else if (j->type == 15) do_tts_list(*j);
+      else if (j->type == 16) do_spk_state(*j);
+      stat_add(g_lane_ha, *j, t0, millis());
+      delete j;
+    }
+  }
+}
+
+inline void ensure_ha_task() {
+  static bool created = false;
+  if (!created) {
+    created = true;
+    // 優先權比 radar_fetch 高一級:兩條同時有事做時先送 HA(大部分時間都在等網路,不搶 CPU)
+    if (xTaskCreatePinnedToCoreWithCaps(ha_task_fn, "ha", 12288, nullptr, 2, nullptr, 0,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+      xTaskCreatePinnedToCore(ha_task_fn, "ha", 8192, nullptr, 2, nullptr, 0);
+  }
+}
+
+// 控制指令(Job 13)另外兩條通道:HA 執行服務要等裝置做完才回,雲端整合的燈 / 風扇實測 2 秒多。
+// 跟 HA 通道擠一條時,那 2 秒裡感測器數值、回讀狀態、別格的指令全都在等;兩條並行 → 點燈接著點窗簾,
+// 兩個指令同時送。同一格的指令由 ctrl::tick() 等上一個回來才送,先後順序不會反。
+inline QueueHandle_t ctl_queue() {
+  static QueueHandle_t q = xQueueCreate(8, sizeof(Job *));
+  return q;
+}
+
+inline void ctl_task_fn(void *arg) {
+  LaneStat &L = g_lane_ctl[(int) (intptr_t) arg];
+  for (;;) {
+    Job *j = nullptr;
+    if (xQueueReceive(ctl_queue(), &j, portMAX_DELAY) == pdTRUE && j != nullptr) {
+      const uint32_t t0 = millis();
+      do_ctl_call(*j);
+      stat_add(L, *j, t0, millis());
+      delete j;
+    }
+  }
+}
+
+// 兩條都開不起來(PSRAM 不夠)回 false,控制指令改走 HA 通道
+inline bool ensure_ctl_tasks() {
+  static int n = -1;
+  if (n < 0) {
+    n = 0;
+    static const char *const NAME[2] = {"ctl0", "ctl1"};
+    for (int k = 0; k < 2; k++)   // 只做 HTTP,一件 stack 用不到 5KB;放 PSRAM,不吃內部 RAM
+      if (xTaskCreatePinnedToCoreWithCaps(ctl_task_fn, NAME[k], 8192, (void *) (intptr_t) k, 2, nullptr, 0,
+                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
+        n++;
+  }
+  return n > 0;
+}
+
+// 排工作:記下排入時間(量測用);佇列滿回 false 並記一筆 drop。front = 插到最前面(使用者剛點的)
+inline bool q_put(QueueHandle_t q, LaneStat &L, Job *j, bool front) {
+  j->t_q = millis();
+  if ((front ? xQueueSendToFront(q, &j, 0) : xQueueSend(q, &j, 0)) == pdTRUE) return true;
+  if (j->type > 0 && j->type < 17) L.drop[j->type]++;
+  return false;
+}
+inline bool q_main(Job *j, bool front = false) {
+  ensure_task();
+  return q_put(queue(), g_lane_main, j, front);
+}
+inline bool q_ha(Job *j, bool front = false) {
+  ensure_ha_task();
+  return q_put(ha_queue(), g_lane_ha, j, front);
+}
+
 inline void request_states(const std::string &cid, const std::string &sec,
                            float lat, float lon, float range, int src) {
   ensure_task();
   Job *j = new Job{1, cid, sec, "", lat, lon, range, src};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;
+  if (!q_main(j)) delete j;
 }
 
 inline void request_echo(float lat, float lon, float range) {
   ensure_task();
   Job *j = new Job{3, "", "", "", lat, lon, range};
   // 佇列深度 4:換比例尺時同時會排 states/maps/天氣,回波常被靜默丟掉 → 記起來讓主迴圈重排
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) { delete j; g_echo_retry = true; }
+  if (!q_main(j)) { delete j; g_echo_retry = true; }
 }
 
 // 回傳 false = 沒排進去(佇列滿)。開機時航班/天氣/回波/時區同時排隊,深度 4
@@ -1279,20 +1448,19 @@ inline bool request_maps(float lat, float lon, float range) {
   if (g_maps_busy) return true;       // 一次只跑一輪,避免重複下載
   ensure_task();
   Job *j = new Job{8, "", "", "", lat, lon, range};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) { delete j; return false; }
+  if (!q_main(j)) { delete j; return false; }
   return true;
 }
 
 inline void request_weather(float lat, float lon) {
   ensure_task();
   Job *j = new Job{4, "", "", "", lat, lon, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) { delete j; g_wx_retry = true; }
+  if (!q_main(j)) { delete j; g_wx_retry = true; }
 }
 
 inline void request_speakers(const std::string &url, const std::string &token) {
-  ensure_task();
   Job *j = new Job{5, url, token, "", 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {   // 佇列滿也給 UI 一個結果(-2),不要一直 SCANNING
+  if (!q_ha(j)) {   // 佇列滿也給 UI 一個結果(-2),不要一直 SCANNING
     delete j;
     ESP_LOGW("radar_bg", "speakers: queue full, dropped");
     xSemaphoreTake(mtx(), portMAX_DELAY);
@@ -1306,9 +1474,8 @@ inline void request_speakers(const std::string &url, const std::string &token) {
 // 鬧鐘 SCAN:瀏覽喇叭 spk 的媒體庫,cid 空 = 最上層。佇列滿也要給 UI 一個結果(不要一直 SCANNING)
 inline void request_browse(const std::string &url, const std::string &token, const std::string &spk,
                            const std::string &cid, const std::string &ctype) {
-  ensure_task();
   Job *j = new Job{14, url, token, spk + "\n" + cid + "\n" + ctype, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+  if (!q_ha(j)) {
     delete j;
     ESP_LOGW("radar_bg", "browse: queue full, dropped");
     xSemaphoreTake(mtx(), portMAX_DELAY);
@@ -1323,9 +1490,8 @@ inline void request_browse(const std::string &url, const std::string &token, con
 }
 
 inline void request_tts_list(const std::string &url, const std::string &token) {
-  ensure_task();
   Job *j = new Job{15, url, token, "", 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+  if (!q_ha(j)) {
     delete j;
     ESP_LOGW("radar_bg", "tts list: queue full, dropped");
     xSemaphoreTake(mtx(), portMAX_DELAY);
@@ -1337,15 +1503,13 @@ inline void request_tts_list(const std::string &url, const std::string &token) {
 }
 
 inline void request_spk_state(const std::string &url, const std::string &token, const std::string &spk) {
-  ensure_task();
   Job *j = new Job{16, url, token, spk, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;   // 下一輪(15 秒)再查
+  if (!q_ha(j)) delete j;   // 下一輪(15 秒)再查
 }
 
 inline void request_ha_list(const std::string &url, const std::string &token) {
-  ensure_task();
   Job *j = new Job{9, url, token, "", 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+  if (!q_ha(j)) {
     delete j;
     xSemaphoreTake(mtx(), portMAX_DELAY);
     g_ha_list_status = -2;   // 佇列滿:讓畫面顯示失敗,不要一直 LOADING
@@ -1357,15 +1521,13 @@ inline void request_ha_list(const std::string &url, const std::string &token) {
 
 inline void request_ha_vals(const std::string &url, const std::string &token, const std::string &ids) {
   if (ids.empty()) return;
-  ensure_task();
   Job *j = new Job{10, url, token, ids, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;   // 下一輪(60 秒)再抓
+  if (!q_ha(j)) delete j;   // 下一輪(60 秒)再抓
 }
 
 inline void request_ctl_list(const std::string &url, const std::string &token) {
-  ensure_task();
   Job *j = new Job{11, url, token, "", 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+  if (!q_ha(j)) {
     delete j;
     xSemaphoreTake(mtx(), portMAX_DELAY);
     g_ctl_list_status = -2;   // 佇列滿:讓畫面顯示失敗,不要一直 LOADING
@@ -1377,28 +1539,29 @@ inline void request_ctl_list(const std::string &url, const std::string &token) {
 
 inline void request_ctl_states(const std::string &url, const std::string &token, const std::string &ids) {
   if (ids.empty()) return;
-  ensure_task();
   Job *j = new Job{12, url, token, ids, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;   // 下一輪(5 秒)再抓
+  if (!q_ha(j)) delete j;   // 下一輪(5 秒)再抓
 }
 
-// 控制指令不能被航班抓取擠掉:插到佇列最前面;還是滿的就回 false,由 ctrl::tick() 下一輪重送
+// 控制指令排進控制通道(依序,先點先送);佇列滿就回 false,由 ctrl::tick() 下一輪重送。
+// 控制通道開不起來時插到 HA 佇列最前面(排在輪詢的狀態前)
 inline bool request_ctl_call(const std::string &url, const std::string &token, const std::string &path,
                              const std::string &body, int src) {
-  ensure_task();
   Job *j = new Job{13, url, token, path + "\n" + body, 0, 0, 0, src};
-  if (xQueueSendToFront(queue(), &j, 0) != pdTRUE) {
+  const bool ok = ensure_ctl_tasks() ? q_put(ctl_queue(), g_lane_ctl[0], j, false) : q_ha(j, true);
+  if (!ok) {
     delete j;
     return false;
   }
   return true;
 }
 
+// 使用者點選的那一架:插到最前面,不等排在前面的航班 / 回波 / 底圖下載(所有標籤的起訖站照排)
 inline void request_route(const std::string &cs) {
   if (cs.empty()) return;
   ensure_task();
   Job *j = new Job{2, "", "", cs, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) delete j;
+  if (!q_main(j, true)) delete j;
 }
 
 // 查起訖站快取;未知就排一次背景查詢。回傳 "" = 還不知道,"-" = 查無資料。
@@ -1417,7 +1580,7 @@ inline std::string route_cache_get(const std::string &cs) {
   g_rcache[cs] = "";                             // 標記查詢中(去重)
   xSemaphoreGive(mtx());
   Job *j = new Job{6, "", "", cs, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+  if (!q_main(j)) {
     delete j;
     xSemaphoreTake(mtx(), portMAX_DELAY);
     g_rcache.erase(cs);
@@ -1429,7 +1592,7 @@ inline std::string route_cache_get(const std::string &cs) {
 // 查機型快取;未知就排一次背景查詢(只給 OpenSky 用,見 g_tcache)。
 // 回傳 true 表示 ty/reg/desc 已填(可能是空字串 = 查無此機),false = 還不知道。
 // 只在「使用者選中的那一架」呼叫,不要整個機隊掃 —— adsbdb 是免費 API,
-// 一輪十幾架會撞上限流,而規格面板本來也只看得到一架。
+// 一輪十幾架會撞上限流,而規格面板本來也只看得到一架。使用者剛點的,所以插到佇列最前面。
 inline bool type_cache_get(uint32_t hex, std::string &ty, std::string &reg,
                            std::string &desc) {
   if (hex == 0) return false;
@@ -1448,7 +1611,7 @@ inline bool type_cache_get(uint32_t hex, std::string &ty, std::string &reg,
   char h[8];
   snprintf(h, sizeof(h), "%06X", (unsigned) hex);
   Job *j = new Job{7, "", "", h, 0, 0, 0};
-  if (xQueueSend(queue(), &j, 0) != pdTRUE) {
+  if (!q_main(j, true)) {
     delete j;
     xSemaphoreTake(mtx(), portMAX_DELAY);
     g_tcache.erase(hex);   // 佇列滿:下一幀重試

@@ -99,7 +99,7 @@
 #      先用 hook 放好 4 組(每組設定存在裝置上,沒有網頁實體可以 set)
 180  hook alarm_demo
 181  rec start khh-06-alarm
-+1   tap 595 36                  # ALARM → 卡片區切到鬧鐘列表
++1   tap 248 98                  # 卡片區的 ALARM 分頁 → 鬧鐘列表
 +2.5 tap 734 249                 # AL3 滑塊 OFF → ON(列表出現 NEXT 倒數)
 +1.5 tap 300 353                 # + NEW ALARM → 設定頁,TIME 展開(新的一組:週一到週五 07:00)
 +1.5 drag 323 160 323 215 0.4 0.25   # 07 → 06
