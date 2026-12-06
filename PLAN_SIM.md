@@ -74,10 +74,12 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
 ## README 素材(2026-12-05 換成模擬器輸出)
 - 首圖、ATC、示範影片的回波都是合成的(`--echo`);HA 數值與裝置名稱是假 HA 的虛構住家
 - `docs/radar_sweep.gif`:khh_readme.txt 的 khh-hero,`tools/sim_export.sh … --start 3 --len 6`(6 秒一圈 = 無縫循環)
-- `docs/atc_mode.webp`、`large_clock.webp`:khh_readme.txt 的截圖;`ctrl_page`、`sensor_page`、`alarm_page`、
-  `flight_strips.png`、`type_silhouette.webp`、`alarm_scan.webp`:khh_tour.txt 母帶抽格(避開點擊圓圈);
-  `docs/demo.mp4`:`tools/sim_promo.sh` 把 8 段母帶照宣傳順序串起來(字幕列英文 + 中文、交叉淡化、片尾卡)
-- webp 用無損(`ffmpeg -c:v libwebp -lossless 1`),UI 色塊單純,比 PNG 還小
+- 表格的 8 張(2026-12-06 起全是動圖):`tools/readme_anim.sh` 從 khh_tour.txt 的母帶與 khh_clock.txt 的
+  khh-large-clock 各剪一段,轉成無損動態 WebP(15 張/秒),起訖秒數寫在腳本裡
+- 錄影時模擬器比真實時間慢(高雄示範約 0.55 倍),時鐘頁的秒數要靠 `--wrap=time`(sim/sim_host.h)跟虛擬時間走,
+  否則畫面上的時鐘會一次跳兩秒
+- `docs/demo.mp4`:`tools/sim_promo.sh` 把 8 段母帶照宣傳順序串起來(字幕列英文 + 中文、交叉淡化、片尾卡)
+- webp 用無損(`ffmpeg -c:v libwebp -lossless 1` / 動圖 `libwebp_anim -lossless 1`),UI 色塊單純,比 PNG 還小
 
 ## 相依
 - 系統套件:`libsdl2-dev`、`libcurl4-openssl-dev`(sudo apt install,一次性)、ffmpeg。

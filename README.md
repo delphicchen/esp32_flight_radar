@@ -15,13 +15,13 @@ Home Assistant 控制面板与闹钟。
 
 | 🆕 Home Assistant control / 裝置控制 | Flight strips / 航班列表 |
 |---|---|
-| ![Clock page controlling a light, curtain, AC and fan](docs/ctrl_page.webp) | ![Flight strip list with a selected aircraft and its route](docs/flight_strips.png) |
+| ![Clock page controlling a light, curtain, AC and fan](docs/ctrl_page.webp) | ![Flight strip list: opening it, selecting aircraft and drawing the selected route](docs/flight_strips.webp) |
 | **Sensor page / 感測器頁** | **🆕 Large clock / 大時鐘** |
-| ![Clock page with sensor curves](docs/sensor_page.webp) | ![Large clock with three control cards](docs/large_clock.webp) |
+| ![Clock page with sensor curves, picking a Home Assistant sensor for a card](docs/sensor_page.webp) | ![Large clock with three control cards](docs/large_clock.webp) |
 | **ATC mode / 航管模式** | **🆕 Alarms / 鬧鐘** |
 | ![ATC mode with target squares, speed vectors and the layer panel](docs/atc_mode.webp) | ![Alarm list: one strip per alarm with time, days, sound, speaker, NEXT countdown and an OFF/ON slider](docs/alarm_page.webp) |
 | **Type silhouette / 機型輪廓** | **🆕 Alarm music from HA / 鬧鐘挑 HA 音樂** |
-| ![A selected Boeing 777-300ER with its to-scale silhouette, specs, registration and operator](docs/type_silhouette.webp) | ![Alarm SCAN listing the tracks in a Home Assistant media folder](docs/alarm_scan.webp) |
+| ![Tapping a flight, then its type: the to-scale silhouette scans in with specs, registration and operator](docs/type_silhouette.webp) | ![Alarm SCAN listing the tracks in a Home Assistant media folder](docs/alarm_scan.webp) |
 
 ▶ **[Demo video / 示範影片 / 示范影片](docs/demo.mp4)** · Inspired by [AnthonySturdy/micro-radar](https://github.com/AnthonySturdy/micro-radar)
 

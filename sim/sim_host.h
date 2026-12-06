@@ -67,6 +67,15 @@ inline void thaw() {
 extern "C" uint32_t __wrap__ZN7esphome6millisEv() { return (uint32_t) (simclk::now_us() / 1000); }
 extern "C" uint32_t __wrap__ZN7esphome6microsEv() { return (uint32_t) simclk::now_us(); }
 extern "C" uint64_t __wrap__ZN7esphome9millis_64Ev() { return simclk::now_us() / 1000; }
+// 時鐘頁的時間(RealTimeClock::timestamp_now() = ::time)也跟虛擬時間走:錄影時電腦算得比真實時間慢,
+// 不包的話畫面上的秒數比影片快(高雄示範實測 1.8 倍,一次跳兩秒)。libcurl 是共享函式庫,不受影響。
+extern "C" time_t __real_time(time_t *t);
+extern "C" time_t __wrap_time(time_t *t) {
+  static const int64_t base = (int64_t) __real_time(nullptr) - (int64_t) (simclk::real_us() / 1000000);
+  const time_t r = (time_t) (base + (int64_t) (simclk::now_us() / 1000000));
+  if (t) *t = r;
+  return r;
+}
 
 namespace esphome {
 namespace wifi {

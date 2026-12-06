@@ -1,0 +1,24 @@
+# README 的大時鐘動圖(800x480):大時鐘 + 3 張控制卡片,開關燈、調亮度、冷氣溫度與模式、窗簾。
+#   tools/sim.sh --headless --ha --fresh --script sim/demo/khh_clock.txt
+#   → sim/out/khh-large-clock.mkv(轉檔見 PLAN_SIM.md 的 README 素材)
+# 只用到假 HA(tools/sim_ha.py),不需要航班與地圖。座標是大時鐘模式的卡片位置。
+0 set HA URL = http://127.0.0.1:8123
+0 set HA Token = sim-demo
+0 set Control 1 = light.living_room
+0 set Control 2 = climate.bedroom_ac
+0 set Control 3 = cover.living_room_curtain
+
+25   tap 640 40                      # 點時鐘 → 時鐘頁
++3   tap 155 98                      # CTRL
++3   tap 130 40                      # 點時間 → 大時鐘
++4   rec start khh-large-clock
++1.5 tap 120 400                     # 客廳燈:點卡片 = 關
++2   tap 120 400                     # 再點 = 開
++2   drag 190 334 90 334 0.8 0.2     # 亮度調暗
++2.5 drag 446 334 380 334 0.6 0.2    # 冷氣溫度
++2   tap 480 445                     # DRY
++2   tap 400 445                     # COOL
++2   tap 744 445                     # 窗簾 CLOSE
++3   tap 584 445                     # 窗簾 OPEN
++3   rec stop
++0.5 quit

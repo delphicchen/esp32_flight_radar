@@ -19,6 +19,7 @@ esphome:
       - "-Wl,--wrap=_ZN7esphome6millisEv"
       - "-Wl,--wrap=_ZN7esphome6microsEv"
       - "-Wl,--wrap=_ZN7esphome9millis_64Ev"
+      - "-Wl,--wrap=time"                       # 時鐘頁的時間也跟錄影的虛擬時間走
   includes:
     # <...> 形式會放在 main.cpp 最前面:globals 宣告 sens_i2c 時就要認得 I2CBus
     - "<esphome/components/i2c/i2c_bus.h>"
