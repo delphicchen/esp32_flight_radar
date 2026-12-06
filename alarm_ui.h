@@ -235,8 +235,9 @@ inline lv_obj_t *toggle(lv_obj_t *par, lv_event_cb_t cb, intptr_t user) {
   lv_obj_set_style_radius(knob, S(3), 0);
   lv_obj_t *kl = label(knob, g_f_mono, C_TEXT);
   lv_obj_center(kl);
-  lv_obj_add_event_cb(b, [](lv_event_t *e) { toggle_place(lv_event_get_target(e), false); }, LV_EVENT_SIZE_CHANGED, nullptr);
-  lv_obj_add_event_cb(b, [](lv_event_t *e) { toggle_place(lv_event_get_target(e), true); }, LV_EVENT_VALUE_CHANGED, nullptr);
+  // LVGL 9 的 lv_event_get_target 回傳 void *,要轉型(LVGL 8 本來就是 lv_obj_t *,轉了也無妨)
+  lv_obj_add_event_cb(b, [](lv_event_t *e) { toggle_place((lv_obj_t *) lv_event_get_target(e), false); }, LV_EVENT_SIZE_CHANGED, nullptr);
+  lv_obj_add_event_cb(b, [](lv_event_t *e) { toggle_place((lv_obj_t *) lv_event_get_target(e), true); }, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_add_event_cb(b, cb, LV_EVENT_VALUE_CHANGED, (void *) user);
   return b;
 }
@@ -963,7 +964,7 @@ static const int SC_ROWS = 7;
 inline lv_obj_t *g_sc_title, *g_sc_stat, *g_sc_pick, *g_sc_scope, *g_sc_wait, *g_sc_prev, *g_sc_next, *g_sc_pg;
 static const int SW_N = 5;                  // 掃描線 + 殘影
 inline lv_obj_t *g_sw_line[SW_N];
-inline lv_point_t g_sw_pt[SW_N][2];
+inline shub::spark_pt_t g_sw_pt[SW_N][2];   // lv_line 的點:LVGL 9 是 lv_point_precise_t(見 sensors_hub.h)
 inline int g_sw_ang = 0;
 struct Row { lv_obj_t *box, *bar, *code, *name, *chev; };
 inline Row g_row[SC_ROWS];

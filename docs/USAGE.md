@@ -12,7 +12,7 @@ to Home Assistant, and using the radar outside Taiwan.
 ## English
 ## Alarm clock
 
-From v1.6.0 on the S3 boards. The P4 (v1.5.4-p4) still has the previous alarm page with four fixed
+From v1.6.0 on the S3 boards and v1.6.1-p4 on the P4. Earlier versions have an alarm page with four fixed
 alarms; see [its guide](https://github.com/delphicchen/esp32_flight_radar/blob/v1.5.4/docs/USAGE.md#alarm-clock).
 
 - **The list:** tap the clock, then the **ALARM** mode button (or swipe the cards to **ALARM**). Each alarm is one strip: time, the seven days (`S M T W T F S`, lit = on; `ONCE` for a one-time alarm), the sound and
@@ -262,7 +262,7 @@ and stores them in flash. A prebuilt image works anywhere; the screen shows
 `DOWNLOADING MAP` under the callsign while it fetches.
 
 **Set your timezone, though** — the clock defaults to Taipei. Tap the coordinates line on the radar page and pick it under
-**TIMEZONE** at the top right (on the P4 and before v1.6.0: at the bottom of the alarm page), or use *Timezone* in the web UI. The easiest
+**TIMEZONE** at the top right (before v1.6.0 / v1.6.1-p4: at the bottom of the alarm page), or use *Timezone* in the web UI. The easiest
 choice is **AUTO (BY LOCATION)**: the timezone is looked up from your coordinates (with the local
 weather, every 10 minutes) and daylight saving switches by itself — there is no separate DST
 setting, and the listed cities switch by themselves too. Otherwise choose a city in the same zone
@@ -330,7 +330,7 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 ## 中文
 ## 鬧鐘
 
-S3 板子從 v1.6.0 起提供。P4(v1.5.4-p4)仍是舊版的鬧鐘頁(固定 4 組),說明見
+S3 板子從 v1.6.0、P4 從 v1.6.1-p4 起提供。更早的版本是舊版的鬧鐘頁(固定 4 組),說明見
 [v1.5.4 的使用指南](https://github.com/delphicchen/esp32_flight_radar/blob/v1.5.4/docs/USAGE.md#鬧鐘)。
 
 - **列表:** 點**時鐘**再點模式按鈕的 **ALARM**(或左右滑動把卡片區切到 **ALARM**)。每組鬧鐘一列 strip:
@@ -553,7 +553,7 @@ automation:
 [flight-radar-maps](https://github.com/delphicchen/flight-radar-maps) 下載對應的圖磚存進 flash,
 預編韌體在任何地方都能用;抓取期間呼號下方會顯示 `DOWNLOADING MAP`。
 
-**但時區要自己設** —— 時鐘預設台北時間。在雷達頁點座標列,在右上角的 **TIMEZONE** 選擇(P4 與 v1.6.0 以前:鬧鐘頁最下方),
+**但時區要自己設** —— 時鐘預設台北時間。在雷達頁點座標列,在右上角的 **TIMEZONE** 選擇(v1.6.0 / v1.6.1-p4 以前:鬧鐘頁最下方),
 或在網頁介面的 *Timezone* 改。最省事是選 **AUTO (BY LOCATION)**:依你的座標查時區(隨在地天氣
 每 10 分鐘更新),日光節約自動切換 —— 沒有另外的日光節約開關,清單上的城市也都會自動切換。
 不然就選同時區的城市(例:羅馬、馬德里 → PARIS 或 BERLIN)。
