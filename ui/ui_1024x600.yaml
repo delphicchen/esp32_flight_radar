@@ -5388,7 +5388,7 @@ lvgl:
                   id: route_btn
                   x: 13
                   y: 203
-                  width: 353
+                  width: 173
                   height: 43
                   radius: 5
                   checkable: true
@@ -5404,6 +5404,28 @@ lvgl:
                         id(atc_route_on) = lv_obj_has_state((lv_obj_t *) id(route_btn), LV_STATE_CHECKED);
                         lv_obj_set_style_text_color(id(route_btn_l),
                             lv_color_hex(id(atc_route_on) ? 0x201200 : 0xE8A020), 0);
+              # 依高度上色(雷達目標 + strip 色條,每 10,000 ft 一色;不勾 = 原本的磷光綠 / 爬升下降色)
+              - button:
+                  id: altc_btn
+                  x: 193
+                  y: 203
+                  width: 173
+                  height: 43
+                  radius: 5
+                  checkable: true
+                  bg_color: 0x040C08
+                  border_width: 1
+                  border_color: 0xB07818
+                  checked: { bg_color: 0xE8A020, border_color: 0xE8A020 }
+                  widgets:
+                    - label: { id: altc_btn_l, align: CENTER, text: "FL COLOR", text_font: font_small, text_color: 0xE8A020 }
+                  on_click:
+                    - lambda: |-
+                        // 只換顏色,不需重建底圖;雷達目標與 strip 每秒更新時就會套上
+                        id(alt_color_on) = lv_obj_has_state((lv_obj_t *) id(altc_btn), LV_STATE_CHECKED);
+                        lv_obj_set_style_text_color(id(altc_btn_l),
+                            lv_color_hex(id(alt_color_on) ? 0x201200 : 0xE8A020), 0);
+                        altleg::show(id(alt_color_on));
 
         # ===== SYS 面板分頁列(SYS 開啟時顯示;蓋住底下的標題列)=====
         - obj:

@@ -3,6 +3,29 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.2] — 2026-12-06
+
+Prebuilt image for the P4 (`v1.6.2-p4`), with the same changes as the S3's v1.6.2. After the
+update, aircraft are coloured by altitude: **SYS → ATC CONF → FL COLOR** turns it off for the old
+all-green look.
+
+### Added
+- **Colour by altitude (SYS → ATC CONF → FL COLOR, next to a half-width ROUTE).** Aircraft are now
+  coloured by altitude, one colour per 10,000 ft: amber orange below 10,000 ft, then yellow,
+  yellow-green, the usual phosphor green for cruise (30,000–40,000 ft) and cyan above 40,000 ft.
+  Works in both the normal and the ATC view (icon, label, target square, vector line, trail), and
+  the flight strip colour bar uses the same colour so a strip and its target match. A small legend
+  in the bottom-right corner of the radar lists the colours by flight level. Stale data turns half
+  brightness instead of yellow. On by default; turn FL COLOR off for the all-green look.
+- **Screenshot button in Home Assistant.** The device now has a **Screenshot** button (HA device
+  page and web UI) that takes the same screenshot as the three-finger swipe, so you can take one
+  from your phone or an automation. The existing screenshot automation saves it as before.
+
+### Changed
+- **ATC conflict alert ignores traffic below 2,000 ft.** Aircraft taking off and landing near an
+  airport (where arrivals are normally spaced about 3 NM / 5.5 km apart) kept turning red. The alert
+  now only compares aircraft that are both above 2,000 ft, as real terminal-area STCA does.
+
 ## [v1.6.1] — 2026-12-06
 
 Prebuilt image for the P4 (`v1.6.1-p4`). It also brings v1.6.0's new alarm clock to the P4, so read

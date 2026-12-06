@@ -79,6 +79,9 @@ inline void border(lv_obj_t *o, lv_color_t c, lv_coord_t w) {
   if (!ceq(lv_obj_get_style_border_color(o, LV_PART_MAIN), c)) lv_obj_set_style_border_color(o, c, 0);
   if (lv_obj_get_style_border_width(o, LV_PART_MAIN) != w) lv_obj_set_style_border_width(o, w, 0);
 }
+inline void line_color(lv_obj_t *o, lv_color_t c) {
+  if (!ceq(lv_obj_get_style_line_color(o, LV_PART_MAIN), c)) lv_obj_set_style_line_color(o, c, 0);
+}
 inline void text(lv_obj_t *l, const char *t) {
   const char *o = lv_label_get_text(l);
   if (!o || strcmp(o, t) != 0) lv_label_set_text(l, t);
@@ -155,6 +158,27 @@ inline uint8_t level(int i, uint32_t now) {
 inline lv_color_t color(bool sel, uint8_t lvl) {
   float g = lvl / 20.0f;
   uint8_t br = sel ? 0xFF : 0x40, bg = sel ? 0xD2 : 0xFF, bb = sel ? 0x4A : 0x9A;
+  return lv_color_make((uint8_t) (br + (0xE8 - br) * g), (uint8_t) (bg + (0xFF - bg) * g),
+                       (uint8_t) (bb + (0xFF - bb) * g));
+}
+
+// 依高度上色(SYS → ATC CONF → FL COLOR):每 10,000 ft 一段。航班多半在 30~40k 巡航,那段維持原本的磷光綠,
+// 畫面整體還是綠的;低空用琥珀橘而不是深橘,STCA 的紅才分得出來;40,000 ft 以上用青色
+inline uint32_t alt_rgb(float alt_m) {
+  static const uint32_t C[5] = {0xFF9A1F, 0xFFD84A, 0xB6F23C, 0x00FF41, 0x35E0FF};
+  int b = (int) (alt_m / 3048.0f);   // 3048 m = 10,000 ft
+  return C[b < 0 ? 0 : (b > 4 ? 4 : b)];
+}
+// 同色降亮度(訊號延遲用;依高度上色時不能再用黃色,會跟 10~20k 撞色)
+inline uint32_t dim(uint32_t c, int pct) {
+  return ((((c >> 16) & 0xFF) * pct / 100) << 16) | ((((c >> 8) & 0xFF) * pct / 100) << 8) | ((c & 0xFF) * pct / 100);
+}
+// 圖示亮度色:依高度上色時以高度色(選中 = 白)為底往冷白混,否則同 color()
+inline lv_color_t icon_color(bool sel, uint8_t lvl, bool altcol, float alt_m) {
+  if (!altcol) return color(sel, lvl);
+  uint32_t c = sel ? 0xFFFFFF : alt_rgb(alt_m);
+  float g = lvl / 20.0f;
+  uint8_t br = (c >> 16) & 0xFF, bg = (c >> 8) & 0xFF, bb = c & 0xFF;
   return lv_color_make((uint8_t) (br + (0xE8 - br) * g), (uint8_t) (bg + (0xFF - bg) * g),
                        (uint8_t) (bb + (0xFF - bb) * g));
 }
@@ -457,3 +481,45 @@ inline void step(float prev, float cur) {
 }
 
 }  // namespace coastfx
+
+// ---------------- FL COLOR 圖例 ----------------
+// 雷達方框右下角(圓外的空角落)直排五格高度色,高的在上;FL COLOR 開著才顯示。
+// z 順序緊貼底圖之上:飛機標籤伸進這個角落時蓋在圖例上面,標籤仍看得清楚
+namespace altleg {
+inline lv_obj_t *g_box = nullptr;
+
+inline void create(lv_obj_t *canvas, const lv_font_t *f) {
+  if (g_box) return;
+  g_box = lv_obj_create(lv_obj_get_parent(canvas));
+  lv_obj_remove_style_all(g_box);
+  lv_obj_clear_flag(g_box, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_clear_flag(g_box, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_size(g_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  const int lh = lv_font_get_line_height(f);
+  const int pitch = lh * 85 / 100, sw = lh / 2;   // 行距略壓,800 版整塊約 90px 高
+  static const char *T[6] = {"FL", "400+", "300", "200", "100", "<100"};
+  for (int r = 0; r < 6; r++) {
+    // 第 r 列對應第 5-r 段;顏色直接跟 alt_rgb 拿,色階只有一份
+    uint32_t c = r == 0 ? 0x9AE6B4 : sweepfx::alt_rgb((5 - r) * 3048.0f + 1.0f);
+    lv_obj_t *l = lv_label_create(g_box);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(c), 0);
+    lv_label_set_text(l, T[r]);
+    lv_obj_set_pos(l, sw + RS(4), r * pitch);
+    if (r == 0) continue;
+    lv_obj_t *s = lv_obj_create(g_box);
+    lv_obj_remove_style_all(s);
+    lv_obj_set_size(s, sw, sw);
+    lv_obj_set_style_bg_color(s, lv_color_hex(c), 0);
+    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+    lv_obj_set_pos(s, 0, r * pitch + (lh - sw) / 2);
+  }
+  // 雷達方框是左上角 2×RS(240) 見方,右邊是資訊欄;貼齊它的右下角
+  lv_obj_align(g_box, LV_ALIGN_BOTTOM_RIGHT, -(SCREEN_W - 2 * RS(240)) - RS(2), -(SCREEN_H - 2 * RS(240)) - RS(1));
+  lv_obj_move_to_index(g_box, 1);   // 0 = 底圖;掃描效果物件、航班標記都在它上面
+}
+
+inline void show(bool on) {
+  if (g_box) lvq::show(g_box, on);
+}
+}  // namespace altleg
