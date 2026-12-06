@@ -203,20 +203,45 @@ they are, as on a real radar, which only sees land returns.
   4.8 s (airport radar, ASR), 6 s and 12 s. Web UI: *Sweep Period*.
 - **RADAR SWEEP** turns the sweep off; aircraft and the map then stay at steady brightness.
 
+## Colour by altitude
+
+With **FL COLOR** on (the default; **SYS → ATC CONF**, next to ROUTE) every aircraft is coloured by
+its altitude, in both the normal and the ATC view, with one colour per 10,000 ft:
+
+| Altitude | Colour |
+|---|---|
+| below 10,000 ft | amber orange (taking off, landing, approach) |
+| 10,000–20,000 ft | yellow |
+| 20,000–30,000 ft | yellow-green |
+| 30,000–40,000 ft | the usual phosphor green (most cruising traffic) |
+| above 40,000 ft | cyan |
+
+- The plane icon, its label, and in ATC mode the target square, vector line and trail all take
+  the colour; the sweep still flashes them white as it passes.
+- The colour bar on the left of each **flight strip** uses the same colour, so a strip and its
+  target match. Climbing or descending is still shown by the `^` / `v` next to the flight level.
+- The selected aircraft is white and a conflict is red, as before. Stale data (no update for
+  60 s) shows the aircraft's colour at half brightness instead of yellow, which would look like
+  10,000–20,000 ft.
+- A small legend in the bottom-right corner of the radar (outside the circle) shows the colours
+  by flight level (`400+ / 300 / 200 / 100 / <100`). It is hidden when FL COLOR is off.
+- On by default; turning it off brings back the green targets and the climb/descend strip colours.
+
 ## ATC mode
 
 Press the **ATC** button (in the top-right button row, between **ECHO** and **PWR**) to switch the radar from plane icons to an air-traffic-control style view; press again to instantly restore the default view.
 
-- Each aircraft becomes a small **green target square**. Tap it exactly like the plane icon to select/deselect (same `select_slot` behavior).
+- Each aircraft becomes a small **target square** (coloured by altitude, or green with FL COLOR off). Tap it exactly like the plane icon to select/deselect (same `select_slot` behavior).
 - A thin line projects each aircraft's **position 2 minutes ahead** based on its current heading and ground speed.
 - A **dotted fading trail** follows behind, through its last few fetched positions (dots, so it can't be confused with the solid vector line).
 - Labels switch to two lines: callsign on top, `FL<flight level><climb arrow><speed>kts` below (`↑` climbing, `↓` descending, `=` level); the label auto-flips to the other side of the target when the velocity vector would run through it.
-- **Conflict alert (red):** any two aircraft within **5.5 km** horizontally *and* **300 m** vertically both turn red; if one of them is the selected aircraft it blinks white/red instead of solid white.
-- **Stale data (yellow):** if the data source hasn't updated an aircraft in over 60 s, its label turns yellow and gets a trailing `*`.
+- **Conflict alert (red):** any two aircraft within **5.5 km** horizontally *and* **300 m** vertically both turn red (only above 2,000 ft, so traffic taking off and landing near an airport does not set it off); if one of them is the selected aircraft it blinks white/red instead of solid white.
+- **Stale data (yellow):** if the data source hasn't updated an aircraft in over 60 s, its label turns yellow and gets a trailing `*` (with **FL COLOR** on: half brightness instead of yellow).
 - Selected aircraft (no conflict) stay white.
 - **Static video map:** airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. From v1.5.2 these layers show in **every mode**, not only ATC mode; choose them under **ATC CONF** (below).
 - **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (hardware info + remaining OpenSky API quota, or the active free source when on airplanes.live / adsb.lol) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
 - **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
+- **Colour by altitude (FL COLOR):** the sixth toggle in **ATC CONF**, beside ROUTE. Colours every aircraft and its flight strip by altitude; see [Colour by altitude](#colour-by-altitude). Saved to NVS.
 - **Echo opacity (ECHO slider):** at the bottom of **ATC CONF**. Sets how strongly the rain echo covers the map, from 20% to 100% (default 100%, the original look). The map redraws when you let go of the slider. Saved to NVS.
 
 ## Screenshots to Home Assistant
@@ -235,6 +260,12 @@ automation:
           url: "http://flight-radar.local:8081/screenshot.bmp"
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
+
+**From Home Assistant:** the device's **Screenshot** button (also in the web UI) takes the same
+screenshot without touching the screen, so you can take one from your phone or from an automation,
+for example every morning or when a flight you are watching shows up. The automation above saves it
+the same way. While the screen is off the sweep is not redrawn, so the sweep line in the picture may
+be out of date; aircraft and the map are current.
 
 You can also just open the URL in a browser. If the colors come out wrong (red/blue swapped), set `SHOT_SWAP_BYTES` to `1` in `radar_fetch.h` and re-flash.
 
@@ -500,20 +531,41 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
   **12 s / TURN** 可切換 4.8 秒(機場雷達 ASR)、6 秒、12 秒。網頁介面是 *Sweep Period*。
 - **RADAR SWEEP** 可關掉掃描線;關掉後飛機與地圖維持固定亮度。
 
+## 依高度上色
+
+**FL COLOR** 開著時(預設開啟;**SYS → ATC CONF**,ROUTE 旁邊),飛機會依高度上色,一般畫面與 ATC 模式都適用,每 10,000 ft 一個顏色:
+
+| 高度 | 顏色 |
+|---|---|
+| 10,000 ft 以下 | 琥珀橘(起降、進場) |
+| 10,000–20,000 ft | 黃 |
+| 20,000–30,000 ft | 黃綠 |
+| 30,000–40,000 ft | 原本的磷光綠(大部分巡航中的飛機) |
+| 40,000 ft 以上 | 青 |
+
+- 飛機圖示、標籤,以及 ATC 模式的目標方塊、向量線、軌跡點都會換色;掃描線掃過時照樣閃白。
+- **flight strip** 左側的色條也用同一個顏色,strip 和雷達上的目標一眼就對得起來。爬升、下降
+  改看高度旁邊的 `^` / `v`。
+- 選取中的飛機維持白色、衝突維持紅色。資料延遲(超過 60 秒沒更新)改成同色降一半亮度,不再用黃色,
+  免得跟 10,000–20,000 ft 搞混。
+- 雷達右下角(圓外)有一個小圖例,依飛行高度層列出顏色(`400+ / 300 / 200 / 100 / <100`);FL COLOR 關掉時圖例也會隱藏。
+- 預設開啟;關掉就回到原本的綠色目標與爬升/下降色條。
+
 ## ATC 模式
 
 按右上角按鈕列的 **ATC** 鈕(在 **ECHO** 與 **PWR** 之間)切換成航管風格畫面;再按一次立即還原成預設的飛機圖示畫面。
 
-- 每架飛機變成一個小小的**綠色目標方塊**,點擊方式跟飛機圖示一樣(照樣呼叫 `select_slot` 選取/取消選取)。
+- 每架飛機變成一個小小的**目標方塊**(依高度上色;FL COLOR 關掉時是綠色),點擊方式跟飛機圖示一樣(照樣呼叫 `select_slot` 選取/取消選取)。
 - 一條細線依目前航向與地速,投射該機**2 分鐘後的推算位置**。
 - **點線漸淡軌跡**跟在機後,連向最近幾次抓取到的舊位置(點狀,不會與實線向量混淆)。
 - 標籤改成兩行:第一行呼號,第二行 `FL高度層+爬升箭頭+速度kts`(`↑` 爬升、`↓` 下降、`=` 平飛);向量線會穿過標籤時,標籤自動翻到目標另一側。
-- **衝突告警(紅色)**:任兩機水平距離 < **5.5 km** 且高度差 < **300 m** 時雙雙變紅;若其中一台是目前選取的飛機,改成白/紅交替閃爍而非純白。
-- **資料延遲(黃色)**:資料來源超過 60 秒沒更新該機資料,標籤變黃並在呼號後加 `*`。
+- **衝突告警(紅色)**:任兩機水平距離 < **5.5 km** 且高度差 < **300 m** 時雙雙變紅(只看 2,000 ft 以上,機場附近起降的飛機不會觸發);若其中一台是目前選取的飛機,改成白/紅交替閃爍而非純白。
+- **資料延遲(黃色)**:資料來源超過 60 秒沒更新該機資料,標籤變黃並在呼號後加 `*`(開了 **FL COLOR** 時改成同色降一半亮度)。
 - 選取中且無衝突的飛機維持白色。
 - **靜態航圖(video map)**:管制空域邊界(CTR 類亮藍、TMA/CTA 暗藍)、跑道與**虛線延伸中線**、機場方塊+ICAO 代碼、導航點三角+名稱。v1.5.2 起這些圖層**所有模式都會顯示**,不只 ATC 模式;要哪幾層在 **ATC CONF** 設定(見下)。
 - **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
 - **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`),逐架在背景向 [adsbdb.com](https://www.adsbdb.com/) 查詢並快取,同一呼號只查一次;查詢完成後幾秒內陸續浮現,adsbdb 查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
+- **依高度上色(FL COLOR)**:**ATC CONF** 的第六個開關,在 ROUTE 旁邊。依高度替飛機與 flight strip 上色,見[依高度上色](#依高度上色)。存 NVS。
 - **回波透明度(ECHO 滑桿)**:在 **ATC CONF** 最下方。調整雨區回波蓋在地圖上的濃淡,20%~100%(預設 100%,與原本相同)。放開滑桿時重畫底圖。存 NVS。
 
 ## 截圖存到 Home Assistant
@@ -532,6 +584,10 @@ automation:
           url: "http://flight-radar.local:8081/screenshot.bmp"
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
+
+**從 Home Assistant 截圖:** 裝置的 **Screenshot** 按鈕(網頁介面也有)不用碰螢幕就能截一樣的圖,
+可以用手機按,也可以寫進自動化,例如每天早上截一張、或你關注的航班出現時截圖。上面那段自動化照樣會把圖存下來。
+螢幕關著時掃描線不會重畫,截到的掃描線位置可能不是最新的;飛機和地圖仍是最新的。
 
 也可以直接用瀏覽器開那個網址。若截圖顏色不對(紅藍對調),把 `radar_fetch.h` 的 `SHOT_SWAP_BYTES` 改成 `1` 重新燒錄。
 

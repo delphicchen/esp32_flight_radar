@@ -55,6 +55,7 @@ All need **≥8 MB octal PSRAM**, a **GT911** touch controller and **16 MB flash
   silhouette and specs from an offline database.
 - **ATC mode and flight strips** — velocity vectors, trails, conflict alert; tap **▲** in the
   right panel for a strip list sorted by distance that draws the selected flight's full track.
+  Targets and strips are coloured by altitude (can be turned off).
 - **Weather and map** — RainViewer rain echo; coastlines, airports, runways and airspace for your own location.
 - **Clock page** (tap the clock) — up to 6 sensor cards with 24-hour curves: local weather,
   I²C sensors detected at boot (AHT20, SHT3x/4x, BME280, SCD4x) or any Home Assistant sensor.
@@ -101,7 +102,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
   掃過時海岸線與距離環亮起再暗回去;預設 12 秒一圈(可改 4.8 / 6 秒)。
 - **點選航班**看起訖、squawk、高度、速度與機型;點機型看等比例輪廓與規格(離線資料庫)。
 - **ATC 模式與 flight strip** —— 速度向量、歷史軌跡、衝突警示;點右欄的 **▲** 打開依距離排序的 strip 列表,
-  選中航班畫出完整航跡。
+  選中航班畫出完整航跡。飛機與 strip 依高度上色(可關閉)。
 - **氣象與地圖** —— RainViewer 雨區回波;依你的座標下載海岸線、機場、跑道與空域。
 - **時鐘頁**(點時鐘)—— 最多 6 張感測器卡片與 24 小時曲線:在地天氣、開機自動偵測的 I²C 感測器
   (AHT20、SHT3x/4x、BME280、SCD4x)或任何 Home Assistant 感測器。🆕 點時間切換大時鐘。
@@ -137,7 +138,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
   扫过时海岸线与距离环亮起再暗回去;默认 12 秒一圈(可改 4.8 / 6 秒)。
 - **点选航班**看起讫、squawk、高度、速度与机型;点机型看等比例轮廓与规格(离线数据库)。
 - **ATC 模式与 flight strip** —— 速度矢量、历史轨迹、冲突警示;点右栏的 **▲** 打开按距离排序的 strip 列表,
-  选中航班画出完整航迹。
+  选中航班画出完整航迹。飞机与 strip 按高度上色(可关闭)。
 - **气象与地图** —— RainViewer 雨区回波;按你的坐标下载海岸线、机场、跑道与空域。
 - **时钟页**(点时钟)—— 最多 6 张传感器卡片与 24 小时曲线:本地天气、开机自动检测的 I²C 传感器
   (AHT20、SHT3x/4x、BME280、SCD4x)或任何 Home Assistant 传感器。🆕 点时间切换大时钟。

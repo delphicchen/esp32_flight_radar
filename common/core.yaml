@@ -284,12 +284,13 @@ esphome:
             lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
           // ATC 圖層開關按鈕:還原 NVS 儲存的勾選狀態
-          struct { bool on; lv_obj_t *btn, *lbl; } lay[5] = {
+          struct { bool on; lv_obj_t *btn, *lbl; } lay[6] = {
             { id(atc_asp_on), (lv_obj_t *) id(asp_btn), id(asp_btn_l) },
             { id(atc_rwy_on), (lv_obj_t *) id(rwy_btn), id(rwy_btn_l) },
             { id(atc_apt_on), (lv_obj_t *) id(apt_btn), id(apt_btn_l) },
             { id(atc_fix_on), (lv_obj_t *) id(fix_btn), id(fix_btn_l) },
             { id(atc_route_on), (lv_obj_t *) id(route_btn), id(route_btn_l) },
+            { id(alt_color_on), (lv_obj_t *) id(altc_btn), id(altc_btn_l) },
           };
           for (auto &l : lay) {
             if (l.on) {
@@ -308,6 +309,9 @@ esphome:
           lv_dropdown_set_selected(id(unit_dd)->obj, id(units_imperial) ? 1 : 0);
           // CRT 餘暉扇形:緊貼底圖之上;要在 sweep_apply 之前建好,開關狀態才套得上
           coastfx::create((lv_obj_t *) id(base_canvas));   // 掃描效果:單一物件,緊貼底圖之上
+          altleg::create((lv_obj_t *) id(base_canvas),       // FL COLOR 圖例(雷達右下角)
+                         lv_obj_get_style_text_font(id(cp_tinyfont_l), LV_PART_MAIN));
+          altleg::show(id(alt_color_on));
           clocksplit::create(id(clock_label));              // 大時鐘拆成 時:分 + :秒
           #ifdef PERF_SLOW_LOG
           perf::hook();   // DIAG:開機就接上,不必等打開 SYS 面板
@@ -997,6 +1001,7 @@ globals:
     restore_value: true
     initial_value: 'false'    # 背光關閉時仍持續抓取(設定頁勾選)
   - { id: sweep_on, type: bool, restore_value: true, initial_value: 'true' }   # 雷達掃描線動畫開關(#21;設定頁 RADAR SWEEP / 網頁 Radar Sweep)
+  - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
   - id: data_src
     type: int
     restore_value: true
@@ -1306,8 +1311,10 @@ script:
             lv_obj_set_height(bar[r], h);
             y += h + RS(4);
             // 配色:左側色條=STCA 紅 / 爬升亮綠 / 下降琥珀 / 平飛綠;
+            // 依高度上色時色條改成跟雷達目標同一個高度色(爬升下降看第 2 行的 ^ v)
             // 選中=外框改成與色條同色(2px)+ 呼號行白色,底色不反白
-            uint32_t bc = cfl[i] ? 0xFF3030 : (trend == '^' ? 0x00FF41 : (trend == 'v' ? 0xE8A020 : 0x00A050));
+            uint32_t bc = cfl[i] ? 0xFF3030 : id(alt_color_on) ? sweepfx::alt_rgb(alt)
+                        : (trend == '^' ? 0x00FF41 : (trend == 'v' ? 0xE8A020 : 0x00A050));
             set_bg(bar[r], bc);
             set_bg(box[r], is_sel ? 0x10281A : 0x0A1F12);
             set_border(box[r], is_sel ? bc : 0x003820, is_sel ? 2 : 1);
@@ -1812,6 +1819,12 @@ text_sensor:
 button:
   - platform: restart
     name: Restart
+  # 從 HA / 網頁截圖:跟三指下滑同一個流程(存 TF 卡 + :8081/screenshot.bmp + 發 HA 事件)
+  - platform: template
+    name: Screenshot
+    icon: mdi:monitor-screenshot
+    on_press:
+      - script.execute: take_screenshot
 
 interval:
   # 抓取節拍器:每秒 +1,到達 Poll Interval 且條件允許就抓一次
@@ -2370,7 +2383,9 @@ interval:
             lvq::pos(marks[shown], lside ? px - RS(108) : px - RS(14), py - RS(20));
             lv_img_set_angle(imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
             bool selg = (!id(sel_cs_g).empty() && id(ac_cs)[i] == id(sel_cs_g));
-            lvq::recolor(imgs[shown], sweepfx::color(selg, sweepfx::g_lvl[shown]));
+            bool altc = id(alt_color_on);
+            uint32_t altrgb = sweepfx::alt_rgb(id(ac_alt)[i]);
+            lvq::recolor(imgs[shown], sweepfx::icon_color(selg, sweepfx::g_lvl[shown], altc, id(ac_alt)[i]));
             lvq::recolor_opa(imgs[shown], LV_OPA_COVER);
             earr[shown] = e; noarr[shown] = no; selarr[shown] = selg;
             // 訊號延遲:last_contact 超過 60 秒沒更新
@@ -2383,9 +2398,13 @@ interval:
             if (atc) {
               lvq::show(imgs[shown], false);
               lvq::show(sqs[shown], true);
-              uint32_t basecol = selg ? 0xFFFFFF : (stale ? 0xFFCC00 : 0x00FF41);
+              // 依高度上色時訊號延遲改成同色降亮度(黃色會跟 10~20k 那段撞色)
+              uint32_t basecol = selg ? 0xFFFFFF
+                               : altc ? (stale ? sweepfx::dim(altrgb, 50) : altrgb)
+                                      : (stale ? 0xFFCC00 : 0x00FF41);
               lvq::bg_color(sqs[shown], lv_color_hex(basecol));
               lvq::text_color(dbs[shown], lv_color_hex(basecol));
+              lvq::line_color(vecs[shown], lv_color_hex(altc ? altrgb : 0x00FF41));
               // 速度向量線:未來 120 秒推算位置,超出雷達圈就沿方向 clamp 回圓周上
               float vkm2 = id(ac_vel)[i] * 120.0f / 1000.0f;
               float e2 = e + vkm2 * sinf(rad);
@@ -2403,6 +2422,7 @@ interval:
               // 與實線向量做出視覺區隔。trail 依資料索引 i 儲存(0=最新),首個無效點即停
               {
                 int lx = px, ly = py, k = 0, d = 0;
+                lv_color_t tcol = lv_color_hex(altc ? altrgb : 0x00E048);
                 for (; k < 3; k++) {
                   float tlat = (i < AC_SLOTS) ? id(trail_lat)[i * 3 + k] : NAN;
                   float tlon = (i < AC_SLOTS) ? id(trail_lon)[i * 3 + k] : NAN;
@@ -2413,9 +2433,11 @@ interval:
                   int tx = RS(240) + (int) (te / rng * (float) RADAR_R);
                   int ty = RS(240) - (int) (tn / rng * (float) RADAR_R);
                   lvq::pos(trs[shown][d], (lx + tx) / 2 - 1, (ly + ty) / 2 - 1);
+                  lvq::bg_color(trs[shown][d], tcol);
                   lvq::show(trs[shown][d], true);
                   d++;
                   lvq::pos(trs[shown][d], tx - 1, ty - 1);
+                  lvq::bg_color(trs[shown][d], tcol);
                   lvq::show(trs[shown][d], true);
                   d++;
                   lx = tx; ly = ty;
@@ -2427,7 +2449,8 @@ interval:
               lvq::show(sqs[shown], false);
               lvq::show(vecs[shown], false);
               for (int k = 0; k < 6; k++) lvq::show(trs[shown][k], false);
-              lvq::text_color(dbs[shown], lv_color_hex(0x9AE6B4));   // 還原預設標籤色
+              // 預設標籤色;依高度上色時跟圖示同色(選中 = 白)
+              lvq::text_color(dbs[shown], lv_color_hex(!altc ? 0x9AE6B4 : (selg ? 0xFFFFFF : altrgb)));
             }
             char db[48];
             if (atc) {
@@ -2457,13 +2480,18 @@ interval:
             shown++;
           }
           // STCA:兩兩比對水平距離 < 5.5km 且高度差 < 300m → 衝突告警(紅色,選取中則紅白交替)
+          // 任一架低於 2000ft(610m)不比:機場附近起降的飛機(進場間隔本來就是 3 浬 ≈ 5.5km)
+          // 幾乎永遠成立,跟真實航管的 STCA 一樣,終端區低空不發告警
+          static constexpr float STCA_FLOOR_M = 610.0f;
           if (id(conflict_slot).size() != AC_SLOTS) id(conflict_slot).assign(AC_SLOTS, 0);
           for (int a = 0; a < AC_SLOTS; a++) id(conflict_slot)[a] = 0;
           if (atc) {
             for (int a = 0; a < shown; a++) {
               int ia = id(slot_map)[a];
+              if (id(ac_alt)[ia] < STCA_FLOOR_M) continue;
               for (int b = a + 1; b < shown; b++) {
                 int ib = id(slot_map)[b];
+                if (id(ac_alt)[ib] < STCA_FLOOR_M) continue;
                 float dex = earr[a] - earr[b], dno = noarr[a] - noarr[b];
                 float dist = sqrtf(dex * dex + dno * dno);
                 float dalt = fabsf(id(ac_alt)[ia] - id(ac_alt)[ib]);
@@ -2584,7 +2612,8 @@ interval:
             int idx = (i < (int) id(slot_map).size()) ? id(slot_map)[i] : -1;
             bool selg = (idx >= 0 && !id(sel_cs_g).empty() &&
                          idx < (int) id(ac_cs).size() && id(ac_cs)[idx] == id(sel_cs_g));
-            lv_obj_set_style_img_recolor(imgs[i], sweepfx::color(selg, lv), 0);
+            float alt_m = (idx >= 0 && idx < (int) id(ac_alt).size()) ? id(ac_alt)[idx] : 0.0f;
+            lv_obj_set_style_img_recolor(imgs[i], sweepfx::icon_color(selg, lv, id(alt_color_on), alt_m), 0);
           }
   # 回波每 10 分鐘更新(開啟時)
   - interval: 600s
