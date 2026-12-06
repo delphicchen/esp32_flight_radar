@@ -18,8 +18,10 @@ Home Assistant 控制面板与闹钟。
 | ![Clock page controlling a light, curtain, AC and fan](docs/ctrl_page.webp) | ![Flight strip list with a selected aircraft and its route](docs/flight_strips.png) |
 | **Sensor page / 感測器頁** | **🆕 Large clock / 大時鐘** |
 | ![Clock page with sensor curves](docs/sensor_page.webp) | ![Large clock with three control cards](docs/large_clock.webp) |
-| **ATC mode / 航管模式** | **Alarms / 鬧鐘** |
-| ![ATC mode with target squares, speed vectors and the layer panel](docs/atc_mode.webp) | ![Alarm page with a weekday alarm and its speaker](docs/alarm_page.webp) |
+| **ATC mode / 航管模式** | **🆕 Alarms / 鬧鐘** |
+| ![ATC mode with target squares, speed vectors and the layer panel](docs/atc_mode.webp) | ![Alarm list: one strip per alarm with time, days, sound, speaker, NEXT countdown and an OFF/ON slider](docs/alarm_page.webp) |
+| **Type silhouette / 機型輪廓** | **🆕 Alarm music from HA / 鬧鐘挑 HA 音樂** |
+| ![A selected Boeing 777-300ER with its to-scale silhouette, specs, registration and operator](docs/type_silhouette.webp) | ![Alarm SCAN listing the tracks in a Home Assistant media folder](docs/alarm_scan.webp) |
 
 ▶ **[Demo video / 示範影片 / 示范影片](docs/demo.mp4)** · Inspired by [AnthonySturdy/micro-radar](https://github.com/AnthonySturdy/micro-radar)
 
@@ -59,7 +61,9 @@ All need **≥8 MB octal PSRAM**, a **GT911** touch controller and **16 MB flash
   🆕 Tap the time for a large clock.
 - 🆕 **Home Assistant control** — switch the cards to **CTRL** (button or swipe) to run lights
   (brightness, color temperature, modes), curtains, air conditioners and fans with sliders and buttons.
-- **Alarm clock** — 4 alarms, rung through a Home Assistant speaker (or the P4's own).
+- 🆕 **Alarm clock** — up to 10 alarms in flight-strip rows, each with its own speaker and sound: a tone,
+  music picked on the device from Home Assistant's media library, or a spoken briefing (time, weather,
+  sensors, aircraft) through any HA TTS engine. The P4 still has 4 alarms (v1.5.4-p4).
 - **Set up on the touch screen**, auto-discovered by Home Assistant, **OTA** after the first flash.
 
 ### Install
@@ -103,7 +107,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
   (AHT20、SHT3x/4x、BME280、SCD4x)或任何 Home Assistant 感測器。🆕 點時間切換大時鐘。
 - 🆕 **Home Assistant 裝置控制** —— 卡片切到 **CTRL**(按鈕或左右滑動),用滑桿與按鈕控制燈光
   (亮度、色溫、模式)、窗簾、冷氣與風扇。
-- **鬧鐘** —— 4 組,透過 Home Assistant 喇叭(或 P4 板載喇叭)響鈴。
+- 🆕 **鬧鐘** —— 最多 10 組、一組一列 flight strip,每組各自的喇叭與聲音:提示音、在裝置上從 Home Assistant
+  媒體庫挑的音樂,或透過 HA 的 TTS 引擎語音播報(時間、天氣、感測器、航班數)。P4 目前仍是 4 組(v1.5.4-p4)。
 - **全部在觸控螢幕上設定**,Home Assistant 自動探索,首次燒錄後即可 **OTA**。
 
 ### 安裝
@@ -138,7 +143,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
   (AHT20、SHT3x/4x、BME280、SCD4x)或任何 Home Assistant 传感器。🆕 点时间切换大时钟。
 - 🆕 **Home Assistant 设备控制** —— 卡片切到 **CTRL**(按钮或左右滑动),用滑杆与按钮控制灯光
   (亮度、色温、模式)、窗帘、空调与风扇。
-- **闹钟** —— 4 组,通过 Home Assistant 音箱(或 P4 板载喇叭)响铃。
+- 🆕 **闹钟** —— 最多 10 组、一组一行 flight strip,每组各自的音箱与声音:提示音、在设备上从 Home Assistant
+  媒体库挑的音乐,或通过 HA 的 TTS 引擎语音播报(时间、天气、传感器、航班数)。P4 目前仍是 4 组(v1.5.4-p4)。
 - **全部在触摸屏上设置**,Home Assistant 自动发现,首次烧录后即可 **OTA**。
 
 ### 安装
