@@ -1,15 +1,16 @@
 #pragma once
 // 掃描線的 CRT 效果(仿 P7 螢光粉:電子束打到時先閃一下,再是長餘暉,先快後慢地暗下去)
 //  - 掃描線:亮白綠的細芯 + 寬而淡的綠色光暈
-//  - 扇形:掃描線後面一小片漸層(2 片 × 3°;實機上 6° 之後看不出差別)
+//  - 扇形:掃描線後面 10° 的階梯漸層(5 片 × 2°)
 //  - 海岸線與距離環:被掃到時亮起,在扇形範圍內暗回底色
 //  - 飛機:被掃到時閃白,之後 ~ 1/(1+t/τ) 漸回原色,約一圈的 92%(τ = 一圈的 5%)
 //
-// 以上(飛機除外)全部畫在同一個蓋住雷達畫布的物件裡(radarfx::g_obj),每幀只把
-// 「上一幀到這一幀掃過的楔形」沿半徑切成一段段小矩形標成要重畫。原本掃描線 / 光暈 / 扇形各是一個
-// 物件、每幀失效整個外接矩形:指向 45° 時外接矩形接近 (R/√2)² —— 1024x600 的 5B 上約 4 萬像素,
-// 12 秒一圈每 3 秒碰到一次斜角,肉眼看得到週期性卡頓。切段後斜角時約 1.7 萬像素,而且各角度差不多。
+// 以上(飛機除外)全部畫在同一個蓋住雷達畫布的物件裡(coastfx::g_obj),每幀只把
+// 「上一幀到這一幀各階交界掃過的細楔形」標成要重畫(沿扇形方向切細帶,見 coastfx::step)。原本掃描線 /
+// 光暈 / 扇形各是一個物件、每幀失效整個外接矩形:指向 45° 時外接矩形接近 (R/√2)² —— 1024x600 的 5B
+// 上約 4 萬像素,12 秒一圈每 3 秒碰到一次斜角,肉眼看得到週期性卡頓。
 // 兩個分支共用(LVGL 8 / 9 的畫圖 API 不同,用 #if 分開)。
+#include <algorithm>
 #include <cmath>
 
 // ---------------- lv_line 只失效自己的外接矩形 ----------------
@@ -137,8 +138,7 @@ inline void show(bool on) {
 namespace sweepfx {
 
 static const int FAN_N = 5;             // 扇片數
-static const float FAN_STEP = 2.0f;     // 每片角度(度);總長 10°。須與 coastfx::BOUND 的間隔一致(2°),
-                                        // step() 只失效各階交界的細楔形,交界多了失效格也會變多
+static const float FAN_STEP = 2.0f;     // 每片角度(度);總長 10°。各階交界都要重畫,見 coastfx::step
 inline float g_ang = 0;                 // 掃描線角度(度,北 = 0,順時針)
 
 inline uint32_t g_hit[AC_SLOTS] = {0};       // 最近一次被掃到的時間(0 = 沒被掃過)
@@ -252,6 +252,78 @@ inline void fx_line(FX_CTX, int x1, int y1, int x2, int y2, lv_color_t c, int w,
 #endif
 }
 
+// 失效範圍的帶寬(偶數)、一個重畫區域的固定成本折合幾個像素(Bands::invalidate 分組用),
+// 數值是白牌實測(見 Bands 的註解)。模擬器可用環境變數改(sim_host.h 的 SIM_BAND / SIM_AREA_PX)
+#if defined(USE_HOST)
+inline int g_band = 12, g_area_px = 3500;
+#else
+static constexpr int g_band = 12, g_area_px = 3500;
+#endif
+
+// g_coast 裡角度在 [a1, a2](0.1°,0 ≤ a1 ≤ a2 < 3600)的段,依序交給 f(g_coast 依角度排序)
+template <typename F> inline void coast_range(int a1, int a2, F &&f) {
+  auto it = std::lower_bound(g_coast.begin(), g_coast.end(), a1,
+                             [](const CoastSeg &c, int v) { return (int) c.ang < v; });
+  for (; it != g_coast.end() && (int) it->ang <= a2; ++it) f(*it);
+}
+
+// ---------------- 每幀的幾何(角度變了才重算)----------------
+// draw_cb 每個失效區都會被叫一次(每幀幾次)。扇形外緣的點、距離環的弦只跟
+// 掃描角有關,以前每個失效區各算一遍(每次幾十個 sin/cos),現在一幀只算一次。
+struct Geo {
+  static const int RP = 4;                              // 每段弧最多幾條弦
+  float ang = NAN;
+  int16_t sweep = -1;
+  int fx[sweepfx::FAN_N + 1], fy[sweepfx::FAN_N + 1];   // 扇形外緣的點(畫布座標);[0] 也是掃描線端點
+  lv_color_t fc[sweepfx::FAN_N];                        // 扇形各片的顏色 / 透明度(固定)
+  lv_opa_t fo[sweepfx::FAN_N];
+  lv_color_t rc[NB - 1];                                // 距離環各階的顏色(固定)
+  int rn[NB - 1][4];                                    // 各階 × 各圈:弦數
+  int16_t rx[NB - 1][4][RP + 1], ry[NB - 1][4][RP + 1];
+  lv_area_t rb[NB - 1][4];                              // 這段弧的外接矩形(畫布座標,± 1px)
+};
+inline Geo g_geo;
+inline const Geo &geo(float ang) {
+  Geo &G = g_geo;
+  if (G.sweep < 0) {
+    for (int k = 0; k < sweepfx::FAN_N; k++) fan_style(k, G.fc[k], G.fo[k]);
+    for (int k = 0; k < NB - 1; k++) {
+      float b = BRIGHT[k];
+      G.rc[k] = lv_color_make((uint8_t) (0x60 * b), (uint8_t) (0x60 + (0xFF - 0x60) * b),
+                              (uint8_t) (0x30 + (0xA0 - 0x30) * b));
+    }
+  }
+  if (G.ang == ang && G.sweep == g_sweep) return G;
+  G.ang = ang;
+  G.sweep = g_sweep;
+  for (int k = 0; k <= sweepfx::FAN_N; k++) polar(ang - k * sweepfx::FAN_STEP, RADAR_R, G.fx[k], G.fy[k]);
+  const int RR[4] = {RADAR_CX, RADAR_CX * 3 / 4, RADAR_CX / 2, RADAR_CX / 4};
+  for (int k = 0; k < NB - 1; k++) {
+    float d1 = (g_sweep - BOUND[k + 1]) / 10.0f, d2 = (g_sweep - BOUND[k]) / 10.0f;
+    int n = (int) ceilf(d2 - d1);
+    n = LV_MAX(1, LV_MIN(n, Geo::RP));
+    for (int r = 0; r < 4; r++) {
+      int x, y;
+      polar(d1, RR[r], x, y);
+      lv_area_t &b = G.rb[k][r];
+      b.x1 = b.x2 = x;
+      b.y1 = b.y2 = y;
+      G.rx[k][r][0] = x;
+      G.ry[k][r][0] = y;
+      for (int s = 1; s <= n; s++) {
+        polar(d1 + (d2 - d1) * s / n, RR[r], x, y);
+        G.rx[k][r][s] = x;
+        G.ry[k][r][s] = y;
+        b.x1 = LV_MIN(b.x1, x); b.y1 = LV_MIN(b.y1, y);
+        b.x2 = LV_MAX(b.x2, x); b.y2 = LV_MAX(b.y2, y);
+      }
+      b.x1 -= 1; b.y1 -= 1; b.x2 += 1; b.y2 += 1;
+      G.rn[k][r] = n;
+    }
+  }
+  return G;
+}
+
 #ifdef PERF_SLOW_LOG
 uint32_t g_diag_fx_us = 0;   // DIAG:這一幀 draw_cb 累計微秒
 uint32_t g_diag_part[4] = {0, 0, 0, 0};   // DIAG:扇形 / 海岸線 / 距離環 / 掃描線
@@ -281,27 +353,23 @@ inline void draw_cb(lv_event_t *e) {
 #endif
   const int ox = a.x1, oy = a.y1;                 // 畫布座標 → 螢幕座標
   const int cx = ox + RADAR_CX, cy = oy + RADAR_CX;
-  const float ang = sweepfx::g_ang;
+  const int cx1 = clip.x1 - ox, cy1 = clip.y1 - oy, cx2 = clip.x2 - ox, cy2 = clip.y2 - oy;   // clip(畫布座標)
+  const Geo &G = geo(sweepfx::g_ang);
 
   // 1) 扇形(最底下)
   if (!g_static) {
     FX_PART_BEGIN
     for (int k = 0; k < sweepfx::FAN_N; k++) {
-      int x0, y0, x1, y1;
-      polar(ang - k * sweepfx::FAN_STEP, RADAR_R, x0, y0);
-      polar(ang - (k + 1) * sweepfx::FAN_STEP, RADAR_R, x1, y1);
-      // 這片的外接矩形不在 clip 裡就跳過(每幀只失效交界細楔形,大部分的片都不在)
-      if (LV_MAX(LV_MAX(RADAR_CX, x0), x1) < clip.x1 - ox || LV_MIN(LV_MIN(RADAR_CX, x0), x1) > clip.x2 - ox ||
-          LV_MAX(LV_MAX(RADAR_CX, y0), y1) < clip.y1 - oy || LV_MIN(LV_MIN(RADAR_CX, y0), y1) > clip.y2 - oy)
+      const int x0 = G.fx[k], y0 = G.fy[k], x1 = G.fx[k + 1], y1 = G.fy[k + 1];
+      // 這片的外接矩形不在 clip 裡就跳過(每幀只失效交界附近,大部分的片都不在)
+      if (LV_MAX(LV_MAX(RADAR_CX, x0), x1) < cx1 || LV_MIN(LV_MIN(RADAR_CX, x0), x1) > cx2 ||
+          LV_MAX(LV_MAX(RADAR_CX, y0), y1) < cy1 || LV_MIN(LV_MIN(RADAR_CX, y0), y1) > cy2)
         continue;
-      lv_color_t c;
-      lv_opa_t op;
-      fan_style(k, c, op);
 #if LVGL_VERSION_MAJOR >= 9
       lv_draw_triangle_dsc_t d;
       lv_draw_triangle_dsc_init(&d);
-      d.color = c;
-      d.opa = op;
+      d.color = G.fc[k];
+      d.opa = G.fo[k];
       d.p[0].x = cx; d.p[0].y = cy;
       d.p[1].x = ox + x0; d.p[1].y = oy + y0;
       d.p[2].x = ox + x1; d.p[2].y = oy + y1;
@@ -309,8 +377,8 @@ inline void draw_cb(lv_event_t *e) {
 #else
       lv_draw_rect_dsc_t d;
       lv_draw_rect_dsc_init(&d);
-      d.bg_color = c;
-      d.bg_opa = op;
+      d.bg_color = G.fc[k];
+      d.bg_opa = G.fo[k];
       lv_point_t p[3] = {{(lv_coord_t) cx, (lv_coord_t) cy},
                          {(lv_coord_t) (ox + x0), (lv_coord_t) (oy + y0)},
                          {(lv_coord_t) (ox + x1), (lv_coord_t) (oy + y1)}};
@@ -321,19 +389,31 @@ inline void draw_cb(lv_event_t *e) {
   }
 
   // 2) 海岸線:掃過後扇形範圍內亮(掃描線關掉時整條畫原色)
-  int cx1 = clip.x1 - ox, cy1 = clip.y1 - oy, cx2 = clip.x2 - ox, cy2 = clip.y2 - oy;
   {
   FX_PART_BEGIN
-  for (const CoastSeg &c : g_coast) {
-    if (c.bx2 < cx1 || c.bx1 > cx2 || c.by2 < cy1 || c.by1 > cy2) continue;
+  auto seg = [&](const CoastSeg &c) {
+    if (c.bx2 < cx1 || c.bx1 > cx2 || c.by2 < cy1 || c.by1 > cy2) return;
     int lv = 0;
     if (!g_static) {
       int d = (g_sweep - c.ang + 3600) % 3600;
       lv = level_of(d);
-      if (lv >= NB - 1) continue;   // 已經暗回底色:底圖裡就有
+      if (lv >= NB - 1) return;   // 已經暗回底色:底圖裡就有
     }
     // 亮起時 4px,比底色(2px)粗,被掃到時看起來像浮出來
     fx_line(ctx, ox + c.x1, oy + c.y1, ox + c.x2, oy + c.y2, color_of(lv), 4, LV_OPA_COVER);
+  };
+  if (g_static) {
+    for (const CoastSeg &c : g_coast) seg(c);
+  } else {
+    // 只有離掃描線 6° 內的段是亮的:二分搜尋那一段角度(以前每個失效區都把整份掃一遍)。
+    // 順序跟整份掃一遍相同(角度由小到大),重疊的段誰蓋誰不變
+    const int a1 = g_sweep - (BOUND[NB - 1] - 1);
+    if (a1 >= 0) {
+      coast_range(a1, g_sweep, seg);
+    } else {
+      coast_range(0, g_sweep, seg);
+      coast_range(a1 + 3600, 3599, seg);
+    }
   }
   FX_PART_END(1)
   }
@@ -343,44 +423,28 @@ inline void draw_cb(lv_event_t *e) {
   //    扇形範圍內那一小段弧畫亮一點(底圖裡是 0x006030)。十字線是刻度板,不亮。
   //    用每 1° 一段的短直線(弦)畫,不用 lv_draw_arc:LVGL 8 每次畫弧都要建圓形遮罩,
   //    遮罩快取只有 4 格、我們的半徑種類比這多,5B 上光這一項每幀 14–22ms。2° 的弧在最外圈
-  //    也才十來個像素,弦跟弧差不到 0.1 像素。
-  const int RR[4] = {RADAR_CX, RADAR_CX * 3 / 4, RADAR_CX / 2, RADAR_CX / 4};
+  //    也才十來個像素,弦跟弧差不到 0.1 像素。弦的端點見 geo()
   {
   FX_PART_BEGIN
   for (int k = 0; k < NB - 1; k++) {
-    float b = BRIGHT[k];
-    lv_color_t col = lv_color_make((uint8_t) (0x60 * b), (uint8_t) (0x60 + (0xFF - 0x60) * b),
-                                   (uint8_t) (0x30 + (0xA0 - 0x30) * b));
-    float d1 = (g_sweep - BOUND[k + 1]) / 10.0f, d2 = (g_sweep - BOUND[k]) / 10.0f;
     for (int r = 0; r < 4; r++) {
       // 這一圈這一段的外接矩形不在 clip 裡就跳過(大部分的段都不在)
-      int ax, ay, bx, by;
-      polar(d1, RR[r], ax, ay);
-      polar(d2, RR[r], bx, by);
-      if (LV_MAX(ax, bx) + 1 < cx1 || LV_MIN(ax, bx) - 1 > cx2 || LV_MAX(ay, by) + 1 < cy1 ||
-          LV_MIN(ay, by) - 1 > cy2)
-        continue;
-      int n = (int) ceilf(d2 - d1);
-      if (n < 1) n = 1;
-      int px = ax, py = ay;
-      for (int s = 1; s <= n; s++) {
-        int qx, qy;
-        polar(d1 + (d2 - d1) * s / n, RR[r], qx, qy);
-        fx_line(ctx, ox + px, oy + py, ox + qx, oy + qy, col, 1, LV_OPA_COVER);
-        px = qx; py = qy;
-      }
+      const lv_area_t &b = G.rb[k][r];
+      if (b.x2 < cx1 || b.x1 > cx2 || b.y2 < cy1 || b.y1 > cy2) continue;
+      for (int s = 0; s < G.rn[k][r]; s++)
+        fx_line(ctx, ox + G.rx[k][r][s], oy + G.ry[k][r][s], ox + G.rx[k][r][s + 1], oy + G.ry[k][r][s + 1],
+                G.rc[k], 1, LV_OPA_COVER);
     }
   }
   FX_PART_END(2)
   }
 
   // 4) 掃描線:光暈在下、亮芯在上(亮白綠;純白在實機上太白)
-  int tx, ty;
-  polar(ang, RADAR_R, tx, ty);
   {
   FX_PART_BEGIN
-  fx_line(ctx, cx, cy, ox + tx, oy + ty, lv_color_hex(0x00D070), RS(8), (lv_opa_t) 56);
-  fx_line(ctx, cx, cy, ox + tx, oy + ty, lv_color_hex(0x7CFFAC), 2, (lv_opa_t) 230);
+  const int tx = ox + G.fx[0], ty = oy + G.fy[0];
+  fx_line(ctx, cx, cy, tx, ty, lv_color_hex(0x00D070), RS(8), (lv_opa_t) 56);
+  fx_line(ctx, cx, cy, tx, ty, lv_color_hex(0x7CFFAC), 2, (lv_opa_t) 230);
   FX_PART_END(3)
   }
 }
@@ -406,11 +470,127 @@ inline void set_static(bool st) {
   if (g_obj) lv_obj_invalidate(g_obj);
 }
 
-// 每幀:扇形、海岸線、距離環的亮度都只跟「離掃描線幾度」分階有關,一階內部的像素不會變,
-// 會變的只有各階交界(0、2、4…10°,掃描線本身在 0°)。所以每個交界只失效「上一幀到這一幀
-// 它掃過的細楔形」,扇形再長失效面積也幾乎不變。每個細楔形沿半徑每 48px 切一段取外接矩形;
-// 同一段裡互相重疊的矩形併成一個(靠近圓心時全部疊在一起),避免把 LVGL 的待重畫格塞爆。
+// ---------------- 每幀要重畫的範圍 ----------------
+// 扇形、海岸線、距離環的亮度都只跟「離掃描線幾度」分階有關,一階內部的像素不會變,會變的只有
+// 各階交界(0、2、4…10°,掃描線本身在 0°)上一幀到這一幀掃過的細楔形,外加邊距(掃描線光暈半寬、
+// 抗鋸齒、座標取整)。海岸線是整段一起變色,另外把「這一幀換階的那幾段」的外接矩形加進去。
+//
+// 做法:沿扇形的大方向切成寬 g_band 的細帶(扇形偏南北切橫帶、偏東西切直帶),每帶記下它裡面要重畫
+// 的那一段,再把相鄰的帶分組、每組一個外接矩形交給 LVGL。要分組是因為實機上區域數比像素數貴:白牌
+// 量到每多一個重畫區域約 1.9ms、每個像素約 0.5µs。光是 LVGL 每個區域都要把螢幕的 361 個子物件(多半
+// 是隱藏的航班槽位)走一遍就要約 0.5ms:物件都在 PSRAM,面板搬運中斷又一直把它們擠出快取。
+// 2026-12-10 白牌 A/B(每 10 秒輪換,每幀平均):以前每個細楔形沿半徑每 48px 取外接矩形 → 25.5ms、
+// 2.5 萬像素、3.4 個區域;細帶不分組 → 48.8ms、1.4 萬像素、19 個區域;細帶分組 → 19.2ms、2.0 萬像素、
+// 2.5 個區域。帶界對齊螢幕座標 g_band 的倍數(偶數):ESPHome 把區域座標取成偶數後,相鄰兩組仍不重疊
+// (重疊的話 LVGL 會再把它們併起來)。
+struct Bands {
+  static const int MAXB = RADAR_CANVAS / 8 + 2;
+  bool rows;          // true = 橫帶(每帶固定幾列,記 x 範圍);false = 直帶
+  int h, ph, n;       // 帶寬、畫布座標 0 在第 0 帶裡的位置、帶數
+  int16_t lo[MAXB], hi[MAXB];
+  Bands(bool r, int hh, int scr) : rows(r), h(hh) {
+    ph = ((scr % h) + h) % h;
+    n = LV_MIN((RADAR_CANVAS + ph + h - 1) / h, MAXB);
+    for (int j = 0; j < n; j++) { lo[j] = 32767; hi[j] = -32768; }
+  }
+  int band(float a) const {
+    int j = (int) floorf((a + ph) / h);
+    return j < 0 ? 0 : (j >= n ? n - 1 : j);
+  }
+  void span(int j, float c1, float c2) {
+    lo[j] = (int16_t) LV_MIN((int) lo[j], (int) floorf(c1));
+    hi[j] = (int16_t) LV_MAX((int) hi[j], (int) ceilf(c2));
+  }
+  // 矩形(畫布座標,含邊界)
+  void rect(int x1, int y1, int x2, int y2) {
+    const int a1 = rows ? y1 : x1, a2 = rows ? y2 : x2;
+    for (int j = band(a1); j <= band(a2); j++) span(j, rows ? x1 : y1, rows ? x2 : y2);
+  }
+  // 凸多邊形外擴 m 像素:每帶取「多邊形 ∩ 帶(兩側各加 m)」在另一軸的範圍,再加 m
+  void poly(const float *x, const float *y, int k, int m) {
+    const float *A = rows ? y : x, *C = rows ? x : y;
+    float amin = A[0], amax = A[0];
+    for (int i = 1; i < k; i++) { amin = fminf(amin, A[i]); amax = fmaxf(amax, A[i]); }
+    for (int j = band(amin - m); j <= band(amax + m); j++) {
+      const float s1 = j * h - ph - m - 0.5f, s2 = j * h - ph + h - 1 + m + 0.5f;
+      float c1 = 1e9f, c2 = -1e9f;
+      for (int i = 0; i < k; i++) {   // 每條邊落在帶裡的那一段
+        const int i2 = (i + 1) % k;
+        const float da = A[i2] - A[i];
+        float t0 = 0.0f, t1 = 1.0f;
+        if (fabsf(da) < 1e-6f) {
+          if (A[i] < s1 || A[i] > s2) continue;
+        } else {
+          float u = (s1 - A[i]) / da, v = (s2 - A[i]) / da;
+          if (u > v) std::swap(u, v);
+          t0 = fmaxf(t0, u);
+          t1 = fminf(t1, v);
+          if (t0 > t1) continue;
+        }
+        const float e0 = C[i] + t0 * (C[i2] - C[i]), e1 = C[i] + t1 * (C[i2] - C[i]);
+        c1 = fminf(c1, fminf(e0, e1));
+        c2 = fmaxf(c2, fmaxf(e0, e1));
+      }
+      if (c1 <= c2) span(j, c1 - m - 1, c2 + m + 1);
+    }
+  }
+  // 相鄰的帶分組後才交給 LVGL:實機量到每多一個重畫區域要多花約 1.9ms(LVGL 每個區域都要把整棵
+  // 物件樹走一遍,物件都在 PSRAM),每個像素約 0.5µs —— 一個區域的固定成本約等於 3500 像素。
+  // 動態規劃找「區域數 × g_area_px + 總像素」最小的分組(每組 = 連續幾條帶的外接矩形)。
+  void invalidate(lv_obj_t *o, const lv_area_t &oa) const {
+    int A1[MAXB], A2[MAXB], C1[MAXB], C2[MAXB], k = 0;   // 非空的帶:帶方向 / 另一方向的範圍(畫布座標)
+    for (int j = 0; j < n; j++) {
+      if (lo[j] > hi[j]) continue;
+      const int a1 = LV_MAX(0, j * h - ph), a2 = LV_MIN(RADAR_CANVAS - 1, j * h - ph + h - 1);
+      const int c1 = LV_MAX(0, (int) lo[j]), c2 = LV_MIN(RADAR_CANVAS - 1, (int) hi[j]);
+      if (a1 > a2 || c1 > c2) continue;
+      A1[k] = a1; A2[k] = a2; C1[k] = c1; C2[k] = c2;
+      k++;
+    }
+    if (!k) return;
+    int32_t best[MAXB + 1];
+    int from[MAXB + 1];
+    best[0] = 0;
+    for (int i = 0; i < k; i++) {   // best[i+1]:前 i+1 條帶的最低成本,最後一組從 from[i+1] 開始
+      best[i + 1] = INT32_MAX;
+      int c1 = C1[i], c2 = C2[i];
+      for (int s = i; s >= 0; s--) {
+        c1 = LV_MIN(c1, C1[s]);
+        c2 = LV_MAX(c2, C2[s]);
+        const int32_t cost = best[s] + g_area_px + (int32_t) (A2[i] - A1[s] + 1) * (c2 - c1 + 1);
+        if (cost < best[i + 1]) { best[i + 1] = cost; from[i + 1] = s; }
+      }
+    }
+    lv_area_t out[MAXB];
+    int m = 0;
+    for (int e = k; e > 0; e = from[e]) {   // 從最後一組往回拆
+      const int s = from[e];
+      int c1 = C1[s], c2 = C2[s];
+      for (int q = s + 1; q < e; q++) { c1 = LV_MIN(c1, C1[q]); c2 = LV_MAX(c2, C2[q]); }
+      lv_area_t &t = out[m++];
+      if (rows) { t.x1 = c1; t.x2 = c2; t.y1 = A1[s]; t.y2 = A2[e - 1]; }
+      else { t.x1 = A1[s]; t.x2 = A2[e - 1]; t.y1 = c1; t.y2 = c2; }
+      t.x1 += oa.x1; t.x2 += oa.x1;
+      t.y1 += oa.y1; t.y2 += oa.y1;
+    }
+#if LVGL_VERSION_MAJOR < 9
+    // 直接交給 _lv_inv_area:lv_obj_invalidate_area 會經過 lv_obj_area_is_visible →
+    // lv_obj_get_transformed_area,LVGL 8.3+ 不論物件有沒有旋轉縮放都把區域四邊各加 5px(lv_obj_pos.c)
+    lv_area_t vis = oa;   // 隱藏、不在目前畫面就不失效;被父物件裁掉的部分也不畫
+    if (!lv_obj_area_is_visible(o, &vis)) return;
+    lv_disp_t *disp = lv_obj_get_disp(o);
+    for (int i = 0; i < m; i++) {
+      lv_area_t t = out[i];
+      if (_lv_area_intersect(&t, &t, &vis)) _lv_inv_area(disp, &t);
+    }
+#else
+    for (int i = 0; i < m; i++) lv_obj_invalidate_area(o, &out[i]);
+#endif
+  }
+};
+
 inline void step(float prev, float cur) {
+  const int ps = g_sweep;                       // 上一幀的掃描角(0.1°)
   g_sweep = (int16_t) ((int) (cur * 10.0f) % 3600);
   sweepfx::g_ang = cur;
   if (!g_obj || g_static) return;
@@ -422,62 +602,50 @@ inline void step(float prev, float cur) {
     lv_obj_invalidate(g_obj);
     return;
   }
-  const int NBD = sweepfx::FAN_N + 1;           // 交界數:0 … FAN_N × FAN_STEP
-  const int S = RS(48);                         // 每段的半徑長度
-  // 邊距依交界而定(全用最大的,6 個交界的邊距加起來會吃掉省下的面積):
-  //   0°  掃描線:光暈半寬 + 亮海岸線 + 抗鋸齒
-  //   ≤6° 海岸線/距離環分階:海岸線小段最長 RS(8)、整段一起變色 → 半段 + 4px 線寬半寬 + 抗鋸齒
-  //   其餘 只有扇形三角形的邊:抗鋸齒 + 座標取整
-  const int M0 = RS(8) / 2 + 5, MC = RS(8) / 2 + 3, MF = 2;
-  const float COAST_END = BOUND[NB - 1] / 10.0f;
-  const int R = RADAR_CX + 1;                   // 最外圈距離環
-  for (int r0 = 0; r0 < R; r0 += S) {
-    int r1 = LV_MIN(r0 + S, R);
-    lv_area_t rc[sweepfx::FAN_N + 1];
-    int n = 0;
-    for (int b = 0; b < NBD; b++) {
-      const float off = b * sweepfx::FAN_STEP;
-      const int M = b == 0 ? M0 : off <= COAST_END + 0.01f ? MC : MF;
-      const float a0 = prev - off - 0.5f, a1 = a0 + d + 1.0f;   // 前後各 0.5° 給抗鋸齒
-      int x1 = 32767, y1 = 32767, x2 = -32768, y2 = -32768;
-      auto add = [&](float deg, float r) {
-        int x, y;
-        polar(deg, r, x, y);
-        x1 = LV_MIN(x1, x); y1 = LV_MIN(y1, y); x2 = LV_MAX(x2, x); y2 = LV_MAX(y2, y);
-      };
-      add(a0, r0); add(a1, r0); add(a0, r1); add(a1, r1);
-      // 細楔形跨過正北 / 東 / 南 / 西時,外弧的最外點在軸上
-      for (int q = -4; q < 8; q++) {
-        float axis = q * 90.0f;
-        if (axis > a0 && axis < a1) add(axis, r1);
+  const float DEG = 3.14159265f / 180.0f;
+  const float mid = (prev + d * 0.5f - sweepfx::FAN_N * sweepfx::FAN_STEP * 0.5f) * DEG;
+  // 扇形偏南北 → 橫帶。掃描線幾乎水平(±3°)時也用橫帶:LVGL 8 畫很平的線,
+  // 遮罩結果跟這一段從哪個 x 起算有關,直帶把亮線切成好幾段,接縫處會錯一列
+  const bool flat = fabsf(cosf(cur * DEG)) < 0.0523f;   // sin(3°)
+  const bool rows = flat || fabsf(cosf(mid)) >= fabsf(sinf(mid));
+  Bands B(rows, g_band, rows ? oa.y1 : oa.x1);
+  if (flat) {   // 含掃描線的每條橫帶都涵蓋整條線(含光暈),每段起點才會跟整片重畫時一樣
+    int ex, ey;
+    polar(cur, RADAR_R, ex, ey);
+    const int w = RS(8) + 2;
+    B.rect(LV_MIN(RADAR_CX, ex) - w, LV_MIN(RADAR_CX, ey) - w, LV_MAX(RADAR_CX, ex) + w, LV_MAX(RADAR_CX, ey) + w);
+  }
+  // 1) 各階交界掃過的細楔形:三角形(圓心、外緣兩點),外緣半徑涵蓋最外圈距離環;角度前後各多 0.25°
+  //    給掃描角取 0.1° 的誤差。邊距:掃描線 = 光暈半寬 + 抗鋸齒 + 取整;其餘 = 抗鋸齒 + 取整
+  const float RO = RADAR_CX + 2;
+  auto wedge = [&](float off, int m) {
+    const float a0 = (prev - off - 0.25f) * DEG, a1 = (prev + d - off + 0.25f) * DEG;
+    const float x[3] = {(float) RADAR_CX, RADAR_CX + RO * sinf(a0), RADAR_CX + RO * sinf(a1)};
+    const float y[3] = {(float) RADAR_CX, RADAR_CX - RO * cosf(a0), RADAR_CX - RO * cosf(a1)};
+    B.poly(x, y, 3, m);
+  };
+  for (int b = 0; b <= sweepfx::FAN_N; b++) wedge(b * sweepfx::FAN_STEP, b == 0 ? RS(8) / 2 + 2 : 2);
+  for (int k = 1; k < NB; k++) wedge(BOUND[k] / 10.0f, 2);   // 海岸線 / 距離環的分階(多半跟扇形交界重合)
+  // 2) 這一幀換了亮度階的海岸線段:角度在 (上一幀掃描角 − 交界, 這一幀掃描角 − 交界] 的段,
+  //    整段一起變色 → 失效它的外接矩形(建表時已含亮線 4px 的範圍)
+  int span = g_sweep - ps;
+  if (span < 0) span += 3600;
+  if (span > 0 && !g_coast.empty()) {
+    auto add = [&](const CoastSeg &c) {
+      if (c.bx2 < 0 || c.by2 < 0 || c.bx1 >= RADAR_CANVAS || c.by1 >= RADAR_CANVAS) return;
+      B.rect(c.bx1, c.by1, c.bx2, c.by2);
+    };
+    for (int k = 0; k < NB; k++) {
+      const int a1 = ((ps - BOUND[k] + 1) % 3600 + 3600) % 3600, a2 = a1 + span - 1;
+      if (a2 < 3600) {
+        coast_range(a1, a2, add);
+      } else {
+        coast_range(a1, 3599, add);
+        coast_range(0, a2 - 3600, add);
       }
-      lv_area_t t;
-      t.x1 = LV_MAX(0, x1 - M);
-      t.y1 = LV_MAX(0, y1 - M);
-      t.x2 = LV_MIN(RADAR_CANVAS - 1, x2 + M);
-      t.y2 = LV_MIN(RADAR_CANVAS - 1, y2 + M);
-      // 跟已有的重疊就併進去,併完再回頭檢查(併大之後可能又碰到別的)
-      bool merged = true;
-      while (merged) {
-        merged = false;
-        for (int i = 0; i < n; i++) {
-          if (t.x1 > rc[i].x2 || t.x2 < rc[i].x1 || t.y1 > rc[i].y2 || t.y2 < rc[i].y1) continue;
-          t.x1 = LV_MIN(t.x1, rc[i].x1); t.y1 = LV_MIN(t.y1, rc[i].y1);
-          t.x2 = LV_MAX(t.x2, rc[i].x2); t.y2 = LV_MAX(t.y2, rc[i].y2);
-          rc[i] = rc[--n];
-          merged = true;
-          break;
-        }
-      }
-      rc[n++] = t;
-    }
-    for (int i = 0; i < n; i++) {
-      lv_area_t t = rc[i];
-      t.x1 += oa.x1; t.x2 += oa.x1;
-      t.y1 += oa.y1; t.y2 += oa.y1;
-      lv_obj_invalidate_area(g_obj, &t);
     }
   }
+  B.invalidate(g_obj, oa);
 }
 
 }  // namespace coastfx

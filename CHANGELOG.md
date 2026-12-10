@@ -3,6 +3,19 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.3] — 2026-12-10
+
+S3 boards only, and nothing changes on screen. The P4 stays on v1.6.2-p4: it draws with
+different hardware and was never short of CPU.
+
+### Changed
+- **The sweep needs about a quarter less CPU.** Every frame the S3 redraws only the part of the
+  radar the sweep has just changed. It now hands that part to the graphics library as fewer, larger
+  pieces, because each extra piece costs far more than the pixels in it. On the generic 800×480
+  board a frame takes 19 ms instead of 25 ms and the CPU load drops from about 70% to under 60%,
+  leaving more headroom for touch, the flight strips and fetching data. The 1024×600 boards (5B and
+  7B) use the same code but were not measured.
+
 ## [v1.6.2] — 2026-12-06
 
 All seven S3 boards; the P4 gets the same changes in v1.6.2-p4. After the update, aircraft are

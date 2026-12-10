@@ -14,6 +14,12 @@
 //   SIM_TAG=名字       輸出檔名前綴(預設 radar)
 //   SIM_SCRIPT=檔案    照腳本點畫面、改設定、截圖、錄影(格式見 simscript;範例 sim/demo/)
 //   SIM_TOUCH_RING=0   腳本點擊時不畫觸控圓圈(預設畫,影片裡看得出點了哪裡)
+// 重畫範圍的檢查(改 sweep_fx.h 的失效範圍、或任何局部重畫的邏輯之後跑):
+//   SIM_INVCHECK=1     每幀畫完後整屏重畫一次逐像素比對;差異像素若不在這一幀畫過的區域裡 = 漏失效
+//                      ("outside drawn areas" 必須是 0;其餘是 LVGL 依裁切範圍不同的捨入差)。
+//                      SIM_INVPNG_MIN=N 只存最大差異 ≥ N 的幀(局部 | 整屏 | 差異 ×8)
+//   SIM_AREAS=1        每 200 幀印一次「每幀重畫幾個區域、多少像素、失效表最多用幾格」;
+//                      SIM_AREAS_DUMP=N 印出第 N 幀的區域清單;SIM_BAND / SIM_AREA_PX 改 sweep_fx.h 的分組參數
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -483,6 +489,214 @@ inline void tick() {
 }  // namespace simscript
 void sim_boot() { simscript::boot(); }   // sim/components/sim_boot/sim_boot.h
 
+// ---- 失效範圍檢查(SIM_INVCHECK=1):每畫完一格,用舊畫法整屏重畫一次,跟剛才的局部重畫逐像素比 ----
+// 局部重畫(sweep_fx.h 的細帶失效 + 緊貼 clip + 海岸線二分搜尋)跟整屏重畫(不縮 clip、海岸線整份掃)
+// 應該完全相同。不同 = 該重畫的地方沒標到(殘影),或 clip 縮太小畫缺了。兩次之間不跑主迴圈,
+// 掃描角與航班都不變。只比雷達畫布;有差異的格印 log,前幾格存 PNG(局部 | 整屏 | 差異 ×8)。
+// 整屏重畫完畫面就是對的,所以每一格只檢查「這一格」的失效範圍,錯誤不會累積。
+namespace invcheck {
+static const char *const TAG = "invcheck";
+inline bool g_busy = false;
+inline uint64_t g_n = 0, g_bad = 0, g_badpx = 0;
+inline int g_png = 0;
+inline uint64_t g_stale = 0;             // 差異像素裡「還是上一幀的值」的(= 該重畫卻沒重畫)
+inline std::vector<uint8_t> g_prevfull;  // 上一幀整屏重畫的結果
+inline std::vector<lv_area_t> g_drawn;   // 這一幀(局部重畫)實際畫的區域
+inline uint64_t g_miss = 0;              // 差異像素不在任何畫過的區域裡(= 真的漏失效)
+inline void (*g_prev_start)(lv_disp_drv_t *) = nullptr;
+inline void record(lv_disp_drv_t *drv) {
+  if (g_prev_start) g_prev_start(drv);
+  if (g_busy) return;
+  lv_disp_t *d = _lv_refr_get_disp_refreshing();
+  g_drawn.clear();
+  for (int i = 0; d && i < d->inv_p; i++)
+    if (!d->inv_area_joined[i]) g_drawn.push_back(d->inv_areas[i]);
+}
+inline void (*g_prev)(lv_disp_drv_t *, uint32_t, uint32_t) = nullptr;
+inline void monitor(lv_disp_drv_t *drv, uint32_t t, uint32_t px) {
+  if (g_prev) g_prev(drv, t, px);
+  if (g_busy || !coastfx::g_obj) return;
+  g_busy = true;
+  std::vector<uint8_t> part;
+  {
+    std::lock_guard<std::mutex> lk(simcap::g_mtx);
+    part = simcap::g_work;
+  }
+  lv_obj_invalidate(lv_scr_act());
+  _lv_disp_refr_timer(lv_disp_get_default()->refr_timer);
+  lv_area_t ca;
+  lv_obj_get_coords(coastfx::g_obj, &ca);
+  int n = 0, mx = 0, bx1 = 99999, by1 = 99999, bx2 = -1, by2 = -1, st = 0, sx = -1, sy = -1, ms = 0;
+  {
+    std::lock_guard<std::mutex> lk(simcap::g_mtx);
+    const std::vector<uint8_t> &full = simcap::g_work;
+    const bool hp = g_prevfull.size() == full.size();
+    for (int y = std::max<int>(ca.y1, 0); y <= std::min<int>(ca.y2, simcap::H - 1); y++)
+      for (int x = std::max<int>(ca.x1, 0); x <= std::min<int>(ca.x2, simcap::W - 1); x++) {
+        const size_t i = ((size_t) y * simcap::W + x) * 3;
+        int d = 0;
+        for (int c = 0; c < 3; c++) d = std::max(d, std::abs((int) part[i + c] - (int) full[i + c]));
+        if (!d) continue;
+        bool in = false;
+        for (const lv_area_t &a : g_drawn)
+          if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) { in = true; break; }
+        if (!in) {
+          if (++ms <= 3) ESP_LOGI(TAG, "  MISSED %d,%d (canvas %d,%d): now %d,%d,%d should be %d,%d,%d", x, y,
+                                  x - ca.x1, y - ca.y1, part[i], part[i + 1], part[i + 2], full[i], full[i + 1],
+                                  full[i + 2]);
+        }
+        if (hp && !memcmp(&part[i], &g_prevfull[i], 3) && memcmp(&full[i], &g_prevfull[i], 3)) {
+          st++;
+          sx = x; sy = y;
+          if (st <= 3) {
+            const float cx = (ca.x1 + ca.x2) / 2.0f, cy = (ca.y1 + ca.y2) / 2.0f;
+            const float dx = x - cx, dy = y - cy;
+            float b = atan2f(dx, -dy) * 57.29578f;
+            if (b < 0) b += 360.0f;
+            ESP_LOGI(TAG, "  stale %d,%d (canvas %d,%d) r %.1f bearing %.1f: now %d,%d,%d should be %d,%d,%d",
+                     x, y, x - ca.x1, y - ca.y1, sqrtf(dx * dx + dy * dy), b, part[i], part[i + 1], part[i + 2],
+                     full[i], full[i + 1], full[i + 2]);
+          }
+        }
+        n++;
+        mx = std::max(mx, d);
+        bx1 = std::min(bx1, x); by1 = std::min(by1, y); bx2 = std::max(bx2, x); by2 = std::max(by2, y);
+      }
+    static const int png_min = getenv("SIM_INVPNG_MIN") ? atoi(getenv("SIM_INVPNG_MIN")) : 0;
+    if (n && g_png < 6 && mx >= png_min) {
+      const int cw = ca.x2 - ca.x1 + 1, ch = ca.y2 - ca.y1 + 1;
+      std::vector<uint8_t> img((size_t) cw * 3 * ch * 3);
+      for (int y = 0; y < ch; y++)
+        for (int x = 0; x < cw; x++) {
+          const size_t i = ((size_t) (y + ca.y1) * simcap::W + (x + ca.x1)) * 3;
+          for (int c = 0; c < 3; c++) {
+            img[((size_t) y * cw * 3 + x) * 3 + c] = part[i + c];
+            img[((size_t) y * cw * 3 + cw + x) * 3 + c] = full[i + c];
+            img[((size_t) y * cw * 3 + 2 * cw + x) * 3 + c] =
+                (uint8_t) std::min(255, 8 * std::abs((int) part[i + c] - (int) full[i + c]));
+          }
+        }
+      const std::string f = simcap::out_name(".png", "invcheck-" + std::to_string(g_png++));
+      char cmd[300];
+      snprintf(cmd, sizeof(cmd), "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -i - -frames:v 1 '%s'",
+               cw * 3, ch, f.c_str());
+      if (FILE *p = popen(cmd, "w")) {
+        fwrite(img.data(), 1, img.size(), p);
+        pclose(p);
+      }
+    }
+    g_prevfull = full;
+  }
+  g_n++;
+  g_stale += st;
+  g_miss += ms;
+  if (n) {
+    g_bad++;
+    g_badpx += n;
+    ESP_LOGW(TAG, "frame %llu sweep %d.%d: %d px differ (max %d) in %d,%d-%d,%d, stale %d (e.g. %d,%d)",
+             (unsigned long long) g_n, coastfx::g_sweep / 10, coastfx::g_sweep % 10, n, mx, bx1, by1, bx2, by2, st,
+             sx, sy);
+  }
+  if (g_n % 500 == 0)
+    ESP_LOGI(TAG, "%llu frames checked, %llu differ, %llu px, stale %llu px, outside drawn areas %llu px",
+             (unsigned long long) g_n, (unsigned long long) g_bad, (unsigned long long) g_badpx,
+             (unsigned long long) g_stale, (unsigned long long) g_miss);
+  g_busy = false;
+}
+inline void install(lv_disp_t *d) {
+  const char *e = getenv("SIM_INVCHECK");
+  if (!e || !atoi(e)) return;
+  g_prev = d->driver->monitor_cb;
+  d->driver->monitor_cb = monitor;
+  g_prev_start = d->driver->render_start_cb;
+  d->driver->render_start_cb = record;
+  ESP_LOGI(TAG, "on: every frame is compared with a full redraw");
+}
+}  // namespace invcheck
+
+// SIM_AREAS=1:每幀記下 LVGL 合併後實際要畫的區域(render_start_cb 在合併之後、開始畫之前被叫),
+// 每 200 幀印一次平均;SIM_AREAS_DUMP=N 另外把第 N 幀起 3 幀的區域清單印出來
+namespace areastat {
+static const char *const TAG = "areas";
+inline uint64_t g_fr = 0, g_req = 0, g_un = 0, g_px = 0, g_maxun = 0, g_maxst = 0, g_fullscr = 0;
+inline void tree_report();
+inline void start(lv_disp_drv_t *drv) {
+  lv_disp_t *d = _lv_refr_get_disp_refreshing();
+  if (!d) return;
+  int un = 0;
+  uint64_t px = 0;
+  for (int i = 0; i < d->inv_p; i++)
+    if (!d->inv_area_joined[i]) { un++; px += lv_area_get_size(&d->inv_areas[i]); }
+  g_fr++; g_req += d->inv_p; g_un += un; g_px += px;
+  if ((uint64_t) un > g_maxun) g_maxun = un;
+  if ((uint64_t) d->inv_p > g_maxst) g_maxst = d->inv_p;
+  if (px >= (uint64_t) lv_disp_get_hor_res(d) * lv_disp_get_ver_res(d)) g_fullscr++;   // 失效表滿 → 整屏
+  static const long dump = getenv("SIM_AREAS_DUMP") ? atol(getenv("SIM_AREAS_DUMP")) : -1;
+  if (dump >= 0 && (long) g_fr >= dump && (long) g_fr < dump + 3) {
+    ESP_LOGI(TAG, "frame %lu sweep %.1f: %d stored, %d drawn, %lu px", (unsigned long) g_fr, coastfx::g_sweep / 10.0f,
+             (int) d->inv_p, un, (unsigned long) px);
+    for (int i = 0; i < d->inv_p; i++) {
+      const lv_area_t &a = d->inv_areas[i];
+      ESP_LOGI(TAG, "  %c %d,%d-%d,%d (%dx%d)", d->inv_area_joined[i] ? '-' : '#', a.x1, a.y1, a.x2, a.y2,
+               lv_area_get_width(&a), lv_area_get_height(&a));
+    }
+  }
+  if (g_fr == 600) tree_report();
+  if (g_fr % 200 == 0) {
+    ESP_LOGI(TAG, "band %d / %d px per area: %lu frames, stored %.1f (max %lu), drawn %.1f (max %lu), %.0f px/frame, "
+             "full screen %lu", (int) coastfx::g_band, (int) coastfx::g_area_px, (unsigned long) g_fr, (double) g_req / g_fr,
+             (unsigned long) g_maxst, (double) g_un / g_fr, (unsigned long) g_maxun, (double) g_px / g_fr,
+             (unsigned long) g_fullscr);
+  }
+}
+inline void (*g_prev_round)(lv_disp_drv_t *, lv_area_t *) = nullptr;
+inline void round_log(lv_disp_drv_t *drv, lv_area_t *a) {
+  static const long dump = getenv("SIM_AREAS_DUMP") ? atol(getenv("SIM_AREAS_DUMP")) : -1;
+  if (dump >= 0 && (long) g_fr + 1 >= dump && (long) g_fr + 1 < dump + 2)
+    ESP_LOGI(TAG, "    req %d,%d-%d,%d (%dx%d)", a->x1, a->y1, a->x2, a->y2, lv_area_get_width(a), lv_area_get_height(a));
+  if (g_prev_round) g_prev_round(drv, a);
+}
+// 物件樹統計:總數、隱藏(含被隱藏的祖先蓋掉的)、各層深度
+inline void count(lv_obj_t *o, int depth, bool hid, int &tot, int &hidden, int &vis_leaf, int *bydepth) {
+  tot++;
+  if (depth < 12) bydepth[depth]++;
+  const bool h = hid || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
+  if (h) hidden++;
+  const uint32_t n = lv_obj_get_child_cnt(o);
+  if (!n && !h) vis_leaf++;
+  for (uint32_t i = 0; i < n; i++) count(lv_obj_get_child(o, i), depth + 1, h, tot, hidden, vis_leaf, bydepth);
+}
+inline void tree_report() {
+  int tot = 0, hidden = 0, leaf = 0, bd[12] = {0};
+  count(lv_scr_act(), 0, false, tot, hidden, leaf, bd);
+  ESP_LOGI(TAG, "objects on screen: %d (hidden %d, visible leaves %d); per depth %d %d %d %d %d %d", tot, hidden,
+           leaf, bd[0], bd[1], bd[2], bd[3], bd[4], bd[5]);
+  if (coastfx::g_obj) {
+    lv_obj_t *par = lv_obj_get_parent(coastfx::g_obj);
+    const uint32_t n = lv_obj_get_child_cnt(par);
+    uint32_t idx = lv_obj_get_index(coastfx::g_obj), hid = 0;
+    for (uint32_t i = idx + 1; i < n; i++) hid += lv_obj_has_flag(lv_obj_get_child(par, i), LV_OBJ_FLAG_HIDDEN);
+    ESP_LOGI(TAG, "fx object is child %u of %u in its parent; %u siblings above it (%u hidden)", (unsigned) idx,
+             (unsigned) n, (unsigned) (n - idx - 1), (unsigned) hid);
+  }
+}
+inline void install(lv_disp_t *d) {
+  const char *e = getenv("SIM_AREAS");
+  if (!e || !atoi(e)) return;
+  if (getenv("SIM_BAND")) coastfx::g_band = atoi(getenv("SIM_BAND"));
+  if (getenv("SIM_AREA_PX")) coastfx::g_area_px = atoi(getenv("SIM_AREA_PX"));
+  static void (*prev_start)(lv_disp_drv_t *) = nullptr;
+  prev_start = d->driver->render_start_cb;
+  d->driver->render_start_cb = [](lv_disp_drv_t *drv) {
+    if (prev_start) prev_start(drv);
+    start(drv);
+  };
+  g_prev_round = d->driver->rounder_cb;
+  d->driver->rounder_cb = round_log;
+  ESP_LOGI(TAG, "on");
+}
+}  // namespace areastat
+
 namespace simcap {
 // 由 sim/board_sdl.yaml 的 interval 每 100ms 呼叫
 inline void tick(esphome::sdl::Sdl *disp) {
@@ -494,6 +708,8 @@ inline void tick(esphome::sdl::Sdl *disp) {
     g_orig = d->driver->flush_cb;
     d->driver->flush_cb = flush;
     lv_obj_invalidate(lv_scr_act());   // 先整幀重畫一次,影子 framebuffer 才是完整的
+    invcheck::install(d);
+    areastat::install(d);
     disp->add_key_listener(SDLK_p, [](bool down) {
       if (down) shot();
     });

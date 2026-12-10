@@ -2464,11 +2464,12 @@ inline void radar_fill_spec(lv_obj_t *img, lv_obj_t *l0, lv_obj_t *l1, lv_obj_t 
 // FPS = 最近這段時間「每幀渲染耗時」換算成每秒可畫幾幀(只算 >5000px 的幀),
 // 上限 = 刷新週期(30ms → 33);沒在重繪時顯示上限。CPU = 100 - LVGL 計時器閒置率。
 #ifdef PERF_SLOW_LOG
-namespace esphome { namespace lvgl { extern uint32_t g_diag_flush_us; } }
+namespace esphome { namespace lvgl { extern uint32_t g_diag_flush_us, g_diag_flush_n; } }
 namespace coastfx { extern uint32_t g_diag_fx_us; extern uint32_t g_diag_part[4]; }
 #endif
 namespace perf {
 inline uint32_t g_elaps = 0, g_frames = 0;
+inline uint32_t g_inv_req = 0;   // DIAG:這一幀的失效要求數(rounder 每次失效都會被叫;LVGL 上限 LV_INV_BUF_SIZE = 64)
 inline void (*g_prev)(lv_disp_drv_t *, uint32_t, uint32_t) = nullptr;
 inline bool g_hooked = false;
 // 接在 LVGL 每次刷新完成的 monitor_cb 上(串接原本的回呼,不蓋掉)
@@ -2488,7 +2489,38 @@ inline void hook() {
                (unsigned) (coastfx::g_diag_fx_us / 1000), (unsigned) (coastfx::g_diag_part[0] / 1000),
                (unsigned) (coastfx::g_diag_part[1] / 1000), (unsigned) (coastfx::g_diag_part[2] / 1000),
                (unsigned) (coastfx::g_diag_part[3] / 1000));
+    {
+      // DIAG:每 10 秒印一次平均。render = LVGL 一幀的總耗時(含 flush),load = render 佔牆上時間的比例,
+      // areas = 一幀重畫幾個區域(= flush 次數),full = 失效表滿了整屏重畫的幀數
+      static uint32_t ab_t0 = 0, ab_n = 0, ab_ms = 0, ab_px = 0, ab_fx = 0, ab_fl = 0, ab_pt[4] = {0, 0, 0, 0};
+      static uint32_t ab_areas = 0, ab_max = 0, ab_full = 0;
+      ab_n++; ab_ms += t; ab_px += px;
+      if (px >= (uint32_t) lv_disp_get_hor_res(nullptr) * lv_disp_get_ver_res(nullptr)) ab_full++;   // 整屏(失效表滿)
+      ab_fx += coastfx::g_diag_fx_us; ab_fl += esphome::lvgl::g_diag_flush_us;
+      ab_areas += esphome::lvgl::g_diag_flush_n;
+      if (t > ab_max) ab_max = t;
+      static uint32_t ab_inv = 0;
+      if (g_inv_req > ab_inv) ab_inv = g_inv_req;
+      g_inv_req = 0;
+      for (int k = 0; k < 4; k++) ab_pt[k] += coastfx::g_diag_part[k];
+      const uint32_t now = millis();
+      if (!ab_t0) ab_t0 = now;
+      if (now - ab_t0 >= 10000) {
+        const uint32_t n = ab_n ? ab_n : 1;
+        ESP_LOGI("perf", "avg %u frames/%us, load %u%%, render %u us/frame, %u px, fx %u us "
+                 "(fan %u coast %u ring %u beam %u), flush %u us, %u.%u areas, max %u ms, inv max %u, full %u",
+                 (unsigned) ab_n, (unsigned) ((now - ab_t0) / 1000),
+                 (unsigned) (ab_ms * 100 / (now - ab_t0)), (unsigned) (ab_ms * 1000 / n), (unsigned) (ab_px / n),
+                 (unsigned) (ab_fx / n), (unsigned) (ab_pt[0] / n), (unsigned) (ab_pt[1] / n),
+                 (unsigned) (ab_pt[2] / n), (unsigned) (ab_pt[3] / n), (unsigned) (ab_fl / n),
+                 (unsigned) (ab_areas / n), (unsigned) (ab_areas * 10 / n % 10), (unsigned) ab_max,
+                 (unsigned) ab_inv, (unsigned) ab_full);
+        ab_t0 = now; ab_n = ab_ms = ab_px = ab_fx = ab_fl = ab_areas = ab_max = ab_inv = ab_full = 0;
+        for (auto &v : ab_pt) v = 0;
+      }
+    }
     esphome::lvgl::g_diag_flush_us = 0;
+    esphome::lvgl::g_diag_flush_n = 0;
     coastfx::g_diag_fx_us = 0;
     for (auto &v : coastfx::g_diag_part) v = 0;
 #endif
@@ -2500,6 +2532,7 @@ inline void hook() {
   prev_round = d->driver->rounder_cb;
   d->driver->rounder_cb = [](lv_disp_drv_t *drv, lv_area_t *a) {
     if (prev_round) prev_round(drv, a);
+    g_inv_req++;
     uint32_t sz = lv_area_get_size(a);
     if (sz > 15000) ESP_LOGW("perf", "inv %d,%d-%d,%d (%u px)", a->x1, a->y1, a->x2, a->y2, (unsigned) sz);
   };

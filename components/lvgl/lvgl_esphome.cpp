@@ -248,6 +248,7 @@ void LvglComponent::draw_buffer_(const lv_area_t *area, lv_color_t *ptr) {
 namespace esphome {
 namespace lvgl {
 uint32_t g_diag_flush_us = 0;   // DIAG:這一幀 flush 累計微秒(radar_fetch.h 的 perf 讀取後歸零)
+uint32_t g_diag_flush_n = 0;    // DIAG:這一幀 flush 幾次(= 重畫了幾個區域)
 #endif
 void LvglComponent::flush_cb_(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv_color_t *color_p) {
   if (!this->is_paused()) {
@@ -258,6 +259,7 @@ void LvglComponent::flush_cb_(lv_disp_drv_t *disp_drv, const lv_area_t *area, lv
     this->draw_buffer_(area, color_p);
 #ifdef PERF_SLOW_LOG
     g_diag_flush_us += (uint32_t) (esp_timer_get_time() - t0);
+    g_diag_flush_n++;
 #endif
     ESP_LOGVV(TAG, "flush_cb, area=%d/%d, %d/%d took %dms", area->x1, area->y1, lv_area_get_width(area),
               lv_area_get_height(area), (int) (millis() - now));
