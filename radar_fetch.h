@@ -747,6 +747,44 @@ inline void do_type_cache(const Job &j) {
   xSemaphoreGive(mtx());
 }
 
+// #18 東亞/東南亞的氣溫改用 4 模型平均。Open-Meteo 在這區的預設(best_match)多半退回全球
+// 模型(ECMWF 9 km、日韓是 JMA),晴朗無風的夜晚偏冷 1–2°C。2025-12~2026-02 歷史比對:香港九龍
+// MAE 1.22 → 0.86°C,台北/東京/首爾約好 15%;但歐美有 2–3 km 區域模型的地方平均反而變差
+// (倫敦/柏林/紐約 +36~56%),所以只在這個框裡做。邊界是看 14 個城市定的經驗值,雪梨刻意排除。
+inline bool wx_blend_region(float lat, float lon) {
+  return lon >= 90.0f && lon <= 150.0f && lat >= -11.0f && lat <= 50.0f;
+}
+
+// 4 個模型目前 15 分鐘時段的氣溫平均;至少 3 個有值才算,否則回 NAN(呼叫端沿用 best_match)。
+// 回應約 560 bytes;n = 有值的模型數(log 用)。
+inline float wx_blend_temp(float lat, float lon, int &n) {
+  char url[320];
+  snprintf(url, sizeof(url),
+           "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+           "&minutely_15=temperature_2m&models=ecmwf_ifs,icon_seamless,gfs_seamless,meteofrance_seamless"
+           "&forecast_minutely_15=1&timezone=GMT",
+           lat, lon);
+  int st = 0;
+  std::string r = http_req(url, false, "", nullptr, "", st);
+  n = 0;
+  if (st != 200 || r.empty()) {
+    ESP_LOGW("radar_bg", "weather blend failed: %d", st);
+    return NAN;
+  }
+  float sum = 0;
+  esphome::json::parse_json(r, [&](JsonObject root) -> bool {
+    JsonObject m = root["minutely_15"];
+    if (m.isNull()) return true;
+    for (JsonPair kv : m) {   // 鍵是 temperature_2m_<模型>,值是只有一格的陣列;模型缺值時是 null
+      if (strncmp(kv.key().c_str(), "temperature_2m_", 15) != 0) continue;
+      float t = kv.value()[0] | NAN;
+      if (!isnan(t)) { sum += t; n++; }
+    }
+    return true;
+  });
+  return n >= 3 ? sum / n : NAN;
+}
+
 // Open-Meteo 目前天氣(免金鑰、開源資料)→ g_wx
 inline void do_weather(const Job &j) {
   char url[256];
@@ -798,6 +836,14 @@ inline void do_weather(const Job &j) {
     xSemaphoreGive(mtx());
   }
   if (!got) { ESP_LOGW("radar_bg", "weather parse fail"); return; }
+  // #18 亞洲區:氣溫換成 4 模型平均,濕度/風/氣壓/時區仍來自上面的 current。先算好再發佈,
+  // 畫面不會在兩個值之間跳;第二個請求失敗就沿用 best_match,也不觸發重抓(g_wx_retry)。
+  if (wx_blend_region(j.lat, j.lon)) {
+    int n = 0;
+    float b = wx_blend_temp(j.lat, j.lon, n);
+    ESP_LOGI("radar_bg", "weather blend %d/4 %.1f (default %.1f)", n, b, w.temp);
+    if (!isnan(b)) w.temp = b;
+  }
   xSemaphoreTake(mtx(), portMAX_DELAY);
   g_wx = w;
   g_wx_valid = true;

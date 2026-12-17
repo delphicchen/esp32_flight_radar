@@ -3,9 +3,18 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased] — lvgl9 (P4)
+## [v1.6.6-p4] — 2026-12-18
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same temperature change as the S3's v1.6.6.
 
 ### Changed
+- **In East and Southeast Asia, the local temperature is now the average of four forecast models**
+  (ECMWF IFS, DWD ICON, NOAA GFS and Météo-France), from roughly 90°E to 150°E and 11°S to 50°N.
+  Open-Meteo's default there falls back to a global model that runs 1–2°C cold on calm, clear nights.
+  Against Hong Kong Observatory stations over last winter, the average error in Kowloon drops from
+  1.22°C to 0.86°C, and Taipei, Tokyo and Seoul improve by about 15% (Discussion #18, thanks
+  @dumdumbee). Elsewhere nothing changes: in Europe and the US, Open-Meteo already uses a 2–3 km
+  local model, and averaging made it worse. Humidity, wind and pressure still come from the default.
 - **The P4 branch also builds with ESPHome 2026.12.1** (#30, by @mkaatman). Releases are still
   built with 2026.6.5. On 2026.12 the JC8012P4A1 V1/V2 skip the on-chip ECDSA, which needs a rev 3
   chip, so TLS no longer logs "ECDSA peripheral not supported". The 7B's microSD card has only

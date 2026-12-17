@@ -289,7 +289,10 @@ ESPHOME_BUILD_PATH=build9 esphome run radar-p4-7b.yaml
 - Type designators, operators, ICAO24 allocations — ICAO Doc 8643 / Doc 8585 / Annex 10 via [rikgale/ICAOList](https://github.com/rikgale/ICAOList)
 - Aircraft performance — [openap](https://github.com/TUDelft-CNS-ATM/openap) (TU Delft)
 - Weather radar — [RainViewer](https://www.rainviewer.com/)
-- Local weather and automatic timezone — [Open-Meteo](https://open-meteo.com/)
+- Local weather and automatic timezone — [Open-Meteo](https://open-meteo.com/); in East and Southeast Asia
+  the temperature averages the ECMWF IFS, DWD ICON, NOAA GFS and Météo-France models it serves
+- Weather-model check — Hong Kong Observatory station readings via the [DATA.GOV.HK](https://data.gov.hk/)
+  historical archive, and [Meteostat](https://meteostat.net/) observations for other cities
 - Timezone rules — [IANA tz database](https://www.iana.org/time-zones) (public domain), via `tools/make_tz_db.py`
 - Taiwan boundaries — [g0v/twgeojson](https://github.com/g0v/twgeojson)
 - Map tiles — served from [flight-radar-maps](https://github.com/delphicchen/flight-radar-maps),
