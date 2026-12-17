@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.6] — 2026-12-18
+
+All seven S3 boards, and the P4 in `v1.6.6-p4`. Only the local temperature changes, and only in East and
+Southeast Asia.
 
 ### Changed
 - **In East and Southeast Asia, the local temperature is now the average of four forecast models**
