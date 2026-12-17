@@ -11,6 +11,7 @@
 
 #include <string>
 #include <cstring>
+#include <esp_wifi.h>
 
 namespace wificfg {
 
@@ -86,7 +87,13 @@ inline int save(const char *ss, const char *ps, lv_obj_t *st) {
     return 2;
   }
   // 密碼空白但 SSID 換了 → 當成沒有密碼的開放網路(以前根本存不進去)
-  esphome::wifi::global_wifi_component->save_wifi_sta(ss, pw ? ps : "");
+  auto *w = esphome::wifi::global_wifi_component;
+  const bool was_up = w->is_connected();
+  w->save_wifi_sta(ss, pw ? ps : "");
+  // 已連線時 save_wifi_sta() 只存不重連:舊連線留著,錯的密碼也會顯示 CONNECTED,下次開機才連不上。
+  // 主動斷線,ESPHome 的斷線重連就會用剛存的這組。不要改用 disable()/enable():2026.6 以前
+  // 重跑 start() 會換掉 NVS 的 key,之後存的設定開機讀不到。
+  if (was_up) esp_wifi_disconnect();
   g_target = ss;
   status(st, pw ? "SAVED - CONNECTING..." : "SAVED (NO PASSWORD) - CONNECTING...", COL_OK);
   return 1;
