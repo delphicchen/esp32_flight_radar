@@ -2340,11 +2340,16 @@ using RadarRgbDisplay = esphome::mipi_dsi::MipiDsi;
 #else
 using RadarRgbDisplay = esphome::mipi_rgb::MipiRgb;
 #endif
-// esp_lcd panel handle 在 ESPHome 元件裡是 protected,用衍生類取用(單 FB,拿到即當前畫面)
-struct RpiSpy : public RadarRgbDisplay {
-  static esp_lcd_panel_handle_t handle(RadarRgbDisplay *d) {
-    return static_cast<RpiSpy *>(d)->handle_;
-  }
+// esp_lcd panel handle 在 ESPHome 元件裡是 protected,而 2026.12 起類別是 final,不能再用
+// 衍生類取用。明確樣板具現化(explicit instantiation)不受存取檢查限制,改從這裡取得成員指標。
+using RadarHandlePtr = esp_lcd_panel_handle_t RadarRgbDisplay::*;
+RadarHandlePtr radar_handle_member();
+template<RadarHandlePtr M> struct RadarHandleAccess {
+  friend RadarHandlePtr radar_handle_member() { return M; }
+};
+template struct RadarHandleAccess<&RadarRgbDisplay::handle_>;
+struct RpiSpy {
+  static esp_lcd_panel_handle_t handle(RadarRgbDisplay *d) { return d->*radar_handle_member(); }
 };
 
 // 24-bit BMP 標頭(row 3*W 對 800/1024 都是 4 的倍數,免 padding)。HTTP 與 SD 共用。

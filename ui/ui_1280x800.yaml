@@ -5012,7 +5012,7 @@ lvgl:
                   char b[8];
                   (void) b;
                   lv_textarea_set_text((lv_obj_t *) id(ta_ssid),
-                      wifi::global_wifi_component->wifi_ssid().c_str());
+                      compat::wifi_ssid().c_str());
                   lv_textarea_set_text((lv_obj_t *) id(ta_pass), "");
                   lv_textarea_set_text((lv_obj_t *) id(ta_cid),
                       id(opensky_client_id).state.c_str());
@@ -5143,7 +5143,7 @@ lvgl:
                   char b[8];
                   (void) b;
                   lv_textarea_set_text((lv_obj_t *) id(ta_ssid),
-                      wifi::global_wifi_component->wifi_ssid().c_str());
+                      compat::wifi_ssid().c_str());
                   lv_textarea_set_text((lv_obj_t *) id(ta_pass), "");
                   lv_textarea_set_text((lv_obj_t *) id(ta_cid),
                       id(opensky_client_id).state.c_str());
@@ -6740,7 +6740,7 @@ lvgl:
                   int i = (int) x;
                   if (i == id(tz_sel)) return;          // set_selected_index 會回打,值沒變就跳過
                   id(tz_sel) = i;
-                  id(rtc_time).set_timezone(radar_bg::tz_posix(i));
+                  compat::set_timezone(radar_bg::tz_posix(i));
                   id(tz_select).publish_state((size_t) i);   // 網頁的 Timezone 同步
     - id: config_page
       bg_color: 0x040C08

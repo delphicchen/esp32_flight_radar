@@ -11,6 +11,7 @@ extern "C" {
 #include "esp_vfs_fat.h"
 }
 #include "ff.h"
+#include "fatfs_sector.h"
 #include "diskio_sdmmc.h"
 #ifdef USE_STORAGE_FILE_SYSTEM_SELECT
 #include "diskio_impl.h"
@@ -345,8 +346,8 @@ bool SdSpi::update_card_info() {
   char path_buf[8];
   snprintf(path_buf, sizeof(path_buf), "%s/", this->mount_path_);
   if (f_getfree(path_buf, &fre_clust, &fs) == FR_OK) {
-    uint64_t total = (uint64_t) ((fs->n_fatent - 2) * fs->csize) * fs->ssize;
-    uint64_t free_b = (uint64_t) (fre_clust * fs->csize) * fs->ssize;
+    uint64_t total = (uint64_t) ((fs->n_fatent - 2) * fs->csize) * fatfs_sector_size(fs);
+    uint64_t free_b = (uint64_t) (fre_clust * fs->csize) * fatfs_sector_size(fs);
     this->used_bytes_ = total - free_b;
   }
   return true;
@@ -362,7 +363,7 @@ uint64_t SdSpi::get_free_bytes_impl() const {
   snprintf(path_buf, sizeof(path_buf), "%s/", this->mount_path_);
   if (f_getfree(path_buf, &fre_clust, &fs) != FR_OK)
     return 0;
-  return (uint64_t) (fre_clust * fs->csize) * fs->ssize;
+  return (uint64_t) (fre_clust * fs->csize) * fatfs_sector_size(fs);
 }
 
 uint32_t SdSpi::get_block_size_impl() const { return (this->card_ != nullptr) ? this->card_->csd.sector_size : 512; }
