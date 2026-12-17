@@ -61,7 +61,8 @@ The JC8012P4A1 (not yet tested on hardware, issue #29) uses a GSL3680 touch cont
   right panel for a strip list sorted by distance that draws the selected flight's full track.
   Targets and strips are coloured by altitude (can be turned off).
 - **Weather and map** — RainViewer rain echo; coastlines, airports, runways and airspace for your own location.
-- **Clock page** (tap the clock) — up to 6 sensor cards with 24-hour curves: local weather,
+- **Clock page** (tap the clock) — up to 6 sensor cards with 24-hour curves: local weather
+  (in East and Southeast Asia the temperature averages four forecast models, see #18),
   I²C sensors detected at boot (AHT20, SHT3x/4x, BME280, SCD4x) or any Home Assistant sensor.
   🆕 Tap the time for a large clock.
 - 🆕 **Home Assistant control** — switch the cards to **CTRL** (button or swipe) to run lights
@@ -108,7 +109,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 - **ATC 模式與 flight strip** —— 速度向量、歷史軌跡、衝突警示;點右欄的 **▲** 打開依距離排序的 strip 列表,
   選中航班畫出完整航跡。飛機與 strip 依高度上色(可關閉)。
 - **氣象與地圖** —— RainViewer 雨區回波;依你的座標下載海岸線、機場、跑道與空域。
-- **時鐘頁**(點時鐘)—— 最多 6 張感測器卡片與 24 小時曲線:在地天氣、開機自動偵測的 I²C 感測器
+- **時鐘頁**(點時鐘)—— 最多 6 張感測器卡片與 24 小時曲線:在地天氣(東亞與東南亞的氣溫取四個
+  預報模型平均,見 #18)、開機自動偵測的 I²C 感測器
   (AHT20、SHT3x/4x、BME280、SCD4x)或任何 Home Assistant 感測器。🆕 點時間切換大時鐘。
 - 🆕 **Home Assistant 裝置控制** —— 卡片切到 **CTRL**(按鈕或左右滑動),用滑桿與按鈕控制燈光
   (亮度、色溫、模式)、窗簾、冷氣與風扇。
@@ -144,7 +146,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 - **ATC 模式与 flight strip** —— 速度矢量、历史轨迹、冲突警示;点右栏的 **▲** 打开按距离排序的 strip 列表,
   选中航班画出完整航迹。飞机与 strip 按高度上色(可关闭)。
 - **气象与地图** —— RainViewer 雨区回波;按你的坐标下载海岸线、机场、跑道与空域。
-- **时钟页**(点时钟)—— 最多 6 张传感器卡片与 24 小时曲线:本地天气、开机自动检测的 I²C 传感器
+- **时钟页**(点时钟)—— 最多 6 张传感器卡片与 24 小时曲线:本地天气(东亚与东南亚的气温取四个
+  预报模型平均,见 #18)、开机自动检测的 I²C 传感器
   (AHT20、SHT3x/4x、BME280、SCD4x)或任何 Home Assistant 传感器。🆕 点时间切换大时钟。
 - 🆕 **Home Assistant 设备控制** —— 卡片切到 **CTRL**(按钮或左右滑动),用滑杆与按钮控制灯光
   (亮度、色温、模式)、窗帘、空调与风扇。
@@ -178,7 +181,10 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 - Type designators, operators, ICAO24 allocations — ICAO Doc 8643 / Doc 8585 / Annex 10 via [rikgale/ICAOList](https://github.com/rikgale/ICAOList)
 - Aircraft performance — [openap](https://github.com/TUDelft-CNS-ATM/openap) (TU Delft)
 - Weather radar — [RainViewer](https://www.rainviewer.com/)
-- Local weather and automatic timezone — [Open-Meteo](https://open-meteo.com/)
+- Local weather and automatic timezone — [Open-Meteo](https://open-meteo.com/); in East and Southeast Asia
+  the temperature averages the ECMWF IFS, DWD ICON, NOAA GFS and Météo-France models it serves
+- Weather-model check — Hong Kong Observatory station readings via the [DATA.GOV.HK](https://data.gov.hk/)
+  historical archive, and [Meteostat](https://meteostat.net/) observations for other cities
 - Timezone rules — [IANA tz database](https://www.iana.org/time-zones) (public domain), via `tools/make_tz_db.py`
 - Taiwan boundaries — [g0v/twgeojson](https://github.com/g0v/twgeojson)
 - Map tiles — served from [flight-radar-maps](https://github.com/delphicchen/flight-radar-maps),
