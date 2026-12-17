@@ -52,6 +52,7 @@ esphome:
     build_flags:
       - "-DLV_USE_ROLLER=1"
   includes:
+    - esphome_compat.h     # ESPHome 2026.6 ~ 2026.12 API differences (timezone, Wi-Fi SSID)
     - map_tiles.h          # 取代 map_data.h:地圖改成執行期從 maps 分割區載入
     - presets.h            # discussion #18 預設地點(PLAN_PRESETS.md)
     - aircraft_db.h        # 產生器:tools/make_aircraft_db.py(機型輪廓 + 規格表)
@@ -91,7 +92,7 @@ esphome:
           // 還原時區:NVS 的 index → POSIX TZ 執行期套用,並把下拉同步到該項
           // AUTO 先用上次存下的結果,開機後第一次天氣更新再校正
           radar_bg::g_tz_auto = id(tz_auto);
-          id(rtc_time).set_timezone(radar_bg::tz_posix(id(tz_sel)));
+          compat::set_timezone(radar_bg::tz_posix(id(tz_sel)));
           lv_dropdown_set_selected(id(tz_dd)->obj, id(tz_sel));
           id(tz_select).publish_state((size_t) id(tz_sel));   // 網頁的 Timezone 也同步
           // #18 預設地點:NVS → 面板下拉/清單字串。網頁 select 的選項固定 "1".."6"
@@ -822,7 +823,7 @@ select:
           auto i = id(tz_select).index_of(x);
           if (!i.has_value()) return;
           id(tz_sel) = (int) *i;
-          id(rtc_time).set_timezone(radar_bg::tz_posix(id(tz_sel)));
+          compat::set_timezone(radar_bg::tz_posix(id(tz_sel)));
           lv_dropdown_set_selected(id(tz_dd)->obj, id(tz_sel));
           id(tz_select).publish_state(*i);
 
@@ -2055,7 +2056,7 @@ interval:
               radar_bg::g_tz_auto = tz;
               id(tz_auto) = tz;
               if (id(tz_sel) == TZ_AUTO)
-                id(rtc_time).set_timezone(radar_bg::tz_posix(TZ_AUTO));
+                compat::set_timezone(radar_bg::tz_posix(TZ_AUTO));
             }
           }
           if (radar_bg::g_wx_ready) {

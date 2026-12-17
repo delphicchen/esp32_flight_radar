@@ -6,6 +6,8 @@
 //   2. 沒連上時 SSID 欄是空的:wifi_ssid() 只回「連線中」的 SSID → 退回已存的設定。
 //   3. SAVE 什麼都不說:save() 回傳要不要留在本頁,並把結果寫到狀態列 cfg_status。
 // main(LVGL 8)與 lvgl9(LVGL 9)共用同一份,差異只在送事件的函式名。
+// 連線中的 SSID 用 wifi_ssid_to():wifi_ssid() 在 2026.12 已移除(#30),wifi_ssid_to() 從
+// 2026.3 起就有,main 的 2026.3.3 也能用,所以不依賴 lvgl9 的 esphome_compat.h。
 
 #include <string>
 #include <cstring>
@@ -46,10 +48,15 @@ inline void select(lv_obj_t *kb, lv_obj_t *ta, lv_obj_t *a, lv_obj_t *b, lv_obj_
   lv_keyboard_set_textarea(kb, ta);
 }
 
+inline std::string connected_ssid_() {
+  char buf[esphome::wifi::SSID_BUFFER_SIZE];
+  return esphome::wifi::global_wifi_component->wifi_ssid_to(buf);
+}
+
 // 預填 SSID 欄:連線中就用連上的,否則用已存的那組(連線失敗後也看得到存了什麼)。
 inline std::string current_ssid() {
   auto *w = esphome::wifi::global_wifi_component;
-  std::string s = w->wifi_ssid();
+  std::string s = connected_ssid_();
   if (s.empty()) {
     auto ap = w->get_sta();                 // 傳值回來的暫存物件,先存成區域變數再取字串
     auto r = ap.get_ssid();
@@ -86,8 +93,7 @@ inline int save(const char *ss, const char *ps, lv_obj_t *st) {
 }
 
 inline bool target_up() {
-  auto *w = esphome::wifi::global_wifi_component;
-  return w->is_connected() && w->wifi_ssid() == g_target;
+  return esphome::wifi::global_wifi_component->is_connected() && connected_ssid_() == g_target;
 }
 
 inline void report(lv_obj_t *st) {

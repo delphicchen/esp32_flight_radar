@@ -72,6 +72,10 @@ esp32:
       CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
       CONFIG_MBEDTLS_DYNAMIC_BUFFER: "y"
       CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN: "y"
+      # The ECDSA peripheral only works on rev >= 3.0. On older chips every TLS signature check
+      # tries it, logs "ECDSA peripheral not supported on this chip revision" (ESPHome 2026.12)
+      # and then falls back to software, so go straight to software there.
+      CONFIG_MBEDTLS_HARDWARE_ECDSA_VERIFY: "${p4_hw_ecdsa}"
 
 psram:
   mode: hex        # ESP32-P4 only supports HEX-mode PSRAM

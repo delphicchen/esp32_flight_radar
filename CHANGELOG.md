@@ -3,6 +3,14 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased] — lvgl9 (P4)
+
+### Changed
+- **The P4 branch also builds with ESPHome 2026.12.1** (#30, by @mkaatman). Releases are still
+  built with 2026.6.5. On 2026.12 the JC8012P4A1 V1/V2 skip the on-chip ECDSA, which needs a rev 3
+  chip, so TLS no longer logs "ECDSA peripheral not supported". The 7B's microSD card has only
+  been compiled on 2026.12, not tested.
+
 ## [v1.6.5] — 2026-12-17
 
 All seven S3 boards, and the P4 in `v1.6.5-p4` (Waveshare 7B and Guition JC8012P4A1). Fixes the
