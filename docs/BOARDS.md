@@ -48,7 +48,7 @@ dimensions left to chase.
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | native | **verified on hardware** |
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | native | config + build verified, **not yet flashed** (beta) — reuses the Touch-LCD-5 board file, only the panel model/vsync porches differ |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI (EK79007) | ESP32-C6 (esp-hosted/SDIO) | **verified on hardware** (panel, colours, touch, v1.3.0 maps) |
-| `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1 (10.1") | ESP32-P4 | 800×1280 MIPI-DSI (JD9365), rotated to 1280×800 | ESP32-C6 (esp-hosted/SDIO) | config + build verified, **not yet flashed** (issue #29). V1 = rear case ≤ 2627, V2 = ≥ 2628, V3 = chip revision v3.x whatever the case says. GSL3680 touch (one finger, so no three-finger screenshot); no microSD or speaker yet |
+| `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1 (10.1") | ESP32-P4 | 800×1280 MIPI-DSI (JD9365), rotated to 1280×800 | ESP32-C6 (esp-hosted/SDIO) | **V1 user-tested** (#29: picture, touch, Wi-Fi); V2/V3 config + build verified, **not yet flashed**. V1 = rear case ≤ 2627, V2 = ≥ 2628, V3 = chip revision v3.x whatever the case says. FLIP 180 on the settings page. GSL3680 touch (one finger, so no three-finger screenshot); no microSD or speaker yet |
 
 Common requirements for the RGB boards: **≥8 MB octal PSRAM** (quad-PSRAM can't feed
 the RGB panel), a **GT911** I²C touch controller, and 16 MB flash (`flash_size` is set
@@ -226,7 +226,7 @@ display 驅動與 C++ 巨集(透過 `build_flags` → `radar_fetch.h`),不再有
 | `radar-s3-5b.yaml` | 微雪 ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | 原生 | **實機驗證過** |
 | `radar-s3-7.yaml` | 微雪 ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | 原生 | config + 編譯驗證,**尚未實機燒錄**(beta)—— 沿用 Touch-LCD-5 板檔,只換面板 model 與 vsync porch |
 | `radar-p4-7b.yaml` | 微雪 ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI(EK79007) | ESP32-C6(esp-hosted/SDIO) | **實機驗證過**(面板、顏色、觸控、v1.3.0 地圖) |
-| `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1(10.1") | ESP32-P4 | 800×1280 MIPI-DSI(JD9365),轉成 1280×800 | ESP32-C6(esp-hosted/SDIO) | config + 編譯驗證,**尚未實機燒錄**(issue #29)。V1 = 背殼 ≤ 2627、V2 = ≥ 2628、V3 = 晶片 rev v3.x(不看背殼)。GSL3680 觸控(單指,三指截圖不能用);尚無 microSD 與喇叭 |
+| `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1(10.1") | ESP32-P4 | 800×1280 MIPI-DSI(JD9365),轉成 1280×800 | ESP32-C6(esp-hosted/SDIO) | **V1 使用者實測可用**(#29:畫面、觸控、Wi-Fi);V2/V3 config + 編譯驗證,**尚未實機燒錄**。V1 = 背殼 ≤ 2627、V2 = ≥ 2628、V3 = 晶片 rev v3.x(不看背殼)。設定頁可 FLIP 180。GSL3680 觸控(單指,三指截圖不能用);尚無 microSD 與喇叭 |
 
 RGB 板共同需求:**≥8 MB octal PSRAM**(quad 餵不動 RGB 屏)、**GT911** I²C 觸控、16 MB flash
 (`flash_size` 各板自訂)。Guition JC8048W550(另一個賣法叫 Sunton ESP32-8048S050)有自己的

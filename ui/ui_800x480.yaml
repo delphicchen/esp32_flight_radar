@@ -5005,14 +5005,15 @@ lvgl:
               - lambda: |-
                   char b[8];
                   (void) b;
-                  lv_textarea_set_text((lv_obj_t *) id(ta_ssid),
-                      wifi::global_wifi_component->wifi_ssid().c_str());
+                  // #29 沒連上時退回已存的 SSID(wifi_ssid() 只回連線中的)
+                  lv_textarea_set_text((lv_obj_t *) id(ta_ssid), wificfg::current_ssid().c_str());
+                  lv_label_set_text(id(cfg_status), " ");
                   lv_textarea_set_text((lv_obj_t *) id(ta_pass), "");
                   lv_textarea_set_text((lv_obj_t *) id(ta_cid),
                       id(opensky_client_id).state.c_str());
                   lv_textarea_set_text((lv_obj_t *) id(ta_sec),
                       id(opensky_client_secret).state.c_str());
-                  lv_keyboard_set_textarea(id(cfg_kb)->obj, (lv_obj_t *) id(ta_ssid));
+                  wificfg::select(id(cfg_kb)->obj, (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_sec));
               - lvgl.page.show: config_page
         - label:
             id: clock_label
@@ -5135,14 +5136,15 @@ lvgl:
               - lambda: |-
                   char b[8];
                   (void) b;
-                  lv_textarea_set_text((lv_obj_t *) id(ta_ssid),
-                      wifi::global_wifi_component->wifi_ssid().c_str());
+                  // #29 沒連上時退回已存的 SSID(wifi_ssid() 只回連線中的)
+                  lv_textarea_set_text((lv_obj_t *) id(ta_ssid), wificfg::current_ssid().c_str());
+                  lv_label_set_text(id(cfg_status), " ");
                   lv_textarea_set_text((lv_obj_t *) id(ta_pass), "");
                   lv_textarea_set_text((lv_obj_t *) id(ta_cid),
                       id(opensky_client_id).state.c_str());
                   lv_textarea_set_text((lv_obj_t *) id(ta_sec),
                       id(opensky_client_secret).state.c_str());
-                  lv_keyboard_set_textarea(id(cfg_kb)->obj, (lv_obj_t *) id(ta_cid));
+                  wificfg::select(id(cfg_kb)->obj, (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_sec));
               - lvgl.page.show: config_page
         - label:
             id: brt_l
@@ -6786,8 +6788,12 @@ lvgl:
             border_color: 0x00A050
             border_width: 1
             radius: 4
+            cursor:              # #29 預設主題的游標是近黑色,深綠底上看不見
+              focused:
+                border_color: 0x00E66E
+                border_width: 2
             on_click:
-              - lambda: 'lv_keyboard_set_textarea(id(cfg_kb)->obj, (lv_obj_t *) id(ta_ssid));'
+              - lambda: 'wificfg::select(id(cfg_kb)->obj, (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_sec));'
         - textarea:
             id: ta_pass
             x: 92
@@ -6802,8 +6808,12 @@ lvgl:
             border_color: 0x00A050
             border_width: 1
             radius: 4
+            cursor:              # #29 預設主題的游標是近黑色,深綠底上看不見
+              focused:
+                border_color: 0x00E66E
+                border_width: 2
             on_click:
-              - lambda: 'lv_keyboard_set_textarea(id(cfg_kb)->obj, (lv_obj_t *) id(ta_pass));'
+              - lambda: 'wificfg::select(id(cfg_kb)->obj, (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_sec));'
         - textarea:
             id: ta_cid
             x: 92
@@ -6818,8 +6828,12 @@ lvgl:
             border_color: 0x00A050
             border_width: 1
             radius: 4
+            cursor:              # #29 預設主題的游標是近黑色,深綠底上看不見
+              focused:
+                border_color: 0x00E66E
+                border_width: 2
             on_click:
-              - lambda: 'lv_keyboard_set_textarea(id(cfg_kb)->obj, (lv_obj_t *) id(ta_cid));'
+              - lambda: 'wificfg::select(id(cfg_kb)->obj, (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_sec));'
         - textarea:
             id: ta_sec
             x: 92
@@ -6834,8 +6848,12 @@ lvgl:
             border_color: 0x00A050
             border_width: 1
             radius: 4
+            cursor:              # #29 預設主題的游標是近黑色,深綠底上看不見
+              focused:
+                border_color: 0x00E66E
+                border_width: 2
             on_click:
-              - lambda: 'lv_keyboard_set_textarea(id(cfg_kb)->obj, (lv_obj_t *) id(ta_sec));'
+              - lambda: 'wificfg::select(id(cfg_kb)->obj, (lv_obj_t *) id(ta_sec), (lv_obj_t *) id(ta_ssid), (lv_obj_t *) id(ta_pass), (lv_obj_t *) id(ta_cid), (lv_obj_t *) id(ta_sec));'
         - button:
             x: 540
             y: 40
@@ -6857,9 +6875,19 @@ lvgl:
                   if (strlen(se) > 0) {
                     auto c = id(opensky_client_secret).make_call(); c.set_value(se); c.perform();
                   }
-                  if (strlen(ss) > 0 && strlen(ps) > 0)
-                    wifi::global_wifi_component->save_wifi_sta(ss, ps);
-              - lvgl.page.show: main_page
+                  // #29 以前 SSID/密碼任一空白就默默略過 Wi-Fi、直接回主畫面;
+                  // 現在由 save() 決定:Wi-Fi 沒動才回主畫面,其餘留在本頁看狀態列
+                  id(cfg_wait) = wificfg::save(ss, ps, id(cfg_status));
+              - if:
+                  condition:
+                    lambda: 'return id(cfg_wait) == 0;'
+                  then:
+                    - lvgl.page.show: main_page
+              - if:
+                  condition:
+                    lambda: 'return id(cfg_wait) == 1;'
+                  then:
+                    - script.execute: wifi_cfg_watch
         - button:
             x: 668
             y: 40
@@ -6873,6 +6901,16 @@ lvgl:
               - label: { align: CENTER, text: "BACK", text_font: font_small, text_color: 0x00C060 }
             on_click:
               - lvgl.page.show: main_page
+        # #29 SAVE 的結果(wifi_cfg.h:SSID 空白、密碼空白、連線中 / 已連上 / 連不上)
+        - label:
+            id: cfg_status
+            x: 540
+            y: 100
+            width: 243
+            long_mode: WRAP
+            text: " "
+            text_font: font_tiny
+            text_color: 0x00E66E
         - keyboard:
             id: cfg_kb
             align: BOTTOM_MID

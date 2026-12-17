@@ -3,6 +3,33 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.5] — 2026-12-17
+
+All seven S3 boards, and the P4 in `v1.6.5-p4` (Waveshare 7B and Guition JC8012P4A1). Fixes the
+NETWORK / OPENSKY API page reported on issue #29, and adds FLIP 180 for the JC8012P4A1.
+
+### Added
+- **FLIP 180 on the Guition JC8012P4A1** (settings page, next to UPDATE WHEN SCREEN OFF). It turns
+  the picture and touch upside down and remembers the choice, so the panel can stand with its power
+  port on either side. Only this panel shows the button: the 7B's touch correction is fixed in its
+  board file, and the S3 boards are unchanged.
+
+### Fixed — NETWORK / OPENSKY API page
+- **You can see which field you are typing in.** The selected field gets a bright border and a
+  blinking cursor. The cursor used to be drawn in near-black on the dark green, so it was invisible.
+- **The SSID field shows the saved network when the panel is not connected**, so after a failed
+  attempt you can check what was saved. It used to be blank.
+- **SAVE says what it did**, on a status line under SAVE / BACK. It asks for an SSID if that field
+  is empty, and says the Wi-Fi was not changed if the password is empty. After a save it shows
+  CONNECTING..., then CONNECTED TO your network or NOT CONNECTED - CHECK THE PASSWORD. SAVE still
+  goes straight back to the radar when you only changed the OpenSky fields while connected.
+- A blank password with a new SSID now saves an open network (one without a password). It used to
+  be ignored without a word.
+
+### Changed
+- The Guition JC8012P4A1 **V1 works on real hardware** (issue #29: picture, touch, Wi-Fi). V2 and
+  V3 are still untested.
+
 ## [v1.6.4] — 2026-12-17
 
 P4 only (`v1.6.4-p4`): support for the **Guition JC8012P4A1** 10.1-inch panel (issue #29). The
