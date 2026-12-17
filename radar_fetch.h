@@ -2330,6 +2330,9 @@ inline char g_shot_path[40] = "";            // 寫進 SD 的檔名(不含目錄
                                              // 宣告在 RADAR_DISPLAY_RGB 守衛外:截圖停用的
                                              // 板子(P4 DSI)其狀態列 lambda 仍會讀這個變數
 inline volatile bool g_shot_valid = false;
+// #29 設定頁 FLIP 180:畫面在執行期轉了 180° 時為 true(板檔 disp_flip_apply 設定),
+// 截圖的 90/270 對應式跟著對調。不支援翻轉的板子永遠是 false。
+inline bool g_shot_flip = false;
 
 #if RADAR_DISPLAY_RGB
 // 三個驅動的 panel handle 都叫 handle_ 且都是 protected,只有類別不同。
@@ -2373,16 +2376,16 @@ inline void shot_bmp_row(int y, uint8_t *row) {
   // 合起來就是 180° 旋轉;#if 是編譯期的,內圈不會多出分支。
 #if RADAR_SHOT_ROT == 90 || RADAR_SHOT_ROT == 270
   const uint16_t *fb = (const uint16_t *) g_shot_buf;   // 原生直式,列寬 SCREEN_H
+  const bool r90 = (RADAR_SHOT_ROT == 90) != g_shot_flip;   // FLIP 180 時 90↔270 對調
 #elif RADAR_SHOT_ROT == 180
   const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) (SCREEN_H - 1 - y) * SCREEN_W;
 #else
   const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) y * SCREEN_W;
 #endif
   for (int x = 0; x < SCREEN_W; x++) {
-#if RADAR_SHOT_ROT == 90
-    uint16_t v = fb[(size_t) x * SCREEN_H + (SCREEN_H - 1 - y)];
-#elif RADAR_SHOT_ROT == 270
-    uint16_t v = fb[(size_t) (SCREEN_W - 1 - x) * SCREEN_H + y];
+#if RADAR_SHOT_ROT == 90 || RADAR_SHOT_ROT == 270
+    uint16_t v = r90 ? fb[(size_t) x * SCREEN_H + (SCREEN_H - 1 - y)]
+                     : fb[(size_t) (SCREEN_W - 1 - x) * SCREEN_H + y];
 #elif RADAR_SHOT_ROT == 180
     uint16_t v = src[SCREEN_W - 1 - x];
 #else

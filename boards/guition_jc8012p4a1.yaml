@@ -158,11 +158,33 @@ script:
   - id: local_ring_stop
     then:
       - lambda: '// 無板載喇叭'
+  # #29 設定頁 FLIP 180(common/core.yaml 開機與按鈕都呼叫這個)。實機回報:預設 270° 在
+  # V1 上是上下顛倒的,但因電源孔位置有人就是要這樣擺 → 做成可切換、存 NVS,不改預設。
+  # 觸控不用動:LVGL 的 rotate_coordinates 用同一個 rotation_,跟著一起轉。
+  - id: disp_flip_apply
+    mode: queued
+    then:
+      - lambda: |-
+          lv_obj_t *btn = (lv_obj_t *) id(flip_btn);
+          lv_obj_clear_flag(btn, LV_OBJ_FLAG_HIDDEN);   // 共用 UI 預設隱藏,只有這塊板顯示
+          const bool f = id(rot_flip);
+          if (f) lv_obj_add_state(btn, LV_STATE_CHECKED);
+          else   lv_obj_clear_state(btn, LV_STATE_CHECKED);
+          lv_obj_set_style_text_color(id(flip_btn_l), lv_color_hex(f ? 0x04180C : 0x00C060), 0);
+          g_shot_flip = f;   // 截圖的 90/270 對應式跟著對調(radar_fetch.h)
+      - if:
+          condition:
+            lambda: 'return id(rot_flip);'
+          then:
+            - lvgl.display.set_rotation: 90
+          else:
+            - lvgl.display.set_rotation: 270
 
 # ---- LVGL:旋轉與位元組序 ----
 # 面板是 800x1280 直式;270° 讓 UI 成為 1280x800 橫式(espcontrol 的預設方向)。
 # P4 上 ESPHome 會用 PPA 硬體做旋轉(失敗才退回軟體),見 lvgl_esphome.cpp ppa_rotate_。
-# 改這個角度時,上面 build_flags 的 RADAR_SHOT_ROT 要一起改。
+# 改這個角度時,上面 build_flags 的 RADAR_SHOT_ROT 要一起改。執行期的 FLIP 180 見上方
+# disp_flip_apply(270 ↔ 90),不必改這裡。
 lvgl:
   rotation: 270°
   byte_order: little_endian

@@ -64,6 +64,7 @@ esphome:
     - alarm_ui.h           # 時鐘頁 ALARM 模式:鬧鐘卡片、strip 設定頁、SCAN(PLAN_ALARM.md)
     - sweep_fx.h           # 掃描線 CRT 餘暉:漸層扇形 + 飛機被掃到後的長餘暉
     - sensors_i2c.h        # #24 I2C 本地感測器自動偵測(匯流排 id: sens_i2c,見各板檔)
+    - wifi_cfg.h           # #29 NETWORK 設定頁:游標/焦點、SSID 預填、SAVE 狀態列
   on_boot:
     priority: -100
     then:
@@ -339,6 +340,8 @@ esphome:
       - script.execute: sweep_apply
       - script.execute: sweep_per_apply
       - script.execute: list_apply   # #22:list_on 自 NVS 還原,開機就回到上次的右欄模式
+      # #29 畫面翻轉:各板檔實作(JC8012 依 rot_flip 設 LVGL 旋轉並顯示 FLIP 按鈕;其餘板子是空殼)
+      - script.execute: disp_flip_apply
       - lambda: |-
           #if !RADAR_BL_PWM
           // 背光無 PWM(CH422G 擴充腳,只能開/關)→ 用 LVGL top layer 的全螢幕
@@ -1019,6 +1022,8 @@ globals:
     type: bool
     restore_value: true
     initial_value: 'false'    # 背光關閉時仍持續抓取(設定頁勾選)
+  - { id: rot_flip, type: bool, restore_value: true, initial_value: 'false' }   # #29 設定頁 FLIP 180:畫面翻轉 180°(只有支援的板子會顯示按鈕,見 disp_flip_apply)
+  - { id: cfg_wait, type: int, initial_value: '0' }   # #29 NETWORK 頁 SAVE 結果:0 回主畫面 / 1 等連線 / 2 留在本頁(wifi_cfg.h save())
   - { id: sweep_on, type: bool, restore_value: true, initial_value: 'true' }   # 雷達掃描線動畫開關(#21;設定頁 RADAR SWEEP / 網頁 Radar Sweep)
   - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
   - id: data_src
@@ -1505,6 +1510,16 @@ script:
           // 關掉時整組線隱藏;interval 那邊也不再更新端點,飛機輝度自然衰減回基底色
           coastfx::set_static(!on);   // 沒有掃描線:不畫掃描線 / 扇形,海岸線全部用原色
           id(sweep_switch).publish_state(on);
+
+  - id: wifi_cfg_watch         # #29 NETWORK 頁存了 Wi-Fi 之後:等連線結果再寫到狀態列
+    mode: restart
+    then:
+      - delay: 3s              # save_wifi_sta 之後舊連線還會報 connected 一下子,先等它斷
+      - wait_until:
+          condition:
+            lambda: 'return wificfg::target_up();'
+          timeout: 30s
+      - lambda: 'wificfg::report(id(cfg_status));'
 
   - id: atc_panel_sync         # 右下面板同步:ATC 圖層面板、SYS 分頁列、亮度滑桿
     mode: single

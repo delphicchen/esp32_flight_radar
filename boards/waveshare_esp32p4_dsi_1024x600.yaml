@@ -246,6 +246,11 @@ script:
     then:
       - rtttl.stop:
       - switch.turn_off: spk_pa
+  # #29 設定頁 FLIP 180 只做在 JC8012(見 boards/guition_jc8012p4a1.yaml)。這塊板的觸控
+  # 補償寫死在 touchscreen transform 裡,執行期翻轉會讓觸控反向,所以按鈕維持隱藏。
+  - id: disp_flip_apply
+    then:
+      - lambda: '// 不支援執行期翻轉:flip_btn 保持隱藏'
 
 touchscreen:
   - platform: gt911
