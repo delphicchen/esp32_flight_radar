@@ -39,8 +39,12 @@ Home Assistant 控制面板与闹钟。
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | 800×480 RGB | `main` |
 | `radar-s3-7b.yaml` | Waveshare ESP32-S3-Touch-LCD-7B | 1024×600 RGB | `main` |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | 1024×600 MIPI-DSI | `lvgl9` |
+| `radar-p4-jc8012-v1.yaml` | Guition JC8012P4A1 10.1" V1 (rear case ≤ 2627) | 1280×800 MIPI-DSI | `lvgl9` |
+| `radar-p4-jc8012-v2.yaml` | Guition JC8012P4A1 10.1" V2 (rear case ≥ 2628) | 1280×800 MIPI-DSI | `lvgl9` |
+| `radar-p4-jc8012-v3.yaml` | Guition JC8012P4A1 10.1" V3 (chip revision v3.x) | 1280×800 MIPI-DSI | `lvgl9` |
 
 All need **≥8 MB octal PSRAM**, a **GT911** touch controller and **16 MB flash**.
+The JC8012P4A1 (not yet tested on hardware, issue #29) uses a GSL3680 touch controller instead; its driver is included.
 `main` (S3, ESPHome 2026.3 / LVGL 8) and `lvgl9` (P4, ESPHome 2026.6 / LVGL 9) are both maintained.
 
 ---
@@ -184,6 +188,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 - Taiwan airspace — [Taiwan CAA eAIP](https://ais.caa.gov.tw/) ENR 2.1
 - Airspace elsewhere (optional) — [openAIP](https://www.openaip.net/) (CC BY-NC)
 - microSD storage components (`lvgl9` branch) — [p1ngb4ck's ESPHome fork](https://github.com/p1ngb4ck/esphome)
+- Guition JC8012P4A1 pinout, panel timing and init sequence — [jtenniswood/espcontrol](https://github.com/jtenniswood/espcontrol);
+  GSL3680 touch driver (`lvgl9` branch) — [kvj's ESPHome fork](https://github.com/kvj/esphome), via espcontrol
 - Panda Touch pinout and panel timing — [bigtreetech/PandaTouch_PlatformIO](https://github.com/bigtreetech/PandaTouch_PlatformIO), [theqkash/esp32flight](https://github.com/theqkash/esp32flight)
 - RGB panel stability (fetch task on core 0, IRAM-safe panel interrupt) — [theqkash/esp32flight](https://github.com/theqkash/esp32flight)
 - Concept — [AnthonySturdy/micro-radar](https://github.com/AnthonySturdy/micro-radar)
