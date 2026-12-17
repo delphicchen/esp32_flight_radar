@@ -56,7 +56,13 @@ case "$BRANCH" in
     ) ;;
   lvgl9)
     WANT_ENV="esphome-lvgl9"
-    ENTRIES=( "radar-p4-7b.yaml:p4-touch-lcd-7b:ESP32-P4" ) ;;
+    ENTRIES=(
+      "radar-p4-7b.yaml:p4-touch-lcd-7b:ESP32-P4"
+      # Guition JC8012P4A1 10.1"(#29):三個硬體版本各一顆,差異見 boards/guition_jc8012p4a1.yaml
+      "radar-p4-jc8012-v1.yaml:p4-jc8012p4a1-v1:ESP32-P4"
+      "radar-p4-jc8012-v2.yaml:p4-jc8012p4a1-v2:ESP32-P4"
+      "radar-p4-jc8012-v3.yaml:p4-jc8012p4a1-v3:ESP32-P4"
+    ) ;;
   *)
     echo "錯誤:分支 '$BRANCH' 沒有對應的發佈板子(只認 main 與 lvgl9)。" >&2
     exit 1 ;;
@@ -161,6 +167,6 @@ if [ "$BRANCH" = lvgl9 ]; then
   echo
   echo "注意:Pages 是從 main 的 /docs 供應的。P4 的韌體與 manifest 要帶回 main:"
   echo "  git checkout main"
-  echo "  git checkout lvgl9 -- docs/firmware/flight-radar-p4-touch-lcd-7b-*.factory.bin \\"
-  echo "                        docs/flight-radar-p4-touch-lcd-7b.manifest.json"
+  echo "  git checkout lvgl9 -- 'docs/firmware/flight-radar-p4-*.factory.bin' \\"
+  echo "                        'docs/flight-radar-p4-*.manifest.json'"
 fi

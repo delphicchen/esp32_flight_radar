@@ -2313,6 +2313,18 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
 #ifndef RADAR_SHOT_ROT180
 #define RADAR_SHOT_ROT180 0
 #endif
+// 一般化:RADAR_SHOT_ROT = 板檔 lvgl: rotation 的角度(0/90/180/270)。沒給就沿用上面的
+// RADAR_SHOT_ROT180。90/270 時 framebuffer 是面板原生的直式(寬 SCREEN_H、高 SCREEN_W),
+// 對應式由 ESPHome lvgl_esphome.cpp 的軟體旋轉迴圈推得(PPA 的結果與之相同):
+//   90°:UI (X,Y) ← fb[X * SCREEN_H + (SCREEN_H-1-Y)]
+//   270°:UI (X,Y) ← fb[(SCREEN_W-1-X) * SCREEN_H + Y]
+#ifndef RADAR_SHOT_ROT
+#if RADAR_SHOT_ROT180
+#define RADAR_SHOT_ROT 180
+#else
+#define RADAR_SHOT_ROT 0
+#endif
+#endif
 inline uint8_t *g_shot_buf = nullptr;        // 800*480*2 快照(PSRAM,首次截圖才配置)
 inline char g_shot_path[40] = "";            // 寫進 SD 的檔名(不含目錄);空=沒寫到卡
                                              // 宣告在 RADAR_DISPLAY_RGB 守衛外:截圖停用的
@@ -2359,13 +2371,19 @@ inline void shot_bmp_header(uint8_t hdr[SHOT_HDR_BYTES]) {
 inline void shot_bmp_row(int y, uint8_t *row) {
   // 呼叫端從 SCREEN_H-1 往下數(BMP 由下往上存)。ROT180 時把來源的列與欄都反向,
   // 合起來就是 180° 旋轉;#if 是編譯期的,內圈不會多出分支。
-#if RADAR_SHOT_ROT180
+#if RADAR_SHOT_ROT == 90 || RADAR_SHOT_ROT == 270
+  const uint16_t *fb = (const uint16_t *) g_shot_buf;   // 原生直式,列寬 SCREEN_H
+#elif RADAR_SHOT_ROT == 180
   const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) (SCREEN_H - 1 - y) * SCREEN_W;
 #else
   const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) y * SCREEN_W;
 #endif
   for (int x = 0; x < SCREEN_W; x++) {
-#if RADAR_SHOT_ROT180
+#if RADAR_SHOT_ROT == 90
+    uint16_t v = fb[(size_t) x * SCREEN_H + (SCREEN_H - 1 - y)];
+#elif RADAR_SHOT_ROT == 270
+    uint16_t v = fb[(size_t) (SCREEN_W - 1 - x) * SCREEN_H + y];
+#elif RADAR_SHOT_ROT == 180
     uint16_t v = src[SCREEN_W - 1 - x];
 #else
     uint16_t v = src[x];

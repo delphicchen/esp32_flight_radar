@@ -1,0 +1,12 @@
+# =====================================================================
+#  Guition JC8012P4A1 — V1 / original panel (rear case marked 2627 or lower)
+#  ESPHome 2026.6.5 has this panel built in (mipi_dsi models/guition.py:
+#  JD9365, 800x1280, 2-lane 1 Gbps, reset GPIO27), so only behaviour flags here.
+#  Used with boards/guition_jc8012p4a1.yaml; see radar-p4-jc8012-v1.yaml.
+# =====================================================================
+display:
+  - platform: mipi_dsi
+    id: main_display
+    model: JC8012P4A1
+    update_interval: never
+    auto_clear_enabled: false

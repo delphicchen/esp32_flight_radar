@@ -1,0 +1,30 @@
+# =====================================================================
+#  Guition JC8012P4A1 10.1" (1280x800 landscape) — V2 / new panel — rear case marked 2628 or higher, engineering-sample P4 (rev < 3)
+#
+#  Which file? Look at the boot log / esptool line "chip revision: vX.Y" first:
+#    v3.x                    → radar-p4-jc8012-v3.yaml (whatever the case says)
+#    below v3, case ≤ 2627   → radar-p4-jc8012-v1.yaml
+#    below v3, case ≥ 2628   → radar-p4-jc8012-v2.yaml
+#  Not yet tested on real hardware (issue #29). Build on the lvgl9 branch with
+#  the esphome-lvgl9 environment, like the 7B.
+# =====================================================================
+substitutions:
+  disp_w: "1280"         # panel width  (px, after LVGL rotation)
+  disp_h: "800"          # panel height (px)
+  radar_canvas: "730"    # radar canvas side (456 * 1.6) — matches ui/ui_1280x800.yaml
+  p4_engineering_sample: "true"
+  # 字型 = 800x480 的值 x1.6(f_value/f_clock_xl/f_date = 7B 的值 x1.28)
+  f_small: "35"
+  f_mid: "45"
+  f_clock: "102"
+  f_mono: "29"
+  f_tiny: "22"
+  f_value: "74"     # #24 感測器卡片大數字
+  f_clock_xl: "225"  # #24 時鐘頁大時鐘模式的時間
+  f_date: "58"      # #24 時鐘頁日期
+
+packages:
+  core:  !include common/core.yaml
+  board: !include boards/guition_jc8012p4a1.yaml
+  panel: !include boards/guition_jc8012p4a1_panel_v2.yaml
+  ui:    !include ui/ui_1280x800.yaml

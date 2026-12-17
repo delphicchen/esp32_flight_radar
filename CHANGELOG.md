@@ -3,6 +3,40 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.4] — 2026-12-17
+
+P4 only (`v1.6.4-p4`): support for the **Guition JC8012P4A1** 10.1-inch panel (issue #29). The
+Waveshare 7B gets nothing new and stays on v1.6.2-p4; the S3 boards stay on v1.6.3.
+
+**Not yet tested on real hardware.** Pick the image by chip revision first, then by the date
+printed on the rear case:
+
+| Your panel | Image |
+| --- | --- |
+| Boot log / esptool says `chip revision: v3.x` (any case date) | `p4-jc8012p4a1-v3` |
+| Below v3, rear case `2627` or lower | `p4-jc8012p4a1-v1` |
+| Below v3, rear case `2628` or higher | `p4-jc8012p4a1-v2` |
+
+An image built for the other chip revision will not run properly (it may not boot at all); an
+image for the wrong panel boots, but the screen stays blank or garbled. Either way, flash the
+other one.
+
+### Added
+- **Guition JC8012P4A1 (10.1", 1280×800).** The portrait 800×1280 panel is turned to landscape
+  in software (on the P4's PPA hardware). The layout is the 800×480 one scaled ×1.6 with
+  `tools/scale_layout.py`, so the radar is 730 px across and leaves a 32 px strip at the bottom.
+  Touch uses the GSL3680 driver vendored in `components/gsl3680/`.
+- Screenshots handle 90° and 270° display rotation (`RADAR_SHOT_ROT`); `RADAR_SHOT_ROT180` still
+  works as before.
+
+### Known limits on the JC8012P4A1
+- The touch driver reports one finger, so the **three-finger screenshot swipe does not work**. Use
+  the **Screenshot** button in Home Assistant instead.
+- No microSD and no on-board speaker yet: their wiring is not documented. Screenshots are served
+  over HTTP (:8081) as usual, and alarms ring on a Home Assistant media player.
+- If the picture is upside down, or touch is mirrored, please report it on issue #29: the
+  rotation and touch direction come from another project's settings, not from our own tests.
+
 ## [v1.6.2] — 2026-12-06
 
 Prebuilt image for the P4 (`v1.6.2-p4`), with the same changes as the S3's v1.6.2. After the

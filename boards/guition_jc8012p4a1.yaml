@@ -1,0 +1,168 @@
+# =====================================================================
+#  Board: Guition JC8012P4A1 (10.1", issue #29) — shared hardware
+#         ESP32-P4 + 32 MB hex PSRAM, 16 MB flash
+#         800x1280 portrait MIPI-DSI panel, shown as 1280x800 landscape
+#         GSL3680 touch, Wi-Fi via an ESP32-C6 over SDIO (esp-hosted)
+#
+#  三個硬體版本共用這份;差異只有兩處,由入口檔(radar-p4-jc8012-v*.yaml)組合:
+#    1. 面板:V1(背殼 ≤2627)= ESPHome 內建 model JC8012P4A1
+#             V2/V3(背殼 ≥2628 或 rev3 晶片)= JD9365 自訂 init sequence
+#             → boards/guition_jc8012p4a1_panel_v1.yaml / _panel_v2.yaml
+#    2. 晶片:V3 是 P4 rev3 量產矽,V1/V2 是工程樣品(rev < 3)
+#             → 入口檔的 substitution p4_engineering_sample
+#
+#  硬體資料(腳位、面板時序與 init sequence、觸控方向、預設旋轉)來自
+#  jtenniswood/espcontrol 的 devices/guition-esp32-p4-jc8012p4a1*/device/device.yaml。
+#  那個專案本身是 PolyForm Noncommercial,這裡只取硬體事實,沒有搬它的設定結構;
+#  觸控驅動 components/gsl3680 是 ESPHome 授權,另見該目錄的 README/LICENSE。
+#
+#  >>> 尚未在實機上驗證(我們手上沒有這塊板)<<<
+#  最可能要調的:畫面上下顛倒(把 lvgl rotation 270°↔90°,RADAR_SHOT_ROT 一起改)、
+#  觸控左右相反(transform 的 mirror_x)、Wi-Fi 起不來(esp32_hosted 的 active_high)。
+#
+#  Resolution / radar geometry come from radar-p4-jc8012-v*.yaml.
+# =====================================================================
+
+esphome:
+  platformio_options:
+    build_flags:
+      - "-DSCREEN_W=${disp_w}"
+      - "-DSCREEN_H=${disp_h}"
+      - "-DRADAR_CANVAS=${radar_canvas}"
+      - "-DRADAR_DISPLAY_RGB=3"    # 3 = MIPI-DSI:截圖改讀 DPI framebuffer
+      # 跟著下方 lvgl: 區塊走:display 與 lvgl 都是 little_endian → 原生 RGB565
+      - "-DSHOT_SWAP_BYTES=0"
+      # lvgl: rotation: 270° → framebuffer 是原生直式,截圖要轉回橫式(見 radar_fetch.h)
+      - "-DRADAR_SHOT_ROT=270"
+      # 沒有 RADAR_SD_EXT:這塊板的 TF 卡腳位沒有可靠來源,先不做 SD(截圖走 HTTP :8081)
+      # 沒有 RADAR_LOCAL_SPK:喇叭/codec 接線未知,鬧鐘目標只有 HA 媒體播放器
+
+# ---- 本地覆寫元件:GSL3680 觸控(ESPHome 2026.6.5 沒有內建)----
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [gsl3680]
+
+esp32:
+  variant: esp32p4
+  # V1/V2 = 工程樣品(true → ESPHome 選 esp32-p4-evboard,與 7B 相同);
+  # V3 = rev3 量產矽(false)。編出來的 sdkconfig 分別是 CONFIG_ESP32P4_REV_MIN/MAX_FULL
+  # 0–199 與 301–399(2026-12-17 確認);燒錯版本不會正常執行,可能完全開不了機。
+  engineering_sample: ${p4_engineering_sample}
+  flash_size: 16MB
+  cpu_frequency: 360MHz        # 工程樣品上限;rev3 也先用 360,與 V1/V2 行為一致
+  framework:
+    type: esp-idf
+    advanced:
+      # 與 7B 板檔相同(core 的程式碼共用;這塊板目前沒掛 SD,但保留 FATFS 免得分岔)
+      disable_fatfs: false
+      include_builtin_idf_components: [fatfs]
+    sdkconfig_options:
+      # 以下與 boards/waveshare_esp32p4_dsi_1024x600.yaml 相同,理由見該檔
+      CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM: "y"
+      CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC: "n"
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
+      CONFIG_COMPILER_OPTIMIZATION_SIZE: "n"
+      CONFIG_COMPILER_OPTIMIZATION_PERF: "y"
+      CONFIG_FATFS_LFN_NONE: "n"
+      CONFIG_FATFS_LFN_HEAP: "y"
+      CONFIG_FATFS_MAX_LFN: "255"
+      CONFIG_SPIRAM_USE_MALLOC: "y"
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
+      CONFIG_MBEDTLS_DYNAMIC_BUFFER: "y"
+      CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN: "y"
+
+psram:
+  mode: hex        # ESP32-P4 only supports HEX-mode PSRAM
+  speed: 200MHz
+
+# ---- Wi-Fi 6 / BT co-processor (ESP32-C6 over SDIO) ----
+# 腳位與 7B 相同(P4 家族的共通接線),espcontrol 的 JC8012 設定也是這組。
+# active_high 在 ESPHome 2026.6.5 是必填;espcontrol 用的較新版本沒寫(取預設),
+# 這裡比照同接線的 7B 設 true。Wi-Fi 起不來時先試 false。
+esp32_hosted:
+  variant: ESP32C6
+  active_high: true
+  reset_pin: GPIO54
+  clk_pin: GPIO18
+  cmd_pin: GPIO19
+  d0_pin: GPIO14
+  d1_pin: GPIO15
+  d2_pin: GPIO16
+  d3_pin: GPIO17
+  slot: 1
+
+# ---- MIPI-DSI PHY power rail ----
+esp_ldo:
+  - channel: 3
+    voltage: 2.5V
+
+# ---- Backlight (LEDC PWM, active-high) ----
+# 20 kHz:espcontrol 註記較低頻率會有 PWM 嘯叫
+output:
+  - platform: ledc
+    pin: GPIO23
+    id: bl_pwm
+    frequency: 20000Hz
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: bl_pwm
+    name: Backlight
+    restore_mode: RESTORE_DEFAULT_ON
+
+# ---- I2C:觸控 + #24 I2C 感測器(sensors_i2c.h)----
+# 板上有外部上拉,內部上拉關掉(與 espcontrol 相同)
+i2c:
+  id: sens_i2c
+  sda: GPIO7
+  scl: GPIO8
+  frequency: 400kHz
+  sda_pullup_enabled: false
+  scl_pullup_enabled: false
+
+# ---- Touch:GSL3680 ----
+# 驅動以面板原生座標(800x1280 直式)回報,LVGL 再依 lvgl: rotation 轉成 UI 座標
+# (lvgl_esphome.cpp 的 rotate_coordinates),所以這裡只放面板本身的鏡像。
+# 三指截圖在這塊板上不可用:驅動每次只回報一個觸點。改用 HA 的 Screenshot 按鈕。
+touchscreen:
+  - platform: gsl3680
+    id: my_touch
+    display: main_display
+    reset_pin: GPIO22
+    interrupt_pin: GPIO21
+    # 控制器按下時會發中斷,但放開時不一定會;短輪詢讓 LVGL 收到 release/click
+    touch_timeout: 50ms
+    transform:
+      swap_xy: false
+      mirror_x: true
+      mirror_y: false
+    on_touch:
+      - lambda: |-
+          if (!id(backlight).current_values.is_on()) {
+            id(wake_ms) = millis();      // 剛喚醒,短時間內忽略 PWR 誤觸
+            auto call = id(backlight).turn_on();
+            call.perform();
+            lv_obj_add_state((lv_obj_t *) id(pwr_btn), LV_STATE_CHECKED);
+            lv_obj_set_style_text_color(id(pwr_btn_l), lv_color_hex(0x04180C), 0);
+          }
+
+# common/core.yaml 的鬧鐘邏輯直接呼叫這兩個 script;沒有板載喇叭的板子給空殼
+# (與 S3 板檔相同,由 -DRADAR_LOCAL_SPK 控制下拉選單,見 alarm.h)。
+script:
+  - id: local_ring_start
+    then:
+      - lambda: '// 無板載喇叭'
+  - id: local_ring_stop
+    then:
+      - lambda: '// 無板載喇叭'
+
+# ---- LVGL:旋轉與位元組序 ----
+# 面板是 800x1280 直式;270° 讓 UI 成為 1280x800 橫式(espcontrol 的預設方向)。
+# P4 上 ESPHome 會用 PPA 硬體做旋轉(失敗才退回軟體),見 lvgl_esphome.cpp ppa_rotate_。
+# 改這個角度時,上面 build_flags 的 RADAR_SHOT_ROT 要一起改。
+lvgl:
+  rotation: 270°
+  byte_order: little_endian
