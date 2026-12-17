@@ -13,6 +13,7 @@ substitutions:
   disp_h: "800"          # panel height (px)
   radar_canvas: "730"    # radar canvas side (456 * 1.6) — matches ui/ui_1280x800.yaml
   p4_engineering_sample: "true"
+  p4_hw_ecdsa: "n"      # on-chip ECDSA needs chip rev >= 3.0
   # 字型 = 800x480 的值 x1.6(f_value/f_clock_xl/f_date = 7B 的值 x1.28)
   f_small: "35"
   f_mid: "45"
