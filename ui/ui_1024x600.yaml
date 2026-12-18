@@ -6129,6 +6129,10 @@ lvgl:
             bg_color: 0x0A2416
             border_width: 1
             border_color: 0x00A050
+            # 下拉箭頭(LV_SYMBOL_DOWN)要用含符號的字型:font_small 沒有,LVGL 8 什麼都不畫、
+            # LVGL 9 畫成空框(#33)。跟 strip 把手的 ▲▼ 用同一個字型。
+            indicator:
+              text_font: montserrat_14
             dropdown_list:
               bg_color: 0x0A2416
               text_color: 0x9AE6B4

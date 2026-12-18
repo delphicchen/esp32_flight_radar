@@ -3,6 +3,20 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.7-p4] — 2026-12-19
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same fixes as the S3's v1.6.7. FLIP 180 and the
+NETWORK page are now confirmed on a JC8012P4A1 V1 (thanks @mkaatman).
+
+### Fixed
+- **NETWORK page: SAVE now really switches Wi-Fi while the panel is connected** (#33, by @mkaatman).
+  Until now, saving while connected only stored the new SSID and password: the old connection stayed
+  up, so a wrong password still showed `CONNECTED TO <network>`, and the panel then failed to connect
+  at the next boot. SAVE now drops the current connection, and the panel reconnects with what you just
+  saved. A wrong password shows `NOT CONNECTED - CHECK THE PASSWORD`; type the right one and SAVE again.
+- **The PRESET dropdown on the settings page shows its arrow.** The arrow used a font without that
+  symbol: the S3 drew nothing, and the P4 drew an empty box (#33).
+
 ## [v1.6.6-p4] — 2026-12-18
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same temperature change as the S3's v1.6.6.
