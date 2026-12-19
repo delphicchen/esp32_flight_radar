@@ -3,6 +3,15 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.8-p4] — 2026-12-19
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same change as the S3's v1.6.8.
+
+### Added
+- **SEL LABEL (SYS → ATC CONF): show data labels only on the aircraft you tapped** (#34, suggested by @Skyman81).
+  With dense traffic the callsign/altitude/speed labels overlap; with SEL LABEL on, only the selected
+  aircraft keeps its label. In ATC mode, aircraft in a conflict alert keep theirs too. Off by default.
+
 ## [v1.6.7-p4] — 2026-12-19
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same fixes as the S3's v1.6.7. FLIP 180 and the
