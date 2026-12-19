@@ -3,6 +3,15 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.9] — 2026-12-19
+
+All seven S3 boards, and the P4 in `v1.6.9-p4`.
+
+### Changed
+- **SEL LABEL is now FLT LABEL, with the meaning inverted** (#34, suggested by @Skyman81). It now works like the other ATC CONF buttons: lit (the default) shows data labels on all aircraft; turn it off to keep the label only on the aircraft you tap, and aircraft in a conflict alert still keep theirs. If you turned SEL LABEL on in v1.6.8, the setting resets to all labels after updating, so turn FLT LABEL off for the same view.
+- **FLT LABEL has its own row in ATC CONF.** The three-button row was too cramped on the 800×480 panel, so ROUTE and FL COLOR are back to half width and FLT LABEL sits on a full-width row below them.
+- **The BRT slider no longer shows on the ATC CONF tab** to make room; it stays on the SYS tab.
+
 ## [v1.6.8] — 2026-12-19
 
 All seven S3 boards, and the P4 in `v1.6.8-p4`.

@@ -5293,7 +5293,7 @@ lvgl:
             x: 490
             y: 200
             width: 302
-            height: 210          # 200..409:要蓋滿 sel_l4(386..409),見 bl_slider 上方的垂直預算
+            height: 244          # 下緣停在 status_label 上方;#34 FLT LABEL 獨立一列,BRT 滑桿在本分頁隱藏(只在 SYS 分頁顯示)
             bg_color: 0x040C08
             bg_opa: COVER
             border_width: 0
@@ -5385,7 +5385,7 @@ lvgl:
                   id: route_btn
                   x: 10
                   y: 122
-                  width: 92
+                  width: 138
                   height: 32
                   radius: 4
                   checkable: true
@@ -5404,9 +5404,9 @@ lvgl:
               # 依高度上色(雷達目標 + strip 色條,每 10,000 ft 一色;不勾 = 原本的磷光綠 / 爬升下降色)
               - button:
                   id: altc_btn
-                  x: 106
+                  x: 154
                   y: 122
-                  width: 92
+                  width: 138
                   height: 32
                   radius: 4
                   checkable: true
@@ -5423,12 +5423,12 @@ lvgl:
                         lv_obj_set_style_text_color(id(altc_btn_l),
                             lv_color_hex(id(alt_color_on) ? 0x201200 : 0xE8A020), 0);
                         altleg::show(id(alt_color_on));
-              # #34 只在選中的飛機顯示資料標籤(勾選 = 其餘飛機標籤清空;ATC 模式下衝突告警中的飛機例外)
+              # #34 FLT LABEL:勾選 = 全部飛機顯示資料標籤;取消 = 只顯示選中的(ATC 模式下衝突告警中的飛機例外)
               - button:
                   id: lbl_btn
-                  x: 202
-                  y: 122
-                  width: 92
+                  x: 10
+                  y: 160
+                  width: 282
                   height: 32
                   radius: 4
                   checkable: true
@@ -5437,19 +5437,19 @@ lvgl:
                   border_color: 0xB07818
                   checked: { bg_color: 0xE8A020, border_color: 0xE8A020 }
                   widgets:
-                    - label: { id: lbl_btn_l, align: CENTER, text: "SEL LABEL", text_font: font_small, text_color: 0xE8A020 }
+                    - label: { id: lbl_btn_l, align: CENTER, text: "FLT LABEL", text_font: font_small, text_color: 0xE8A020 }
                   on_click:
                     - lambda: |-
                         // 只換標籤文字,不需重建底圖;雷達目標每秒更新時就會套上
-                        id(lbl_sel_only) = lv_obj_has_state((lv_obj_t *) id(lbl_btn), LV_STATE_CHECKED);
+                        id(lbl_all_on) = lv_obj_has_state((lv_obj_t *) id(lbl_btn), LV_STATE_CHECKED);
                         lv_obj_set_style_text_color(id(lbl_btn_l),
-                            lv_color_hex(id(lbl_sel_only) ? 0x201200 : 0xE8A020), 0);
+                            lv_color_hex(id(lbl_all_on) ? 0x201200 : 0xE8A020), 0);
               # #23 回波透明度:放開滑桿才重建底圖(拖曳中不重建,底圖重建很重)
-              - label: { x: 10, y: 166, text: "ECHO", text_font: font_small, text_color: 0xE8A020 }
+              - label: { x: 10, y: 204, text: "ECHO", text_font: font_small, text_color: 0xE8A020 }
               - slider:
                   id: echo_opa_slider
                   x: 84
-                  y: 176
+                  y: 214
                   width: 196
                   height: 10
                   min_value: 20
