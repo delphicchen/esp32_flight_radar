@@ -3,6 +3,15 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.8] — 2026-12-19
+
+All seven S3 boards, and the P4 in `v1.6.8-p4`.
+
+### Added
+- **SEL LABEL (SYS → ATC CONF): show data labels only on the aircraft you tapped** (#34, suggested by @Skyman81).
+  With dense traffic the callsign/altitude/speed labels overlap; with SEL LABEL on, only the selected
+  aircraft keeps its label. In ATC mode, aircraft in a conflict alert keep theirs too. Off by default.
+
 ## [v1.6.7] — 2026-12-19
 
 All seven S3 boards, and the P4 in `v1.6.7-p4`. Fixes for the NETWORK page from v1.6.5.

@@ -285,13 +285,14 @@ esphome:
             lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
           // ATC 圖層開關按鈕:還原 NVS 儲存的勾選狀態
-          struct { bool on; lv_obj_t *btn, *lbl; } lay[6] = {
+          struct { bool on; lv_obj_t *btn, *lbl; } lay[7] = {
             { id(atc_asp_on), (lv_obj_t *) id(asp_btn), id(asp_btn_l) },
             { id(atc_rwy_on), (lv_obj_t *) id(rwy_btn), id(rwy_btn_l) },
             { id(atc_apt_on), (lv_obj_t *) id(apt_btn), id(apt_btn_l) },
             { id(atc_fix_on), (lv_obj_t *) id(fix_btn), id(fix_btn_l) },
             { id(atc_route_on), (lv_obj_t *) id(route_btn), id(route_btn_l) },
             { id(alt_color_on), (lv_obj_t *) id(altc_btn), id(altc_btn_l) },
+            { id(lbl_sel_only), (lv_obj_t *) id(lbl_btn), id(lbl_btn_l) },
           };
           for (auto &l : lay) {
             if (l.on) {
@@ -1004,6 +1005,7 @@ globals:
   - { id: cfg_wait, type: int, initial_value: '0' }   # #29 NETWORK 頁 SAVE 結果:0 回主畫面 / 1 等連線 / 2 留在本頁(wifi_cfg.h save())
   - { id: sweep_on, type: bool, restore_value: true, initial_value: 'true' }   # 雷達掃描線動畫開關(#21;設定頁 RADAR SWEEP / 網頁 Radar Sweep)
   - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
+  - { id: lbl_sel_only, type: bool, restore_value: true, initial_value: 'false' }   # #34 只在選中的飛機顯示資料標籤(ATC CONF 的 SEL LABEL;ATC 衝突告警中的飛機例外)
   - id: data_src
     type: int
     restore_value: true
@@ -2365,6 +2367,7 @@ interval:
           }
           float earr[AC_SLOTS], noarr[AC_SLOTS];
           bool selarr[AC_SLOTS];
+          static char dbhid[AC_SLOTS][48];   // #34 SEL LABEL 暫存未選中飛機的標籤文字(ATC 衝突告警者保留)
           for (int i = 0; i < n && shown < AC_SLOTS; i++) {
             float rad = id(ac_trk)[i] * 3.14159265f / 180.0f;
             float vkm = id(ac_vel)[i] * dt / 1000.0f;
@@ -2481,8 +2484,14 @@ interval:
               snprintf(db, sizeof(db), "%s\n%03.0f %.0f", id(ac_cs)[i].c_str(),
                        id(ac_alt)[i] * 0.032808f, id(ac_vel)[i] * 1.9438f);
             }
-            if (strcmp(lv_label_get_text(dbs[shown]), db) != 0)
-              lv_label_set_text(dbs[shown], db);
+            if (id(lbl_sel_only) && !selg) {   // #34 只在選中的飛機顯示標籤:文字先留著,衝突判定後再決定清空或保留
+              strncpy(dbhid[shown], db, sizeof(dbhid[shown]) - 1);
+              dbhid[shown][sizeof(dbhid[shown]) - 1] = 0;
+            } else {
+              dbhid[shown][0] = 0;
+              if (strcmp(lv_label_get_text(dbs[shown]), db) != 0)
+                lv_label_set_text(dbs[shown], db);
+            }
             if (id(slot_angle).size() != AC_SLOTS) id(slot_angle).assign(AC_SLOTS, -1.0f);
             float bearing = atan2f(e, no) * 57.29578f;   // 0=北,順時針
             if (bearing < 0) bearing += 360.0f;
@@ -2520,6 +2529,11 @@ interval:
               lv_obj_set_style_bg_color(sqs[a], lv_color_hex(col), 0);
               lv_obj_set_style_text_color(dbs[a], lv_color_hex(col), 0);
             }
+          }
+          for (int a = 0; a < shown; a++) {   // #34 SEL LABEL:未選中且無衝突告警 → 清空標籤
+            if (!dbhid[a][0]) continue;
+            const char *want = id(conflict_slot)[a] ? dbhid[a] : "";
+            if (strcmp(lv_label_get_text(dbs[a]), want) != 0) lv_label_set_text(dbs[a], want);
           }
           for (int i = shown; i < AC_SLOTS; i++) {
             lv_obj_add_flag(marks[i], LV_OBJ_FLAG_HIDDEN);

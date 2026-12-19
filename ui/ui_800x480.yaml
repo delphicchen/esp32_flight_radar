@@ -5385,7 +5385,7 @@ lvgl:
                   id: route_btn
                   x: 10
                   y: 122
-                  width: 138
+                  width: 92
                   height: 32
                   radius: 4
                   checkable: true
@@ -5404,9 +5404,9 @@ lvgl:
               # 依高度上色(雷達目標 + strip 色條,每 10,000 ft 一色;不勾 = 原本的磷光綠 / 爬升下降色)
               - button:
                   id: altc_btn
-                  x: 154
+                  x: 106
                   y: 122
-                  width: 138
+                  width: 92
                   height: 32
                   radius: 4
                   checkable: true
@@ -5423,6 +5423,27 @@ lvgl:
                         lv_obj_set_style_text_color(id(altc_btn_l),
                             lv_color_hex(id(alt_color_on) ? 0x201200 : 0xE8A020), 0);
                         altleg::show(id(alt_color_on));
+              # #34 只在選中的飛機顯示資料標籤(勾選 = 其餘飛機標籤清空;ATC 模式下衝突告警中的飛機例外)
+              - button:
+                  id: lbl_btn
+                  x: 202
+                  y: 122
+                  width: 92
+                  height: 32
+                  radius: 4
+                  checkable: true
+                  bg_color: 0x040C08
+                  border_width: 1
+                  border_color: 0xB07818
+                  checked: { bg_color: 0xE8A020, border_color: 0xE8A020 }
+                  widgets:
+                    - label: { id: lbl_btn_l, align: CENTER, text: "SEL LABEL", text_font: font_small, text_color: 0xE8A020 }
+                  on_click:
+                    - lambda: |-
+                        // 只換標籤文字,不需重建底圖;雷達目標每秒更新時就會套上
+                        id(lbl_sel_only) = lv_obj_has_state((lv_obj_t *) id(lbl_btn), LV_STATE_CHECKED);
+                        lv_obj_set_style_text_color(id(lbl_btn_l),
+                            lv_color_hex(id(lbl_sel_only) ? 0x201200 : 0xE8A020), 0);
               # #23 回波透明度:放開滑桿才重建底圖(拖曳中不重建,底圖重建很重)
               - label: { x: 10, y: 166, text: "ECHO", text_font: font_small, text_color: 0xE8A020 }
               - slider:
