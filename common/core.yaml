@@ -285,7 +285,7 @@ esphome:
             lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
           // ATC 圖層開關按鈕:還原 NVS 儲存的勾選狀態
-          struct { bool on; lv_obj_t *btn, *lbl; } lay[7] = {
+          struct { bool on; lv_obj_t *btn, *lbl; } lay[8] = {
             { id(atc_asp_on), (lv_obj_t *) id(asp_btn), id(asp_btn_l) },
             { id(atc_rwy_on), (lv_obj_t *) id(rwy_btn), id(rwy_btn_l) },
             { id(atc_apt_on), (lv_obj_t *) id(apt_btn), id(apt_btn_l) },
@@ -293,6 +293,7 @@ esphome:
             { id(atc_route_on), (lv_obj_t *) id(route_btn), id(route_btn_l) },
             { id(alt_color_on), (lv_obj_t *) id(altc_btn), id(altc_btn_l) },
             { id(lbl_all_on), (lv_obj_t *) id(lbl_btn), id(lbl_btn_l) },
+            { id(ppi_on), (lv_obj_t *) id(ppi_btn), id(ppi_btn_l) },
           };
           for (auto &l : lay) {
             if (l.on) {
@@ -1005,6 +1006,7 @@ globals:
   - { id: cfg_wait, type: int, initial_value: '0' }   # #29 NETWORK 頁 SAVE 結果:0 回主畫面 / 1 等連線 / 2 留在本頁(wifi_cfg.h save())
   - { id: sweep_on, type: bool, restore_value: true, initial_value: 'true' }   # 雷達掃描線動畫開關(#21;設定頁 RADAR SWEEP / 網頁 Radar Sweep)
   - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
+  - { id: ppi_on, type: bool, restore_value: true, initial_value: 'false' }       # PPI 模式(ATC CONF 的 PPI):圓點、掃描線掃到才更新位置、餘暉殘影(PLAN_PPI.md)
   - { id: lbl_all_on, type: bool, restore_value: true, initial_value: 'true' }   # #34 FLT LABEL:全部飛機顯示資料標籤;關掉 = 只顯示選中的(ATC 衝突告警者例外)
   - id: data_src
     type: int
@@ -1109,6 +1111,13 @@ script:
               if (e * e + no * no > rng * rng) continue;
               int dx = RS(240) + (int) (e / rng * (float) RADAR_R) - (int) pt.x;
               int dy = RS(240) - (int) (no / rng * (float) RADAR_R) - (int) pt.y;
+              if (ppi::g_on) {   // PPI:光點停在上次被掃到的位置,照看到的位置算;還沒被掃到的看不到、不能點
+                uint32_t hex = (k < (int) id(ac_hex).size()) ? id(ac_hex)[k] : 0;
+                int pi = ppi::find(ppi::key(hex, id(ac_cs)[k]));
+                if (pi < 0 || !ppi::g_tab[pi].n) continue;
+                dx = ppi::g_tab[pi].x[0] - (int) pt.x;
+                dy = ppi::g_tab[pi].y[0] - (int) pt.y;
+              }
               int d2 = dx * dx + dy * dy;
               if (d2 < best_d2) { best_d2 = d2; i = k; }
             }
@@ -2356,6 +2365,41 @@ interval:
           float dt = (id(fetch_ms) > 0) ? (millis() - id(fetch_ms)) / 1000.0f : 0.0f;
           if (dt > 180.0f) dt = 180.0f;   // 資料太舊就不再外插
           int n = id(ac_lat).size(), shown = 0;
+          // PPI 模式(PLAN_PPI.md):只在一般畫面生效;掃描線關掉時改成每秒跟著走的全亮圓點
+          const bool ppi_act = id(ppi_on) && !atc;
+          const bool ppi_sw = ppi_act && id(sweep_on);
+          const uint32_t pnow = millis();
+          {
+            static bool reg = false;
+            if (!reg) {
+              for (int k = 0; k < AC_SLOTS; k++) {
+                ppi::g_mark[k] = marks[k];
+                ppi::g_dot[k] = sqs[k];
+                ppi::g_gh[k][0] = trs[k][0];
+                ppi::g_gh[k][1] = trs[k][1];
+              }
+              ppi::g_offx = RS(14);
+              ppi::g_offy = RS(20);
+              ppi::g_dd = RS(10);
+              ppi::g_dbloom = RS(4);
+              // 軌跡/殘影點壓到所有航班標記之下:UI 檔裡 trN_x 排在 acN 後面,原本會蓋在 PPI 圓點上,
+              // 飛機移動不到一個點寬時亮點被啃出缺口、沒動的飛機變成空心環(ATC 歷史點本來也該在方塊後面)
+              lv_obj_t *par = lv_obj_get_parent(marks[0]);
+              for (int k = 0; k < AC_SLOTS; k++)
+                for (int j = 0; j < 6; j++)
+                  if (lv_obj_get_parent(trs[k][j]) == par)
+                    lv_obj_move_to_index(trs[k][j], (int32_t) lv_obj_get_index(marks[0]));
+              reg = true;
+            }
+            // paint 位置是螢幕座標:半徑 / 座標一改就全部作廢;PPI 剛打開也從頭來
+            static float s_rng = -1.0f, s_lat = 0.0f, s_lon = 0.0f;
+            static bool s_on = false;
+            if (ppi_sw != s_on || rng != s_rng || lat0 != s_lat || lon0 != s_lon) {
+              ppi::clear();
+              s_on = ppi_sw; s_rng = rng; s_lat = lat0; s_lon = lon0;
+            }
+            ppi::g_on = ppi_sw;
+          }
           // plane.png 是固定 28x28、不縮放的圖(見下方 lv_img_set_angle 一帶的說明),
           // 但容器錨點和 ATC 方塊都跟著 RADAR_SCALE 走。1024 佈局上照 YAML 的 RS(6)
           // 擺圖示,中心會比方塊中心偏左 4px、偏上 3px。改成從錨點反推圖示位置,
@@ -2394,9 +2438,21 @@ interval:
                 lv_obj_set_pos(dbs[shown], RS(32), RS(4));
               }
             }
-            // 圖示中心對準位置(左置標籤時符號在容器右側)
-            // 以下 setter 一律「值有變才設」(sweep_fx.h 的 lvq):LVGL 8 同值也會失效整個標記容器
-            lvq::pos(marks[shown], lside ? px - RS(108) : px - RS(14), py - RS(20));
+            if (ppi_sw) {
+              // PPI:標記停在最近一次被掃到的位置(ppi::apply),這裡只記下 slot 對到哪一架、現在外插到哪
+              bool added = false;
+              uint32_t hex = (i < (int) id(ac_hex).size()) ? id(ac_hex)[i] : 0;
+              int k = ppi::find_or_add(ppi::key(hex, id(ac_cs)[i]), pnow, &added);
+              ppi::g_ent1[shown] = (uint8_t) (k + 1);
+              ppi::g_cx[shown] = (int16_t) px;
+              ppi::g_cy[shown] = (int16_t) py;
+              // 剛打開 / 剛改半徑:圈內的飛機直接以已暗的亮度出現在目前位置,不必等一圈
+              if (added && ppi::g_need_seed) ppi::paint(k, px, py, pnow - sweepfx::g_period);
+            } else {
+              // 圖示中心對準位置(左置標籤時符號在容器右側)
+              // 以下 setter 一律「值有變才設」(sweep_fx.h 的 lvq):LVGL 8 同值也會失效整個標記容器
+              lvq::pos(marks[shown], lside ? px - RS(108) : px - RS(14), py - RS(20));
+            }
             lv_img_set_angle(imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
             bool selg = (!id(sel_cs_g).empty() && id(ac_cs)[i] == id(sel_cs_g));
             bool altc = id(alt_color_on);
@@ -2413,6 +2469,11 @@ interval:
             }
             if (atc) {
               lvq::show(imgs[shown], false);
+              // PPI 會把方塊改成較大的圓點、軌跡點放大當殘影:切回 ATC 時還原(值有變才設)
+              lvq::radius(sqs[shown], 0);
+              lvq::size(sqs[shown], RS(6), RS(6));
+              lvq::pos(sqs[shown], lside ? RS(105) : RS(11), RS(17));
+              for (int k = 0; k < 6; k++) lvq::size(trs[shown][k], RS(3), RS(3));
               lvq::show(sqs[shown], true);
               // 依高度上色時訊號延遲改成同色降亮度(黃色會跟 10~20k 那段撞色)
               uint32_t basecol = selg ? 0xFFFFFF
@@ -2460,6 +2521,31 @@ interval:
                 }
                 for (; d < 6; d++) lvq::show(trs[shown][d], false);
               }
+            } else if (ppi_act) {
+              // PPI:飛機圖示換成圓點(ATC 方塊改圓角),殘影用 ATC 軌跡點的前兩顆
+              uint32_t base = selg ? 0xFFFFFF : (altc ? altrgb : 0x00FF41);
+              lvq::show(imgs[shown], false);
+              lvq::show(vecs[shown], false);
+              // 6px 的 ATC 方塊壓在回波 / 地圖上太小:圓點 10px、殘影 7px(1024 版照 RS 放大),中心不變;
+              // 掃描線開著時圓點大小由 ppi::apply 依亮度決定(剛掃到脹到 14px 再縮回)
+              lvq::radius(sqs[shown], LV_RADIUS_CIRCLE);
+              lvq::show(sqs[shown], true);
+              for (int k = 0; k < 2; k++) {
+                lvq::size(trs[shown][k], RS(7), RS(7));
+                lvq::radius(trs[shown][k], LV_RADIUS_CIRCLE);
+              }
+              for (int k = 2; k < 6; k++) lvq::show(trs[shown][k], false);
+              if (ppi_sw) {
+                ppi::g_base[shown] = base;
+                ppi::g_sel[shown] = selg;
+                ppi::apply(shown, pnow);   // 位置 / 顯隱 / 亮度 / 殘影都照 paint 狀態
+              } else {                     // 掃描線關著:全亮、每秒跟著外插位置走、沒有殘影
+                lvq::size(sqs[shown], RS(10), RS(10));
+                lvq::pos(sqs[shown], RS(14) - RS(10) / 2, RS(20) - RS(10) / 2);
+                lvq::bg_color(sqs[shown], lv_color_hex(base));
+                for (int k = 0; k < 2; k++) lvq::show(trs[shown][k], false);
+              }
+              lvq::text_color(dbs[shown], lv_color_hex(!altc ? 0x9AE6B4 : (selg ? 0xFFFFFF : altrgb)));
             } else {
               lvq::show(imgs[shown], true);
               lvq::show(sqs[shown], false);
@@ -2485,7 +2571,7 @@ interval:
               snprintf(db, sizeof(db), "%s\n%03.0f %.0f", id(ac_cs)[i].c_str(),
                        id(ac_alt)[i] * 0.032808f, id(ac_vel)[i] * 1.9438f);
             }
-            if (!id(lbl_all_on) && !selg) {   // #34 FLT LABEL 關掉 → 只在選中的飛機顯示標籤:文字先留著,衝突判定後再決定清空或保留
+            if ((!id(lbl_all_on) || ppi_act) && !selg) {   // #34 FLT LABEL 關掉(或 PPI)→ 只在選中的飛機顯示標籤:文字先留著,衝突判定後再決定清空或保留
               strncpy(dbhid[shown], db, sizeof(dbhid[shown]) - 1);
               dbhid[shown][sizeof(dbhid[shown]) - 1] = 0;
             } else {
@@ -2498,7 +2584,7 @@ interval:
             if (bearing < 0) bearing += 360.0f;
             id(slot_angle)[shown] = bearing;
             id(slot_map)[shown] = i;
-            lvq::show(marks[shown], true);   // 已經顯示就不要再 clear(LVGL 8 會失效整個容器)
+            if (!ppi_sw) lvq::show(marks[shown], true);   // 已經顯示就不要再 clear(LVGL 8 會失效整個容器);PPI 由 ppi::apply 決定
             shown++;
           }
           // STCA:兩兩比對水平距離 < 5.5km 且高度差 < 300m → 衝突告警(紅色,選取中則紅白交替)
@@ -2542,7 +2628,9 @@ interval:
             for (int k = 0; k < 6; k++) lv_obj_add_flag(trs[i][k], LV_OBJ_FLAG_HIDDEN);
             id(slot_map)[i] = -1;
             if (id(slot_angle).size() == AC_SLOTS) id(slot_angle)[i] = -1.0f;
+            ppi::g_ent1[i] = 0;
           }
+          if (ppi_sw && shown > 0) ppi::g_need_seed = false;   // 這一批已經直接顯示;之後進圈的要等被掃到
           // #22 第二階段:選中航班的完整航跡(進入畫面以來)。從目前外插位置往回走,
           // 出了雷達圈就停(lv_line 不能斷段),再反轉成舊→新。點陣列必須 static:
           // LVGL 8 的 lv_line_set_points 只存指標,不複製
@@ -2571,10 +2659,28 @@ interval:
               // 目前位置(與飛機圖示同一套外插),讓航跡接到圖示上
               float rad = id(ac_trk)[si] * 3.14159265f / 180.0f;
               float vkm = id(ac_vel)[si] * dt / 1000.0f;
-              if (put((id(ac_lon)[si] - lon0) * 111.320f * coslat + vkm * sinf(rad),
-                      (id(ac_lat)[si] - lat0) * 110.574f + vkm * cosf(rad))) {
-                for (int k = t->n - 1; k >= 0; k--)
-                  if (!put((t->lon[k] - lon0) * 111.320f * coslat, (t->lat[k] - lat0) * 110.574f)) break;
+              float ce = (id(ac_lon)[si] - lon0) * 111.320f * coslat + vkm * sinf(rad);
+              float cn = (id(ac_lat)[si] - lat0) * 110.574f + vkm * cosf(rad);
+              // PPI:航跡接到光點(上次被掃到的位置)。比光點更前面的抓取點先跳過,
+              // 不然線會往前戳出去再折回光點
+              bool ahead = false;
+              if (ppi::g_on) {
+                int pi = ppi::find(ppi::key(id(ac_hex)[si], id(ac_cs)[si]));
+                if (pi >= 0 && ppi::g_tab[pi].n) {
+                  ce = (ppi::g_tab[pi].x[0] - RS(240)) * rng / (float) RADAR_R;
+                  cn = (RS(240) - ppi::g_tab[pi].y[0]) * rng / (float) RADAR_R;
+                  ahead = true;
+                }
+              }
+              if (put(ce, cn)) {
+                for (int k = t->n - 1; k >= 0; k--) {
+                  float te = (t->lon[k] - lon0) * 111.320f * coslat, tn = (t->lat[k] - lat0) * 110.574f;
+                  if (ahead) {
+                    if ((te - ce) * sinf(rad) + (tn - cn) * cosf(rad) > 0.0f) continue;
+                    ahead = false;
+                  }
+                  if (!put(te, tn)) break;
+                }
               }
               for (int a = 0, b = np - 1; a < b; a++, b--) std::swap(tp[a], tp[b]);
             }
@@ -2631,6 +2737,16 @@ interval:
             if (!sw)              crossed = false;
             else if (cur >= prev) crossed = (ang > prev && ang <= cur);
             else                  crossed = (ang > prev || ang <= cur);   // 跨 360
+            if (ppi::g_on) {
+              // PPI:掃到才把圓點搬到目前位置(上一個位置變殘影),不等下一個整秒,光點才會在掃描線下跳
+              int k = (int) ppi::g_ent1[i] - 1;
+              if (k < 0) continue;
+              if (crossed) ppi::paint(k, ppi::g_cx[i], ppi::g_cy[i], now);
+              if (!crossed && ppi::level(k, now) == sweepfx::g_lvl[i]) continue;
+              if (dark) { sweepfx::g_lvl[i] = ppi::level(k, now); continue; }   // 暗著:只記狀態,每秒迴圈會套上
+              ppi::apply(i, now);
+              continue;
+            }
             if (crossed) sweepfx::g_hit[i] = now ? now : 1;
             uint8_t lv = sweepfx::level(i, now);
             if (lv == sweepfx::g_lvl[i]) continue;

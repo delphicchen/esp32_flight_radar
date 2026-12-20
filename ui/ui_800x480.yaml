@@ -5428,7 +5428,7 @@ lvgl:
                   id: lbl_btn
                   x: 10
                   y: 160
-                  width: 282
+                  width: 138
                   height: 32
                   radius: 4
                   checkable: true
@@ -5444,6 +5444,35 @@ lvgl:
                         id(lbl_all_on) = lv_obj_has_state((lv_obj_t *) id(lbl_btn), LV_STATE_CHECKED);
                         lv_obj_set_style_text_color(id(lbl_btn_l),
                             lv_color_hex(id(lbl_all_on) ? 0x201200 : 0xE8A020), 0);
+              # PPI 模式(PLAN_PPI.md):一般畫面的飛機改成圓點,掃描線掃到才更新位置、亮起後淡出,留下殘影
+              - button:
+                  id: ppi_btn
+                  x: 154
+                  y: 160
+                  width: 138
+                  height: 32
+                  radius: 4
+                  checkable: true
+                  bg_color: 0x040C08
+                  border_width: 1
+                  border_color: 0xB07818
+                  checked: { bg_color: 0xE8A020, border_color: 0xE8A020 }
+                  widgets:
+                    - label: { id: ppi_btn_l, align: CENTER, text: "PPI", text_font: font_small, text_color: 0xE8A020 }
+                  on_click:
+                    - lambda: |-
+                        // 每秒更新航班時切換畫法(切換時 paint 狀態清空,圈內飛機直接以已暗的亮度出現)
+                        id(ppi_on) = lv_obj_has_state((lv_obj_t *) id(ppi_btn), LV_STATE_CHECKED);
+                        lv_obj_set_style_text_color(id(ppi_btn_l),
+                            lv_color_hex(id(ppi_on) ? 0x201200 : 0xE8A020), 0);
+                        // PPI 只畫在一般畫面:打開時若在 ATC 模式就順便退出(等同按一下工具列的 ATC 鈕)
+                        if (id(ppi_on) && id(atc_on)) {
+                          lv_obj_clear_state((lv_obj_t *) id(atc_btn), LV_STATE_CHECKED);
+                          id(atc_on) = false;
+                          lv_obj_set_style_text_color(id(atc_btn_l), lv_color_hex(0x00C060), 0);
+                          id(rebuild_base).execute();   // 底圖拿掉 ATC 靜態圖層
+                          id(atc_panel_sync).execute();
+                        }
               # #23 回波透明度:放開滑桿才重建底圖(拖曳中不重建,底圖重建很重)
               - label: { x: 10, y: 204, text: "ECHO", text_font: font_small, text_color: 0xE8A020 }
               - slider:

@@ -55,6 +55,7 @@ The JC8012P4A1 (not yet tested on hardware, issue #29) uses a GSL3680 touch cont
 
 - **Live flight radar** — up to 40 aircraft from adsb.lol, airplanes.live or OpenSky. 🆕 The sweep
   looks like a radar CRT: coastlines and range rings glow as it passes; one turn every 12 s (4.8 / 6 s selectable).
+  🆕 **PPI** (SYS → ATC CONF) goes fully retro: aircraft become dots that move only when the sweep paints them, then fade, leaving a dim trail.
 - **Tap an aircraft** for route, squawk, altitude, speed and type; tap the type for a to-scale
   silhouette and specs from an offline database.
 - **ATC mode and flight strips** — velocity vectors, trails, conflict alert; tap **▲** in the
@@ -105,6 +106,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 - **即時航班雷達** —— 從 adsb.lol、airplanes.live 或 OpenSky 取得最多 40 架航班。🆕 掃描線仿雷達 CRT:
   掃過時海岸線與距離環亮起再暗回去;預設 12 秒一圈(可改 4.8 / 6 秒)。
+  🆕 **PPI**(SYS → ATC CONF)更復古:飛機變成光點,掃描線掃到才更新位置,亮起後淡出,留下暗暗的殘影。
 - **點選航班**看起訖、squawk、高度、速度與機型;點機型看等比例輪廓與規格(離線資料庫)。
 - **ATC 模式與 flight strip** —— 速度向量、歷史軌跡、衝突警示;點右欄的 **▲** 打開依距離排序的 strip 列表,
   選中航班畫出完整航跡。飛機與 strip 依高度上色(可關閉)。**FLT LABEL**(SYS → ATC CONF,預設開)讓每架航班都顯示資料標籤;關掉則只在點選的航班顯示(衝突警示中的航班仍保留)。
@@ -142,6 +144,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 - **实时航班雷达** —— 从 adsb.lol、airplanes.live 或 OpenSky 获取最多 40 架航班。🆕 扫描线仿雷达 CRT:
   扫过时海岸线与距离环亮起再暗回去;默认 12 秒一圈(可改 4.8 / 6 秒)。
+  🆕 **PPI**(SYS → ATC CONF)更复古:飞机变成光点,扫描线扫到才更新位置,亮起后淡出,留下暗暗的残影。
 - **点选航班**看起讫、squawk、高度、速度与机型;点机型看等比例轮廓与规格(离线数据库)。
 - **ATC 模式与 flight strip** —— 速度矢量、历史轨迹、冲突警示;点右栏的 **▲** 打开按距离排序的 strip 列表,
   选中航班画出完整航迹。飞机与 strip 按高度上色(可关闭)。**FLT LABEL**(SYS → ATC CONF,默认开)让每架航班都显示数据标签;关掉则只在点选的航班显示(冲突警示中的航班仍保留)。

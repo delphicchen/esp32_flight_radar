@@ -1,0 +1,23 @@
+# PPI 模式示範(800x480):一般畫面 → SYS → ATC CONF → PPI 開 → 看一整圈:光點被掃到才跳、亮起後淡出、留下殘影
+# → 再關掉 PPI,循環回起點。
+#   tools/sim.sh --headless --fresh --script sim/demo/ppi.txt
+#   → sim/out/ppi-mode.mkv(約 90 秒,錄影跟真實時間同步);剪成 docs/ppi_mode.webp:tools/readme_anim.sh
+# 一定要 --fresh:腳本假設全新設定(PPI 關、ATC 關、掃描線 12 秒一圈)。航班是即時網路資料,半徑拉到 150km 才夠多。
+# 格式見 sim/sim_host.h 的 simscript。座標是 800x480 的螢幕像素(PPI 在 ATC CONF 第四列右半邊)。
+
+0 set Home Latitude = 22.6273
+0 set Home Longitude = 120.3014
+0 set Radar Range = 150
+
+# 等航班與地圖到齊再錄(第一筆航班有時 40 幾秒才到)
+62   rec start ppi-mode
++1.0 tap 759 170                 # SYS → 分頁列
++1.0 tap 717 218                 # ATC CONF
++1.3 tap 713 376                 # PPI 開
++1.2 tap 759 170                 # SYS 收起 → 飛機變光點(已暗),等掃描線一個一個點亮
++13  tap 759 170                 # 一整圈後:SYS
++1.0 tap 717 218                 # ATC CONF
++1.3 tap 713 376                 # PPI 關
++1.2 tap 759 170                 # SYS 收起 → 飛機圖示回來
++1.0 rec stop                    # 約 22 秒
++0.5 quit

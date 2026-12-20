@@ -1,7 +1,7 @@
 #pragma once
 // 電腦模擬器(PLAN_SIM.md)的板子層 C++:
 //   1. 時鐘:開機從 0 起算(同實機);錄影時改成「虛擬時間」,每畫完一格才往前推一格
-//   2. 假 WiFi:core/ui 的 lambda 直接呼叫 wifi::global_wifi_component,開機 4 秒後「已連線」
+//   2. 假 WiFi:core/ui 的 lambda 直接呼叫 wifi::global_wifi_component,開機 4 秒後「已連線」(在 sim/shim/esp_wifi.h)
 //   3. 截圖 / 錄影:包住 LVGL 的 flush_cb,把畫出來的像素抄進影子 framebuffer
 //      (跟 SDL 視窗無關,無視窗執行也照樣拿得到),再交給 ffmpeg 存 PNG / 影片
 //
@@ -83,21 +83,8 @@ extern "C" time_t __wrap_time(time_t *t) {
   return r;
 }
 
-namespace esphome {
-namespace wifi {
-struct SimWifi {
-  // 實機開機後要幾秒才連上 WiFi;「一開機就已連線」會讓開機排程(例如 600 秒一次的回波更新
-  // 第一次觸發)比實機多做一輪
-  bool is_connected() const { return millis() >= 4000; }
-  int8_t wifi_rssi() { return -52; }
-  std::string wifi_ssid() { return "SIMULATOR"; }
-  void save_wifi_sta(const std::string &, const std::string &) {}
-  void save_wifi_sta(const char *, const char *) {}
-};
-inline SimWifi g_sim_wifi;
-inline SimWifi *global_wifi_component = &g_sim_wifi;
-}  // namespace wifi
-}  // namespace esphome
+// 假 WiFi(開機 4 秒後「已連線」)在 sim/shim/esp_wifi.h:wifi_cfg.h 比這個檔案先被 include
+#include "esp_wifi.h"
 
 namespace simcap {
 static const char *const TAG = "sim";

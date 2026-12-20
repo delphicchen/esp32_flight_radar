@@ -3,6 +3,27 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.10] — 2026-12-20
+
+All seven S3 boards, and the P4 in `v1.6.10-p4`.
+
+### Added
+- **PPI mode (SYS → ATC CONF → PPI): a retro radar display.** Aircraft become dots that only move
+  when the sweep passes over them, flash and briefly swell like phosphor as they are painted, then fade to a dim glow that stays
+  until the next turn. The last two painted positions stay behind as dimmer dots, so you can see
+  which way each aircraft is heading. Only the aircraft you tap shows a label. It applies to the
+  normal view, so turning PPI on also leaves ATC mode (ATC itself is unchanged and PPI returns when
+  you leave it again); with RADAR SWEEP off the dots are steady and move every second.
+  It also redraws less: the aircraft no longer all move together once a second. Off by default.
+- **The usage guide has animated how-tos** (simulated screens), starting with FLT LABEL and PPI.
+
+### Changed
+- **FLT LABEL shares its ATC CONF row with PPI** (left half).
+
+### Fixed
+- **Desktop simulator builds again.** It stopped compiling in v1.6.7 when the NETWORK page started
+  using ESP-IDF's Wi-Fi API; the simulator now has a stand-in for it.
+
 ## [v1.6.9] — 2026-12-19
 
 All seven S3 boards, and the P4 in `v1.6.9-p4`.

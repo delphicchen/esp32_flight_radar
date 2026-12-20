@@ -203,6 +203,30 @@ they are, as on a real radar, which only sees land returns.
   4.8 s (airport radar, ASR), 6 s and 12 s. Web UI: *Sweep Period*.
 - **RADAR SWEEP** turns the sweep off; aircraft and the map then stay at steady brightness.
 
+## PPI mode
+
+**PPI** (**SYS → ATC CONF**, right of FLT LABEL) turns the normal view into an old plan-position
+indicator. Off by default; saved like the other ATC CONF toggles.
+
+![Simulated screen: SYS → ATC CONF → PPI turns the plane icons into dots; over one sweep turn each dot flashes as the beam passes, jumps to the aircraft's new position and fades, leaving a dim trail; PPI off brings the icons back](ppi_mode.webp)
+
+- Aircraft become **dots** instead of plane icons.
+- A dot **moves only when the sweep passes over it**: at that moment it jumps to the aircraft's
+  current position and flashes, swelling for a moment like phosphor, then shrinks back and fades to
+  a dim glow that stays until the next turn.
+  With the default 12 s turn, a jet at 150 km range jumps a few pixels each time.
+- The **last two painted positions** stay behind as dimmer dots, so the short trail shows which way
+  each aircraft is heading.
+- An aircraft that has just entered the range appears when the sweep first reaches it. Turning PPI
+  on, or changing the range or location, shows every aircraft at once (already faded).
+- Only the aircraft you tap shows a label; it fades and jumps like the others, while its details in
+  the right panel still update every second. Tap the dot where you see it.
+- Colours follow FL COLOR, and the selected aircraft is white.
+- PPI applies to the normal view only, so **turning PPI on also leaves ATC mode** if it was on.
+  If you turn ATC back on, it looks the same as before, and PPI returns when you leave ATC again.
+  With **RADAR SWEEP** off, the dots stay at full brightness and move every second, without the trail.
+- It also redraws less: the aircraft no longer all move together once a second.
+
 ## Colour by altitude
 
 With **FL COLOR** on (the default; **SYS → ATC CONF**, next to ROUTE) every aircraft is coloured by
@@ -242,6 +266,10 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 - **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (hardware info + remaining OpenSky API quota, or the active free source when on airplanes.live / adsb.lol) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
 - **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
 - **Colour by altitude (FL COLOR):** the sixth toggle in **ATC CONF**, beside ROUTE. Colours every aircraft and its flight strip by altitude; see [Colour by altitude](#colour-by-altitude). Saved to NVS.
+- **Label toggle (FLT LABEL):** the seventh toggle in **ATC CONF**, the left half of the row under ROUTE / FL COLOR (PPI is on the right). On (the default) every aircraft shows its data label; off, only the aircraft you tap keeps one (aircraft in a conflict alert keep theirs too), which declutters a busy sky. Saved to NVS.
+
+![Simulated screen: SYS → ATC CONF, FLT LABEL turned off so labels disappear and only the tapped aircraft shows one, then turned back on](flt_label.webp)
+
 - **Echo opacity (ECHO slider):** at the bottom of **ATC CONF**. Sets how strongly the rain echo covers the map, from 20% to 100% (default 100%, the original look). The map redraws when you let go of the slider. Saved to NVS.
 
 ## Screenshots to Home Assistant
@@ -531,6 +559,25 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
   **12 s / TURN** 可切換 4.8 秒(機場雷達 ASR)、6 秒、12 秒。網頁介面是 *Sweep Period*。
 - **RADAR SWEEP** 可關掉掃描線;關掉後飛機與地圖維持固定亮度。
 
+## PPI 模式
+
+**PPI**(**SYS → ATC CONF**,FLT LABEL 右邊)把一般畫面變成老式的平面位置顯示器(PPI)。預設關閉,
+跟其他 ATC CONF 開關一樣會存起來。
+
+![模擬畫面:SYS → ATC CONF → PPI 把飛機圖示換成光點;掃描線轉一圈,每個光點被掃到時閃一下、跳到飛機的新位置再淡出,留下暗暗的殘影;關掉 PPI 飛機圖示就回來](ppi_mode.webp)
+
+- 飛機從飛機圖示變成**光點**。
+- 光點**只在掃描線掃過時才移動**:掃到的那一刻跳到飛機目前的位置並閃一下,像磷光一樣稍微脹大,
+  接著縮回、淡成暗暗的光,一直留到下一圈。預設 12 秒一圈,150 km 半徑下噴射客機每次跳幾個像素。
+- **前兩次被掃到的位置**留下更暗的點,這條短短的殘影看得出每架飛機往哪飛。
+- 剛進入範圍的飛機,要等掃描線第一次掃到才出現。剛打開 PPI、改半徑或座標時,所有飛機會立刻
+  出現(已經是淡掉的亮度)。
+- 只有點選的那架顯示標籤;它也跟著淡出、跳格,右欄的資訊照樣每秒更新。點光點就是點飛機。
+- 顏色照 FL COLOR,選中的那架是白色。
+- PPI 只畫在一般畫面,所以**打開 PPI 時如果正在 ATC 模式,會自動退出 ATC**。之後再按 ATC 一樣能進去,
+  畫面跟以前相同;離開 ATC 後又回到 PPI。關掉 **RADAR SWEEP** 時,光點維持全亮、每秒移動,沒有殘影。
+- 重畫也比較少:飛機不再每秒一起搬一次。
+
 ## 依高度上色
 
 **FL COLOR** 開著時(預設開啟;**SYS → ATC CONF**,ROUTE 旁邊),飛機會依高度上色,一般畫面與 ATC 模式都適用,每 10,000 ft 一個顏色:
@@ -566,6 +613,10 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 - **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
 - **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`),逐架在背景向 [adsbdb.com](https://www.adsbdb.com/) 查詢並快取,同一呼號只查一次;查詢完成後幾秒內陸續浮現,adsbdb 查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
 - **依高度上色(FL COLOR)**:**ATC CONF** 的第六個開關,在 ROUTE 旁邊。依高度替飛機與 flight strip 上色,見[依高度上色](#依高度上色)。存 NVS。
+- **標籤開關(FLT LABEL)**:**ATC CONF** 的第七個開關,在 ROUTE / FL COLOR 下面那一列的左半邊(右半邊是 PPI)。亮著(預設)時每架飛機都顯示資料標籤;關掉後只有你點選的那架顯示標籤,進入衝突警告的飛機照樣保留標籤,航班一多畫面就清爽許多。存 NVS。
+
+![模擬畫面:SYS → ATC CONF 關閉 FLT LABEL 後標籤消失,只剩點選的那架有標籤,再打開即恢復](flt_label.webp)
+
 - **回波透明度(ECHO 滑桿)**:在 **ATC CONF** 最下方。調整雨區回波蓋在地圖上的濃淡,20%~100%(預設 100%,與原本相同)。放開滑桿時重畫底圖。存 NVS。
 
 ## 截圖存到 Home Assistant

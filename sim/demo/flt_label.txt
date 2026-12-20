@@ -1,0 +1,24 @@
+# FLT LABEL 示範(800x480):標籤全開 → SYS → ATC CONF → FLT LABEL 關 → 只剩點選的那架有標籤 → 再打開,循環回起點。
+#   tools/sim.sh --headless --fresh --script sim/demo/flt_label.txt
+#   → sim/out/flt-label.mkv(約 80 秒,錄影跟真實時間同步);剪成 docs/flt_label.webp:tools/readme_anim.sh
+# 一定要 --fresh:腳本假設全新設定(FLT LABEL 預設亮、ATC 關)。航班是即時網路資料,半徑拉到 150km 才有足夠標籤。
+# 格式見 sim/sim_host.h 的 simscript。座標是 800x480 的螢幕像素。
+
+0 set Home Latitude = 22.6273
+0 set Home Longitude = 120.3014
+0 set Radar Range = 150
+
+# 等航班與地圖到齊再錄(第一筆航班有時 40 幾秒才到)
+62   rec start flt-label
++1.5 tap 759 170                 # SYS → 分頁列
++1.0 tap 717 218                 # ATC CONF
++1.3 tap 569 376                 # FLT LABEL 關(第四列左半邊)
++1.2 tap 759 170                 # SYS 收起 → 標籤消失
++1.8 hook tap_plane              # 點一架 → 只有它有標籤
++2.4 hook tap_plane              # 再點同一架:取消選取
++1.0 tap 759 170                 # SYS
++1.0 tap 717 218                 # ATC CONF
++1.3 tap 569 376                 # FLT LABEL 開
++1.2 tap 759 170                 # SYS 收起 → 標籤回來
++1.3 rec stop                    # 約 15.5 秒
++0.5 quit
