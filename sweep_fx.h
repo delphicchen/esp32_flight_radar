@@ -11,6 +11,7 @@
 // 12 秒一圈每 3 秒碰到一次斜角,肉眼看得到週期性卡頓。切段後斜角時約 1.7 萬像素,而且各角度差不多。
 // 兩個分支共用(LVGL 8 / 9 的畫圖 API 不同,用 #if 分開)。
 #include <cmath>
+#include <string>
 
 // ---------------- lv_line 只失效自己的外接矩形 ----------------
 // lv_line 的物件大小是「物件原點到最遠的點」(lv_line.c GET_SELF_SIZE)。放在頁面原點、用頁面座標
@@ -78,6 +79,13 @@ inline void recolor_opa(lv_obj_t *o, lv_opa_t v) {
 inline void border(lv_obj_t *o, lv_color_t c, lv_coord_t w) {
   if (!ceq(lv_obj_get_style_border_color(o, LV_PART_MAIN), c)) lv_obj_set_style_border_color(o, c, 0);
   if (lv_obj_get_style_border_width(o, LV_PART_MAIN) != w) lv_obj_set_style_border_width(o, w, 0);
+}
+inline void size(lv_obj_t *o, lv_coord_t w, lv_coord_t h) {
+  if (lv_obj_get_style_width(o, LV_PART_MAIN) != w || lv_obj_get_style_height(o, LV_PART_MAIN) != h)
+    lv_obj_set_size(o, w, h);
+}
+inline void radius(lv_obj_t *o, lv_coord_t r) {
+  if (lv_obj_get_style_radius(o, LV_PART_MAIN) != r) lv_obj_set_style_radius(o, r, 0);
 }
 inline void line_color(lv_obj_t *o, lv_color_t c) {
   if (!ceq(lv_obj_get_style_line_color(o, LV_PART_MAIN), c)) lv_obj_set_style_line_color(o, c, 0);
@@ -189,6 +197,134 @@ inline void update(float ang) { g_ang = ang; }
 inline void show(bool) {}
 
 }  // namespace sweepfx
+
+// ---------------- PPI 模式(SYS → ATC CONF → PPI,見 PLAN_PPI.md)----------------
+// 一般雷達畫面改成老式 PPI:目標是圓點(借用 ATC 方塊 sqN),只有被掃描線掃到時才更新位置(paint),
+// 閃白後衰減到底線亮度,留到下一圈;前兩次 paint 的位置留下更暗的殘影(借用 ATC 軌跡點 trN_0/1),
+// 圓點沒有機頭,靠殘影看出飛行方向。順便省掉「每秒 40 架一起搬」的重畫尖峰。
+// slot 會隨資料重排換成別架,paint 狀態要依 ICAO hex 存在表格裡,每秒把 slot 對到表格(g_ent1)。
+namespace ppi {
+static const int N = 64;                          // 圈內最多 40 架(AC_SLOTS),留點餘裕給進出圈的
+static const float FLOOR = 0.45f;                 // 衰減後停住的亮度(下一圈前都看得到;30% 壓在回波上看不見)
+static const float FLOOR_SEL = 0.75f;             // 選中的那架停得亮一點
+static const float GHOST[2] = {0.30f, 0.17f};     // 殘影:上一圈、上上圈
+struct Tgt {
+  uint32_t key = 0;                               // 0 = 空槽,見 key()
+  uint32_t t = 0;                                 // 最近一次 paint 的 millis
+  uint32_t seen = 0;                              // 最近一次在圈內的 millis(表格滿了換掉最舊的)
+  int16_t x[3] = {0, 0, 0}, y[3] = {0, 0, 0};     // paint 位置(頁面座標,0 = 最新)
+  uint8_t n = 0;                                  // 有幾筆 paint(0 = 還沒被掃到)
+};
+inline Tgt g_tab[N];
+inline uint8_t g_ent1[AC_SLOTS] = {0};            // slot → 表格索引 + 1(0 = 沒有)
+inline int16_t g_cx[AC_SLOTS] = {0}, g_cy[AC_SLOTS] = {0};   // slot 目前的外插位置(每秒迴圈算)
+inline uint32_t g_base[AC_SLOTS] = {0};           // slot 的底色(依高度 / 選中),每秒迴圈給
+inline bool g_sel[AC_SLOTS] = {false};            // slot 是選中的那架
+inline bool g_on = false;                         // PPI 生效中 = ppi_on && 非 ATC && 掃描線開
+inline bool g_need_seed = true;                   // 剛清空:下一批飛機直接以已暗的亮度出現在目前位置
+inline lv_obj_t *g_mark[AC_SLOTS] = {nullptr}, *g_dot[AC_SLOTS] = {nullptr}, *g_gh[AC_SLOTS][2] = {{nullptr}};
+inline lv_coord_t g_offx = 0, g_offy = 0;         // 標記容器左上角 → 圓點中心
+inline lv_coord_t g_dd = 10, g_dbloom = 4;        // 圓點直徑、剛被掃到時多脹幾 px(1024 版由每秒迴圈用 RS 換算)
+
+inline uint32_t key(uint32_t hex, const std::string &cs) {
+  if (hex) return (hex & 0xFFFFFF) | 0x1000000u;
+  uint32_t h = 2166136261u;                       // 沒有 hex 的少數資料 → 用呼號(FNV-1a)
+  for (char c : cs) h = (h ^ (uint8_t) c) * 16777619u;
+  return h | 0x2000000u;
+}
+inline void clear() {
+  for (auto &e : g_tab) e = Tgt();
+  for (auto &s : g_ent1) s = 0;
+  g_need_seed = true;
+}
+inline int find(uint32_t k) {
+  for (int i = 0; i < N; i++)
+    if (g_tab[i].key == k) return i;
+  return -1;
+}
+inline int find_or_add(uint32_t k, uint32_t now, bool *added) {
+  int fr = -1, old = -1;
+  for (int i = 0; i < N; i++) {
+    if (g_tab[i].key == k) { g_tab[i].seen = now; *added = false; return i; }
+    if (!g_tab[i].key) { if (fr < 0) fr = i; }
+    else if (old < 0 || (int32_t) (g_tab[i].seen - g_tab[old].seen) < 0) old = i;
+  }
+  // 滿了換掉最久沒出現的:這一輪已對到 slot 的都是 seen = now,最多 40 筆,換不到它們
+  int i = fr >= 0 ? fr : old;
+  g_tab[i] = Tgt();
+  g_tab[i].key = k;
+  g_tab[i].seen = now;
+  *added = true;
+  return i;
+}
+inline void paint(int i, int16_t x, int16_t y, uint32_t t) {
+  Tgt &e = g_tab[i];
+  for (int j = 2; j > 0; j--) { e.x[j] = e.x[j - 1]; e.y[j] = e.y[j - 1]; }
+  e.x[0] = x;
+  e.y[0] = y;
+  e.t = t;
+  if (e.n < 3) e.n++;
+}
+// 亮度階 0~20:20 = 剛被掃到,之後指數衰減(τ = 1/6 圈,約 0.6 圈降到 0 階 = 底線亮度)
+inline uint8_t level(int i, uint32_t now) {
+  const Tgt &e = g_tab[i];
+  if (!e.n) return 0;
+  float u = (float) (now - e.t) / (float) sweepfx::g_period;   // 經過幾圈
+  if (u >= 1.0f) return 0;
+  return (uint8_t) lroundf(20.0f * expf(-6.0f * u));
+}
+// 底色 × 亮度(底線~1);剛掃到的一瞬間往冷白混(同飛機圖示的 P7 閃光)
+inline lv_color_t color(uint32_t base, uint8_t lvl, bool sel) {
+  float g = lvl / 20.0f;
+  float f = sel ? FLOOR_SEL : FLOOR;
+  float b = f + (1.0f - f) * g;
+  float w = g * g * g * g;
+  auto ch = [&](int sh, float white) {
+    float c = (float) ((base >> sh) & 0xFF) * b;
+    return (uint8_t) lroundf(c + (white - c) * w);
+  };
+  return lv_color_make(ch(16, 232.0f), ch(8, 255.0f), ch(0, 255.0f));
+}
+inline lv_color_t scaled(uint32_t base, float b) {
+  return lv_color_make((uint8_t) (((base >> 16) & 0xFF) * b), (uint8_t) (((base >> 8) & 0xFF) * b),
+                       (uint8_t) ((base & 0xFF) * b));
+}
+// 圓點直徑:剛被掃到時脹大(磷光暈開),跟亮度一起縮回;只取偶數 px,中心才不會一格一格晃
+inline lv_coord_t diam(uint8_t lvl) {
+  float g = lvl / 20.0f;
+  return g_dd + 2 * (lv_coord_t) lroundf(g_dbloom * 0.5f * g * g);
+}
+// 把 slot 的 paint 狀態套到 LVGL 物件(一律值有變才設):圓點位置 / 顯隱、亮度色 / 大小、殘影
+inline void apply(int s, uint32_t now) {
+  int i = (int) g_ent1[s] - 1;
+  if (i < 0 || !g_mark[s]) return;
+  const Tgt &e = g_tab[i];
+  if (!e.n) {                                     // 還沒被掃到:真雷達上看不到
+    lvq::show(g_mark[s], false);
+    for (auto *g : g_gh[s]) lvq::show(g, false);
+    return;
+  }
+  lvq::pos(g_mark[s], e.x[0] - g_offx, e.y[0] - g_offy);
+  uint8_t lv = level(i, now);
+  sweepfx::g_lvl[s] = lv;
+  lvq::bg_color(g_dot[s], color(g_base[s], lv, g_sel[s]));
+  lv_coord_t d = diam(lv);
+  lvq::size(g_dot[s], d, d);
+  lvq::pos(g_dot[s], g_offx - d / 2, g_offy - d / 2);
+  lvq::show(g_mark[s], true);
+  for (int j = 0; j < 2; j++) {
+    lv_obj_t *g = g_gh[s][j];
+    if (j + 1 < e.n) {
+      lv_coord_t hw = lv_obj_get_width(g) / 2;
+      lvq::pos(g, e.x[j + 1] - hw, e.y[j + 1] - hw);
+      lvq::bg_color(g, scaled(g_base[s], GHOST[j]));
+      lvq::show(g, true);
+    } else {
+      lvq::show(g, false);
+    }
+  }
+}
+}  // namespace ppi
 
 // ---------------- 雷達畫布上的掃描效果(單一物件)----------------
 // 國界 / 省界 / 縣市界不亮(台灣圖磚的縣市界在圖資版次 1 改標成種類 3,見 map_tiles.h 的 MAPS_REV)。

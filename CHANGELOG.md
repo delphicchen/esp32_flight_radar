@@ -3,6 +3,22 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.10-p4] — 2026-12-20
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same change as the S3's v1.6.10.
+
+### Added
+- **PPI mode (SYS → ATC CONF → PPI): a retro radar display.** Aircraft become dots that only move
+  when the sweep passes over them, flash and briefly swell like phosphor as they are painted, then fade to a dim glow that stays
+  until the next turn. The last two painted positions stay behind as dimmer dots, so you can see
+  which way each aircraft is heading. Only the aircraft you tap shows a label. It applies to the
+  normal view, so turning PPI on also leaves ATC mode (ATC itself is unchanged and PPI returns when
+  you leave it again); with RADAR SWEEP off the dots are steady and move every second.
+  It also redraws less: the aircraft no longer all move together once a second. Off by default.
+
+### Changed
+- **FLT LABEL shares its ATC CONF row with PPI** (left half).
+
 ## [v1.6.9-p4] — 2026-12-19
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same change as the S3's v1.6.9.
