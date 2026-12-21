@@ -3,6 +3,19 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.11] — 2026-12-22
+
+All seven S3 boards, and the P4 in `v1.6.11-p4`.
+
+### Changed
+- **Aircraft markers no longer all move in the same frame.** They used to be repositioned together
+  once a second, which made that frame several times slower than the rest and showed up as a
+  small hitch in the sweep every second; when new data arrived the batch could also overflow
+  LVGL's redraw list and force a full-screen redraw. Markers now update in four groups, one every
+  250 ms, so each still moves once a second. Each aircraft also keeps its marker slot while it
+  stays in range, so one aircraft leaving no longer shuffles every marker after it. New aircraft,
+  and any change of mode, range, location or selection, still update at once.
+
 ## [v1.6.10] — 2026-12-20
 
 All seven S3 boards, and the P4 in `v1.6.10-p4`.
