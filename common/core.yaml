@@ -1954,6 +1954,32 @@ interval:
                                               (int) id(poll_interval).state,
                                               (int) id(poll_interval_alt).state,
                                               cooling);
+          // 手選的免費來源因每日額度用完或 403 而暫停:狀態列說明何時恢復,不然畫面只是沒有飛機
+          {
+            static char last_lim[32] = "";
+            static const char *const NM[] = {"", "A.LIVE", "ADSB.LOL", "ADSB.FI"};
+            const int fs = id(data_src);
+            const uint32_t left = (fs >= 1 && fs <= 3) ? radar_bg::v2_hold_left(fs) : 0;
+            if (left > 0) {
+              char lb[32];
+              auto t = id(rtc_time).now();
+              if (radar_bg::g_v2_why[fs] == 2) {
+                snprintf(lb, sizeof(lb), "%s REFUSED (403)", NM[fs]);
+              } else if (t.is_valid()) {
+                const uint32_t s = t.hour * 3600 + t.minute * 60 + t.second + left + 59;
+                snprintf(lb, sizeof(lb), "%s LIMIT TIL %02u:%02u", NM[fs],
+                         (unsigned) (s / 3600 % 24), (unsigned) (s / 60 % 60));
+              } else {
+                snprintf(lb, sizeof(lb), "%s LIMIT %uMIN", NM[fs], (unsigned) ((left + 59) / 60));
+              }
+              if (strcmp(lb, last_lim) != 0) {
+                strcpy(last_lim, lb);
+                lv_label_set_text(id(status_label), lb);
+              }
+            } else {
+              last_lim[0] = 0;
+            }
+          }
           if (id(poll_tick) >= itv) {
             if (wifi::global_wifi_component->is_connected() &&
                 (id(backlight).current_values.is_on() || id(poll_when_off))) {   // 背光關=暫停抓取(可設定例外)

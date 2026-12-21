@@ -3,6 +3,21 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.12-p4] — 2026-12-22
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same fix as the S3's v1.6.12.
+
+### Fixed
+- **After adsb.lol's daily limit, the board now waits for the reset instead of retrying all day.**
+  adsb.lol allows each home IP 500 requests a day, about two hours of polling every 15 s. The P4
+  already skipped a source while it cooled down, but once the limit ran out it kept retrying every
+  10–16 minutes, and refused requests count against the limit too. When adsb.lol says how long until
+  its limit resets (`x-ratelimit-reset`), the board now waits until then, and if you picked that source
+  by hand in SRC the status bar shows `ADSB.LOL LIMIT TIL hh:mm`, so an empty radar is explained. A 403
+  (airplanes.live has refused its public API since August) backs off the same way and shows
+  `A.LIVE REFUSED (403)`. The backoff cap is now really 10 minutes (it reached 16). Thanks to dumdumbee
+  for the log (Discussion #18).
+
 ## [v1.6.11-p4] — 2026-12-22
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same aircraft-marker change as the S3's
