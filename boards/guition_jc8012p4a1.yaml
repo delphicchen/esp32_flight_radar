@@ -37,12 +37,12 @@ esphome:
       # 沒有 RADAR_SD_EXT:這塊板的 TF 卡腳位沒有可靠來源,先不做 SD(截圖走 HTTP :8081)
       # 沒有 RADAR_LOCAL_SPK:喇叭/codec 接線未知,鬧鐘目標只有 HA 媒體播放器
 
-# ---- 本地覆寫元件:GSL3680 觸控(ESPHome 2026.6.5 沒有內建)----
+# ---- 本地覆寫元件:GSL3680 觸控(ESPHome 2026.6.5 沒有內建);mipi_dsi 見 7B 板檔(#32)----
 external_components:
   - source:
       type: local
       path: components
-    components: [gsl3680]
+    components: [gsl3680, mipi_dsi]
 
 esp32:
   variant: esp32p4
@@ -72,6 +72,7 @@ esp32:
       CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
       CONFIG_MBEDTLS_DYNAMIC_BUFFER: "y"
       CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN: "y"
+      CONFIG_LCD_DSI_ISR_CACHE_SAFE: "y"   # #32:寫 flash 時畫面不斷(要配合 components/mipi_dsi)
       # The ECDSA peripheral only works on rev >= 3.0. On older chips every TLS signature check
       # tries it, logs "ECDSA peripheral not supported on this chip revision" (ESPHome 2026.12)
       # and then falls back to software, so go straight to software there.

@@ -118,6 +118,7 @@ extern "C" {
 
 namespace radar_bg {
 
+
 struct AcInfo {
   float lat, lon, trk, vel, alt, vr, dist;
   uint32_t lc;   // last_contact (epoch 秒),ATC 模式判斷訊號延遲用
@@ -152,6 +153,7 @@ inline std::vector<AcInfo> g_result;
 inline volatile bool g_states_ready = false;
 inline std::string g_route;
 inline volatile bool g_route_ready = false;
+inline uint8_t g_echo_opa = 100;           // 回波透明度 20~100%,合成時乘上每格 alpha(#23)
 inline uint8_t *g_echo_buf = nullptr;    // 離屏合成緩衝 456*456*3 (PSRAM)
 inline volatile bool g_echo_ready = false;   // true=g_echo_buf 有整幀待主迴圈換上
 inline volatile bool g_echo_retry = false;   // true=回波請求被丟掉/失敗,主迴圈稍後重排(換比例尺後常撞到佇列滿)
@@ -2184,6 +2186,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     // 逐通道取亮者(RGB565 三個欄位各自比)。暗底色幾乎不影響回波,亮黃輪廓則穿透出來;
     // 反鋸齒邊緣較暗,取亮者不會在雨區留下黑邊。快取配置失敗就維持舊行為。
     const uint16_t *outl = (map_show && cache) ? (const uint16_t *) (const void *) cache : nullptr;
+    const uint16_t eopa = radar_bg::g_echo_opa;   // 使用者設的回波透明度(%)
     for (int y = 0; y < RADAR_CANVAS; y++) {
       const int xa = radar_bg::g_echo_x0[y], xb = radar_bg::g_echo_x1[y];
       if (xa > xb) continue;   // 整列無降雨:一次 PSRAM 讀取都不必
@@ -2192,7 +2195,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       for (int x = xa; x <= xb; x++, sp += 3, dst++) {
         if (sp[2] < 8) continue;   // 區段內的空隙,保留底圖
         uint16_t fg = (uint16_t) sp[0] | ((uint16_t) sp[1] << 8);
-        uint16_t m = lv_color_16_16_mix(fg, *dst, sp[2]);
+        uint16_t m = lv_color_16_16_mix(fg, *dst, (lv_opa_t) (sp[2] * eopa / 100));
         if (outl) {
           const uint16_t o = outl[(size_t) y * RADAR_CANVAS + x];
           m = (uint16_t) (std::max<uint16_t>(m & 0xF800, o & 0xF800) |
@@ -2982,7 +2985,13 @@ inline void radar_show_sysinfo(lv_obj_t *cs, lv_obj_t *route, lv_obj_t *sq,
                                lv_obj_t *l4, int rssi) {
   char b[48];
   lv_label_set_text(cs, "SYSTEM");
-  snprintf(b, sizeof(b), "ESP32-S3 %uMHz   RSSI %d",
+  // 晶片名稱依編譯目標(這一行原本寫死 ESP32-S3,P4 板也照印)
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+  static const char CHIP[] = "ESP32-P4";
+#else
+  static const char CHIP[] = "ESP32-S3";
+#endif
+  snprintf(b, sizeof(b), "%s %uMHz   RSSI %d", CHIP,
            (unsigned) esp_rom_get_cpu_ticks_per_us(), rssi);
   lv_label_set_text(route, b);
   // 地圖狀態:**這是使用者唯一看得到它的地方**。Guition 那塊板的 I2C 佔用

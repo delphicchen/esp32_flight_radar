@@ -56,7 +56,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [storage, sd_storage]
+    components: [storage, sd_storage, mipi_dsi]   # mipi_dsi:#32,配合下面的 CONFIG_LCD_DSI_ISR_CACHE_SAFE
 
 esp32:
   board: esp32-p4-evboard
@@ -102,6 +102,11 @@ esp32:
       CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
       CONFIG_MBEDTLS_DYNAMIC_BUFFER: "y"
       CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN: "y"
+      # #32 閃屏:寫 flash(存地圖、OTA、存設定)時兩核 cache 關閉約 100ms,DPI 每幀重啟 DMA 的
+      # DW-GDMA 中斷跑不了 → 約 6 幀送保留色(藍綠/白閃)。CACHE_SAFE 讓這個中斷在 cache 關閉時照跑
+      # (2026-12-22 7B 實測:存地圖時掉幀 110ms → 0)。回呼都要在 IRAM,所以 mipi_dsi 用
+      # components/ 裡的覆寫版。CONFIG_DMA2D_OPERATION_FUNC_IN_IRAM 試過,沒有效果。
+      CONFIG_LCD_DSI_ISR_CACHE_SAFE: "y"
 
 psram:
   mode: hex        # ESP32-P4 only supports HEX-mode PSRAM

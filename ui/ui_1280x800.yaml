@@ -5311,9 +5311,9 @@ lvgl:
               - button:
                   id: asp_btn
                   x: 16
-                  y: 90
+                  y: 74
                   width: 221
-                  height: 70
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5331,9 +5331,9 @@ lvgl:
               - button:
                   id: rwy_btn
                   x: 246
-                  y: 90
+                  y: 74
                   width: 221
-                  height: 70
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5351,9 +5351,9 @@ lvgl:
               - button:
                   id: apt_btn
                   x: 16
-                  y: 179
+                  y: 134
                   width: 221
-                  height: 70
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5371,9 +5371,9 @@ lvgl:
               - button:
                   id: fix_btn
                   x: 246
-                  y: 179
+                  y: 134
                   width: 221
-                  height: 70
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5391,9 +5391,9 @@ lvgl:
               - button:
                   id: route_btn
                   x: 16
-                  y: 259
+                  y: 195
                   width: 221
-                  height: 54
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5412,9 +5412,9 @@ lvgl:
               - button:
                   id: altc_btn
                   x: 246
-                  y: 259
+                  y: 195
                   width: 221
-                  height: 54
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5434,9 +5434,9 @@ lvgl:
               - button:
                   id: lbl_btn
                   x: 16
-                  y: 323
+                  y: 256
                   width: 221
-                  height: 54
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5455,9 +5455,9 @@ lvgl:
               - button:
                   id: ppi_btn
                   x: 246
-                  y: 323
+                  y: 256
                   width: 221
-                  height: 54
+                  height: 51
                   radius: 6
                   checkable: true
                   bg_color: 0x040C08
@@ -5480,6 +5480,35 @@ lvgl:
                           id(rebuild_base).execute();   // 底圖拿掉 ATC 靜態圖層
                           id(atc_panel_sync).execute();
                         }
+              # #23 回波透明度:放開滑桿才重建底圖(拖曳中不重建,底圖重建很重)
+              - label: { x: 16, y: 326, text: "ECHO", text_font: font_small, text_color: 0xE8A020 }
+              - slider:
+                  id: echo_opa_slider
+                  x: 134
+                  y: 342
+                  width: 314
+                  height: 16
+                  min_value: 20
+                  max_value: 100
+                  value: 100
+                  bg_color: 0x241A08
+                  bg_opa: COVER
+                  radius: 8
+                  indicator:
+                    bg_color: 0xB07818
+                  knob:
+                    bg_color: 0xE8A020
+                    radius: 13
+                    pad_all: 6
+                  on_release:
+                    - lambda: |-
+                        id(echo_opa) = lv_slider_get_value((lv_obj_t *) id(echo_opa_slider));
+                        radar_bg::g_echo_opa = (uint8_t) id(echo_opa);
+                    - if:
+                        condition:
+                          lambda: 'return id(echo_on);'
+                        then:
+                          - script.execute: rebuild_base
 
         # ===== SYS 面板分頁列(SYS 開啟時顯示;蓋住底下的標題列)=====
         - obj:

@@ -85,6 +85,9 @@ esphome:
               id(maps_key) = k;
             }
           }
+          // 回波透明度(#23):在重建底圖前交給合成程式
+          id(echo_opa) = std::max(20, std::min(100, id(echo_opa)));
+          radar_bg::g_echo_opa = (uint8_t) id(echo_opa);
           // 開機重建底圖(map_on/echo_on 已自 NVS 還原),同時蓋掉 PSRAM 未初始化雜訊
           // 下拉選單:字型無 FontAwesome 箭頭字形(U+F078),移除符號免警告
           LvDropdownType *dds[3] = { id(tz_dd), id(src_dd), id(unit_dd) };
@@ -303,6 +306,8 @@ esphome:
             // 右緣 SYS/PWR 略擴熱區,減輕邊緣觸控偏差(不拉伸全局 calibration)
             lv_obj_set_ext_click_area((lv_obj_t *) id(info_btn), 12);
             lv_obj_set_ext_click_area((lv_obj_t *) id(pwr_btn), 8);
+            // ECHO 滑桿軌只有 10px 高,放大熱區(滑桿在 atc_panel 內,離 SYS/ATC 鈕與其他鈕都夠遠)
+            lv_obj_set_ext_click_area((lv_obj_t *) id(echo_opa_slider), 12);
             // 鬧鐘響鈴覆蓋層再壓在工具列之上(否則響鈴時 MAP…SYS 會蓋住它)
             lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
@@ -323,6 +328,8 @@ esphome:
               lv_obj_set_style_text_color(l.lbl, lv_color_hex(0x201200), 0);   // amber 反白
             }
           }
+          // 回波透明度:還原滑桿位置(數值已在開機第一段交給合成程式)
+          lv_slider_set_value((lv_obj_t *) id(echo_opa_slider), id(echo_opa), LV_ANIM_OFF);
           if (id(poll_when_off)) {
             lv_obj_add_state((lv_obj_t *) id(poff_btn), LV_STATE_CHECKED);
             lv_obj_set_style_text_color(id(poff_btn_l), lv_color_hex(0x04180C), 0);
@@ -1041,6 +1048,7 @@ globals:
   - { id: atc_apt_on, type: bool, restore_value: true, initial_value: 'true' }   # 機場
   - { id: atc_fix_on, type: bool, restore_value: true, initial_value: 'true' }   # 導航點
   - { id: atc_route_on, type: bool, restore_value: true, initial_value: 'false' }  # 標籤起訖站行(逐架查 adsbdb)
+  - { id: echo_opa, type: int, restore_value: true, initial_value: '100' }       # 回波透明度 20~100%(ATC CONF 滑桿,#23)
   - { id: tz_sel, type: int, restore_value: true, initial_value: '0' }             # 時區下拉選擇(index，對齊 tz_posix)
   - { id: tz_auto, type: std::string, restore_value: true, max_restore_data_length: 48 }   # AUTO 上次查到的 POSIX TZ(開機不必等網路)
   # 夜間模式(背光無 PWM 的板子用):100=不暗化 5=最暗;night_ov 為 LVGL top layer 遮罩
@@ -2287,6 +2295,12 @@ interval:
               id(show_weather).execute();   // 未選機:面板顯示在地天氣
           }
       # 航班點外插移動(每秒,依航向+地速推算目前位置)
+      # #22 列表模式 → 每秒重排 strip(距離、高度會變);延後 300ms,避開上面航機更新那一輪重繪
+      - delay: 300ms
+      - lambda: 'if (id(list_on)) id(strips_update).execute();'
+  # 航班標記:每 250ms 一次、4 個相位輪流,每格每秒仍更新一次(PLAN_STAGGER.md)
+  - interval: 250ms
+    then:
       - lambda: |-
           lv_obj_t *marks[AC_SLOTS] = {
             id(ac0), id(ac1), id(ac2), id(ac3), id(ac4), id(ac5), id(ac6), id(ac7),
@@ -2372,7 +2386,7 @@ interval:
           float coslat = cosf(lat0 * 3.14159265f / 180.0f);
           float dt = (id(fetch_ms) > 0) ? (millis() - id(fetch_ms)) / 1000.0f : 0.0f;
           if (dt > 180.0f) dt = 180.0f;   // 資料太舊就不再外插
-          int n = id(ac_lat).size(), shown = 0;
+          int n = id(ac_lat).size(), nshown = 0;
           // PPI 模式(PLAN_PPI.md):只在一般畫面生效;掃描線關掉時改成每秒跟著走的全亮圓點
           const bool ppi_act = id(ppi_on) && !atc;
           const bool ppi_sw = ppi_act && id(sweep_on);
@@ -2421,14 +2435,90 @@ interval:
           float earr[AC_SLOTS], noarr[AC_SLOTS];
           bool selarr[AC_SLOTS];
           static char dbhid[AC_SLOTS][48];   // #34 FLT LABEL 暫存未選中飛機的標籤文字(ATC 衝突告警者保留)
-          for (int i = 0; i < n && shown < AC_SLOTS; i++) {
+          // ---- 分散更新(PLAN_STAGGER.md)----
+          // 每 250ms 跑一次,4 個相位輪流:格位 k 只在 k % 4 == 相位 時更新畫面,每格每秒仍更新一次。
+          // 原本 40 個標記擠在同一幀一起動,那一幀比平常慢 2~3 倍(每秒頓一下);每 15 秒新資料時
+          // 失效區超過上限、LVGL 退回整屏重畫。格位改成依飛機身分固定:一架飛出圈外不會讓後面
+          // 每一格都換成別架而全部重畫。新進來的飛機、或模式 / 設定 / 選取改變時立刻全部更新。
+          static uint8_t s_phase = 0;
+          const uint8_t phase = s_phase;
+          s_phase = (uint8_t) ((s_phase + 1) & 3);
+          bool force;
+          {
+            uint32_t sig = 2166136261u;
+            auto mix = [&](uint32_t v) { sig = (sig ^ v) * 16777619u; };
+            mix(atc); mix(ppi_act); mix(ppi_sw); mix(id(sweep_on)); mix(id(alt_color_on));
+            mix(id(lbl_all_on)); mix(id(atc_route_on));
+            uint32_t f;
+            memcpy(&f, &rng, 4); mix(f);
+            memcpy(&f, &lat0, 4); mix(f);
+            memcpy(&f, &lon0, 4); mix(f);
+            for (char ch : id(sel_cs_g)) mix((uint8_t) ch);
+            static uint32_t s_sig = 0;
+            force = (sig != s_sig);
+            s_sig = sig;
+          }
+          static uint32_t s_key[AC_SLOTS] = {0};   // 各格位目前是哪一架(ppi::key),0 = 空
+          int slot_i[AC_SLOTS];                     // 格位 → 資料索引,-1 = 沒有
+          bool used[AC_SLOTS], upd[AC_SLOTS], fresh[AC_SLOTS];
+          for (int k = 0; k < AC_SLOTS; k++) { slot_i[k] = -1; used[k] = upd[k] = fresh[k] = false; }
+          {
+            int pend[2 * AC_SLOTS];
+            uint32_t pkey[2 * AC_SLOTS];
+            int npend = 0;
+            for (int i = 0; i < n; i++) {
+              float rad = id(ac_trk)[i] * 3.14159265f / 180.0f;
+              float vkm = id(ac_vel)[i] * dt / 1000.0f;
+              float e  = (id(ac_lon)[i] - lon0) * 111.320f * coslat + vkm * sinf(rad);
+              float no = (id(ac_lat)[i] - lat0) * 110.574f          + vkm * cosf(rad);
+              if (e * e + no * no > rng * rng) continue;
+              uint32_t hex = (i < (int) id(ac_hex).size()) ? id(ac_hex)[i] : 0;
+              uint32_t key = ppi::key(hex, id(ac_cs)[i]);
+              int k = 0;
+              while (k < AC_SLOTS && !(s_key[k] == key && slot_i[k] < 0)) k++;
+              if (k < AC_SLOTS) slot_i[k] = i;   // 已經在畫面上:留在原格
+              else if (npend < 2 * AC_SLOTS) { pend[npend] = i; pkey[npend] = key; npend++; }
+            }
+            for (int k = 0; k < AC_SLOTS; k++) if (slot_i[k] < 0) s_key[k] = 0;   // 上次那架不在了
+            for (int q = 0, k = 0; q < npend; q++) {   // 新進來的補空格(滿 40 格時畫面上的優先)
+              while (k < AC_SLOTS && slot_i[k] >= 0) k++;
+              if (k >= AC_SLOTS) break;
+              slot_i[k] = pend[q]; s_key[k] = pkey[q]; fresh[k] = true;
+            }
+          }
+          for (int shown = 0; shown < AC_SLOTS; shown++) {   // shown = 格位編號
+            const int i = slot_i[shown];
+            if (i < 0) continue;
+            used[shown] = true;
+            const bool up = force || fresh[shown] || (shown & 3) == phase;   // 這次輪到更新畫面
+            upd[shown] = up;
             float rad = id(ac_trk)[i] * 3.14159265f / 180.0f;
             float vkm = id(ac_vel)[i] * dt / 1000.0f;
             float e  = (id(ac_lon)[i] - lon0) * 111.320f * coslat + vkm * sinf(rad);
             float no = (id(ac_lat)[i] - lat0) * 110.574f          + vkm * cosf(rad);
-            if (e * e + no * no > rng * rng) continue;
             int px = RS(240) + (int) (e / rng * (float) RADAR_R);
             int py = RS(240) - (int) (no / rng * (float) RADAR_R);
+            bool selg = (!id(sel_cs_g).empty() && id(ac_cs)[i] == id(sel_cs_g));
+            earr[shown] = e; noarr[shown] = no; selarr[shown] = selg;
+            if (id(slot_angle).size() != AC_SLOTS) id(slot_angle).assign(AC_SLOTS, -1.0f);
+            float bearing = atan2f(e, no) * 57.29578f;   // 0=北,順時針
+            if (bearing < 0) bearing += 360.0f;
+            id(slot_angle)[shown] = bearing;
+            id(slot_map)[shown] = i;
+            nshown++;
+            if (ppi_sw) {
+              // PPI:標記停在最近一次被掃到的位置(ppi::apply),這裡只記下 slot 對到哪一架、現在外插到哪
+              bool added = false;
+              uint32_t hex = (i < (int) id(ac_hex).size()) ? id(ac_hex)[i] : 0;
+              int k = ppi::find_or_add(ppi::key(hex, id(ac_cs)[i]), pnow, &added);
+              ppi::g_ent1[shown] = (uint8_t) (k + 1);
+              ppi::g_cx[shown] = (int16_t) px;
+              ppi::g_cy[shown] = (int16_t) py;
+              // 剛打開 / 剛改半徑:圈內的飛機直接以已暗的亮度出現在目前位置,不必等一圈
+              if (added && ppi::g_need_seed) ppi::paint(k, px, py, pnow - sweepfx::g_period);
+            }
+            if (!up) continue;
+            // ---- 以下是畫面更新:只有這次輪到的格位(或新進來的、強制全部更新時)----
             // 標籤避讓:ATC 模式且向量線朝右(航向 0~180)時,標籤翻到符號左側
             if (id(lbl_side).size() != AC_SLOTS) id(lbl_side).assign(AC_SLOTS, 0);
             bool lside = atc && sinf(rad) > 0.0f;
@@ -2446,28 +2536,16 @@ interval:
                 lv_obj_set_pos(dbs[shown], RS(32), RS(4));
               }
             }
-            if (ppi_sw) {
-              // PPI:標記停在最近一次被掃到的位置(ppi::apply),這裡只記下 slot 對到哪一架、現在外插到哪
-              bool added = false;
-              uint32_t hex = (i < (int) id(ac_hex).size()) ? id(ac_hex)[i] : 0;
-              int k = ppi::find_or_add(ppi::key(hex, id(ac_cs)[i]), pnow, &added);
-              ppi::g_ent1[shown] = (uint8_t) (k + 1);
-              ppi::g_cx[shown] = (int16_t) px;
-              ppi::g_cy[shown] = (int16_t) py;
-              // 剛打開 / 剛改半徑:圈內的飛機直接以已暗的亮度出現在目前位置,不必等一圈
-              if (added && ppi::g_need_seed) ppi::paint(k, px, py, pnow - sweepfx::g_period);
-            } else {
+            if (!ppi_sw) {
               // 圖示中心對準位置(左置標籤時符號在容器右側)
               // 以下 setter 一律「值有變才設」(sweep_fx.h 的 lvq):LVGL 8 同值也會失效整個標記容器
               lvq::pos(marks[shown], lside ? px - RS(108) : px - RS(14), py - RS(20));
             }
             lv_img_set_angle(imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
-            bool selg = (!id(sel_cs_g).empty() && id(ac_cs)[i] == id(sel_cs_g));
             bool altc = id(alt_color_on);
             uint32_t altrgb = sweepfx::alt_rgb(id(ac_alt)[i]);
             lvq::recolor(imgs[shown], sweepfx::icon_color(selg, sweepfx::g_lvl[shown], altc, id(ac_alt)[i]));
             lvq::recolor_opa(imgs[shown], LV_OPA_COVER);
-            earr[shown] = e; noarr[shown] = no; selarr[shown] = selg;
             // 訊號延遲:last_contact 超過 60 秒沒更新
             bool stale = false;
             if (id(rtc_time).now().is_valid()) {
@@ -2587,13 +2665,7 @@ interval:
               if (strcmp(lv_label_get_text(dbs[shown]), db) != 0)
                 lv_label_set_text(dbs[shown], db);
             }
-            if (id(slot_angle).size() != AC_SLOTS) id(slot_angle).assign(AC_SLOTS, -1.0f);
-            float bearing = atan2f(e, no) * 57.29578f;   // 0=北,順時針
-            if (bearing < 0) bearing += 360.0f;
-            id(slot_angle)[shown] = bearing;
-            id(slot_map)[shown] = i;
             if (!ppi_sw) lvq::show(marks[shown], true);   // 已經顯示就不要再 clear(LVGL 8 會失效整個容器);PPI 由 ppi::apply 決定
-            shown++;
           }
           // STCA:兩兩比對水平距離 < 5.5km 且高度差 < 300m → 衝突告警(紅色,選取中則紅白交替)
           // 任一架低於 2000ft(610m)不比:機場附近起降的飛機(進場間隔本來就是 3 浬 ≈ 5.5km)
@@ -2602,10 +2674,12 @@ interval:
           if (id(conflict_slot).size() != AC_SLOTS) id(conflict_slot).assign(AC_SLOTS, 0);
           for (int a = 0; a < AC_SLOTS; a++) id(conflict_slot)[a] = 0;
           if (atc) {
-            for (int a = 0; a < shown; a++) {
+            for (int a = 0; a < AC_SLOTS; a++) {
+              if (!used[a]) continue;
               int ia = id(slot_map)[a];
               if (id(ac_alt)[ia] < STCA_FLOOR_M) continue;
-              for (int b = a + 1; b < shown; b++) {
+              for (int b = a + 1; b < AC_SLOTS; b++) {
+                if (!used[b]) continue;
                 int ib = id(slot_map)[b];
                 if (id(ac_alt)[ib] < STCA_FLOOR_M) continue;
                 float dex = earr[a] - earr[b], dno = noarr[a] - noarr[b];
@@ -2617,20 +2691,21 @@ interval:
                 }
               }
             }
-            for (int a = 0; a < shown; a++) {
-              if (!id(conflict_slot)[a]) continue;
+            for (int a = 0; a < AC_SLOTS; a++) {   // 紅色只套在這次有更新的格位(底色剛被重設)
+              if (!upd[a] || !id(conflict_slot)[a]) continue;
               bool blink = (millis() / 1000) % 2 == 0;
               uint32_t col = (selarr[a] && !blink) ? 0xFFFFFF : 0xFF0033;
               lv_obj_set_style_bg_color(sqs[a], lv_color_hex(col), 0);
               lv_obj_set_style_text_color(dbs[a], lv_color_hex(col), 0);
             }
           }
-          for (int a = 0; a < shown; a++) {   // #34 FLT LABEL:未選中且無衝突告警 → 清空標籤
-            if (!dbhid[a][0]) continue;
+          for (int a = 0; a < AC_SLOTS; a++) {   // #34 FLT LABEL:未選中且無衝突告警 → 清空標籤
+            if (!upd[a] || !dbhid[a][0]) continue;
             const char *want = id(conflict_slot)[a] ? dbhid[a] : "";
             if (strcmp(lv_label_get_text(dbs[a]), want) != 0) lv_label_set_text(dbs[a], want);
           }
-          for (int i = shown; i < AC_SLOTS; i++) {
+          for (int i = 0; i < AC_SLOTS; i++) {
+            if (used[i]) continue;
             lv_obj_add_flag(marks[i], LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(vecs[i], LV_OBJ_FLAG_HIDDEN);
             for (int k = 0; k < 6; k++) lv_obj_add_flag(trs[i][k], LV_OBJ_FLAG_HIDDEN);
@@ -2638,11 +2713,11 @@ interval:
             if (id(slot_angle).size() == AC_SLOTS) id(slot_angle)[i] = -1.0f;
             ppi::g_ent1[i] = 0;
           }
-          if (ppi_sw && shown > 0) ppi::g_need_seed = false;   // 這一批已經直接顯示;之後進圈的要等被掃到
+          if (ppi_sw && nshown > 0) ppi::g_need_seed = false;   // 這一批已經直接顯示;之後進圈的要等被掃到
           // #22 第二階段:選中航班的完整航跡(進入畫面以來)。從目前外插位置往回走,
           // 出了雷達圈就停(lv_line 不能斷段),再反轉成舊→新。點陣列必須 static:
           // LVGL 的 lv_line_set_points 只存指標,不複製
-          {
+          if (phase == 0 || force) {   // 每秒一次(相位 0)或強制更新時才重算
             static lv_point_precise_t tp[trk::PTS + 1];   // LVGL 9 的 line 點座標型別
             lv_obj_t *ln = id(sel_track)->obj;
             int si = -1;
@@ -2699,9 +2774,6 @@ interval:
               lv_obj_add_flag(ln, LV_OBJ_FLAG_HIDDEN);
             }
           }
-      # #22 列表模式 → 每秒重排 strip(距離、高度會變);延後 300ms,避開上面航機更新那一輪重繪
-      - delay: 300ms
-      - lambda: 'if (id(list_on)) id(strips_update).execute();'
   # 掃描線動畫(對齊 LVGL 30ms 刷新節拍,避免拍頻頓挫;一圈的時間見 Sweep Period,角度用時間基準→不受幀率漂移)
   - interval: ${sweep_ms}
     then:

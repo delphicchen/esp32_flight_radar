@@ -3,6 +3,43 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.11-p4] — 2026-12-22
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same aircraft-marker change as the S3's
+v1.6.11, plus P4-only fixes.
+
+**If the screen stays black after an OTA update,** unplug the board for a few seconds and plug it
+back in; if it is still black, wait a minute and do it once more. On the P4 a software restart
+after OTA sometimes leaves the Wi-Fi coprocessor (ESP32-C6) unresponsive, the boot then stalls and
+the board rolls back or drops into safe mode. A power cycle resets the coprocessor too. This is not
+new in this release and is still being investigated.
+
+### Changed
+- **Aircraft markers no longer all move in the same frame.** They used to be repositioned together
+  once a second, which made that frame 2–3× slower than the rest and showed up as a small hitch in
+  the sweep every second; when new data arrived (every 15 s) the batch could overflow LVGL's
+  redraw list and force a full-screen redraw. Markers now update in four groups, one every 250 ms,
+  so each still moves once a second. Each aircraft also keeps its marker slot while it stays in
+  range, so one aircraft leaving no longer shuffles every marker after it. New aircraft, and any
+  change of mode, range, location or selection, still update at once.
+
+### Fixed
+- **The P4 screen no longer flashes cyan or white when the board writes to flash (#32).** Saving map
+  tiles, saving settings and OTA updates pause the CPU caches for up to about 100 ms. The display
+  driver restarts its DMA once per frame from an interrupt that ran from flash, so during the pause
+  it missed about six frames and the panel showed its solid fallback colour. That interrupt now runs
+  from internal RAM (`CONFIG_LCD_DSI_ISR_CACHE_SAFE`, with a local copy of ESPHome's `mipi_dsi`
+  component whose callback is placed in IRAM). Measured on the 7B with the same triggers: a 110 ms
+  blank while storing map tiles before, no dropped frames after. Applied to the JC8012P4A1 too, but
+  not tested on that hardware yet. Rare single dropped frames (about 16 ms) while the screen is busy
+  remain; they are hard to see.
+- **SYS info said "ESP32-S3" on P4 boards.** The chip name was hard-coded; it now follows the build
+  target.
+- **ATC CONF on the P4 now matches the S3: smaller buttons, and the ECHO opacity slider is back at
+  the bottom.** The slider (20–100%, how strongly the rain echo covers the map; #23) was added to the
+  S3 in v1.3.16 but never ported to the P4 branch, which also kept the older, taller buttons. All three
+  P4 layouts (800×480, 1024×600, 1280×800) are fixed.
+
 ## [v1.6.10-p4] — 2026-12-20
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same change as the S3's v1.6.10.
