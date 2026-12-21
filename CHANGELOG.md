@@ -3,6 +3,22 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.12] — 2026-12-22
+
+All seven S3 boards, and the P4 in `v1.6.12-p4`.
+
+### Fixed
+- **A source picked by hand in SRC now really backs off when it is rate limited.** adsb.lol allows
+  each home IP 500 requests a day, about two hours of polling every 15 s. Once that ran out, a board
+  set to ADSB.LOL (the default for new installs) logged "backing off" but asked again 15 s later, all
+  day, and refused requests count against the limit too. Now no request is sent while a source is
+  cooling down, however it was chosen. When adsb.lol says how long until its limit resets
+  (`x-ratelimit-reset`), the board waits until then instead of retrying every few minutes, and the
+  status bar shows `ADSB.LOL LIMIT TIL hh:mm`, so an empty radar is explained. A 403 (airplanes.live
+  has refused its public API since August) backs off the same way and shows `A.LIVE REFUSED (403)`.
+  The backoff cap is now really 10 minutes (it reached 16). Thanks to dumdumbee for the log
+  (Discussion #18).
+
 ## [v1.6.11] — 2026-12-22
 
 All seven S3 boards, and the P4 in `v1.6.11-p4`.

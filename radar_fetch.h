@@ -218,6 +218,10 @@ inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(
 inline volatile uint32_t g_v2_cooldown_until[3] = {0, 0, 0};
 inline uint32_t g_v2_penalty_s[3] = {60, 60, 60};
 inline uint8_t g_v2_consec_fail[3] = {0, 0, 0};  // 連續連線失敗數(成功歸零)
+// 冷卻原因(狀態列用):0 = 沒有 / 短暫退避,1 = 每日額度用完(回應帶 x-ratelimit-reset),2 = 403 拒絕
+inline volatile uint8_t g_v2_why[3] = {0, 0, 0};
+inline bool g_want_v2rl = false;          // 只在免費來源 states 請求期間擷取 x-ratelimit-reset
+inline volatile int g_v2_rl_reset = -1;   // 額度還要幾秒重置(-1 = 回應沒帶)
 // 429 之外,adsb.lol 被限速時更常直接把 TLS 交握切線(st=-1、CONN_EOF)或
 // ECONNABORTED —— 不回狀態碼,光認 429 攔不住。連續兩次連線失敗就套同一組
 // 指數退避:少打不只少撞牆,Wi-Fi TX 爆發變稀也同時緩解面板抖動(EMI)。
@@ -231,6 +235,11 @@ inline esp_err_t http_evt_cb(esp_http_client_event_t *evt) {
   if (evt->event_id == HTTP_EVENT_ON_HEADER && g_want_rl &&
       strcasecmp(evt->header_key, "X-Rate-Limit-Remaining") == 0)
     g_os_remaining = atoi(evt->header_value);
+  // adsb.lol 額度用完回 429 時會帶 x-ratelimit-reset(還要幾秒重置,每 IP 每天 500 次)
+  if (evt->event_id == HTTP_EVENT_ON_HEADER && g_want_v2rl &&
+      (strcasecmp(evt->header_key, "x-ratelimit-reset") == 0 ||
+       strcasecmp(evt->header_key, "ratelimit-reset") == 0))
+    g_v2_rl_reset = atoi(evt->header_value);
   return ESP_OK;
 }
 
@@ -413,34 +422,63 @@ inline bool do_states_opensky(const Job &j) {
 
 // airplanes.live / adsb.lol(readsb /v2/point,免金鑰):回傳英制,這裡換算回公制
 // 使 UI/ATC 端與 OpenSky 完全同構;lc 由 now(epoch ms)- seen 還原成 last_contact
+inline void v2_cool(int src, uint32_t secs, uint8_t why) {
+  g_v2_cooldown_until[src] = millis() / 1000 + secs;
+  g_v2_why[src] = why;
+}
+
+// 依 HTTP 狀態記帳冷卻。冷卻中的來源不發請求(手選來源也一樣),被拒的請求也算額度。
+inline void v2_note_status(int src, int st) {
+  if (src < 1 || src > 2) return;
+  if (st == 429 && g_v2_rl_reset > 0) {
+    // 每日額度用完:伺服器說了幾秒後重置,就停到那時(多留 60 秒),不要每隔幾分鐘再撞一次
+    uint32_t s = (uint32_t) g_v2_rl_reset;
+    if (s > 86400) s = 86400;
+    v2_cool(src, s + 60, 1);
+    ESP_LOGW("radar_bg", "v2 states(src %d) rate limited -- quota resets in %us, pausing until then",
+             src, (unsigned) s);
+  } else if (st == 429 || st == 403) {
+    // 沒說何時重置的 429,或 403(airplanes.live 自 2026-08-13 起一律拒絕):
+    // 指數退避 60→120→…→600s(封頂);403 另外標記,狀態列會說明
+    v2_cool(src, g_v2_penalty_s[src], st == 403 ? 2 : 0);
+    ESP_LOGW("radar_bg", "v2 states(src %d) %s -- backing off %us", src,
+             st == 403 ? "refused (403)" : "rate limited", (unsigned) g_v2_penalty_s[src]);
+    g_v2_penalty_s[src] = std::min<uint32_t>(g_v2_penalty_s[src] * 2, 600);
+  } else if (st == 200) {
+    g_v2_penalty_s[src] = 60;   // 成功就歸位,下次從最短退避開始
+    g_v2_consec_fail[src] = 0;
+    g_v2_why[src] = 0;
+  }
+  if (st <= 0 && ++g_v2_consec_fail[src] >= 2) {
+    // 連線層失敗(st<=0)連續兩次也退避:伺服器切線式限速不會給 429。
+    v2_cool(src, g_v2_penalty_s[src], 0);
+    ESP_LOGW("radar_bg", "v2 states(src %d) connect fail x%u -- backing off %us",
+             src, (unsigned) g_v2_consec_fail[src], (unsigned) g_v2_penalty_s[src]);
+    g_v2_penalty_s[src] = std::min<uint32_t>(g_v2_penalty_s[src] * 2, 600);
+  }
+}
+
+// 狀態列用:這個來源因每日額度或 403 還要停幾秒(短暫退避回 0,不打擾畫面)
+inline uint32_t v2_hold_left(int src) {
+  if (src < 1 || src > 2 || g_v2_why[src] == 0) return 0;
+  const uint32_t now = millis() / 1000, until = g_v2_cooldown_until[src];
+  return now < until ? until - now : 0;
+}
+
 inline bool do_states_v2(const Job &j, int src) {
+  if (millis() / 1000 < g_v2_cooldown_until[src]) return false;   // 冷卻中:手選來源也不發請求
   float r_nm = j.range / 1.852f;
   if (r_nm > 250.0f) r_nm = 250.0f;   // v2 API 半徑上限 250 nm(463 km)
   char url[160];
   snprintf(url, sizeof(url), "https://%s/v2/point/%.4f/%.4f/%.0f",
            src == 2 ? "api.adsb.lol" : "api.airplanes.live", j.lat, j.lon, r_nm);
   int st = 0;
+  g_v2_rl_reset = -1;
+  g_want_v2rl = true;
   std::string r = http_req(url, false, "", nullptr, "", st, 131072);
-  if (st == 429) {
-    // 被限速:指數退避 60→120→…→600s(封頂)。millis 秒與 g_os_cooldown_until 同款。
-    uint32_t now = millis() / 1000;
-    g_v2_cooldown_until[src] = now + g_v2_penalty_s[src];
-    if (g_v2_penalty_s[src] < 600) g_v2_penalty_s[src] *= 2;
-    ESP_LOGW("radar_bg", "v2 states(src %d) rate limited -- backing off %us",
-             src, (unsigned) g_v2_penalty_s[src]);
-  } else if (st == 200) {
-    g_v2_penalty_s[src] = 60;   // 成功就歸位,下次從最短退避開始
-    g_v2_consec_fail[src] = 0;
-  }
+  g_want_v2rl = false;
+  v2_note_status(src, st);
   if (st != 200 || r.empty()) {
-    // 連線層失敗(st<=0)連續兩次也退避:伺服器切線式限速不會給 429。
-    if (st <= 0 && ++g_v2_consec_fail[src] >= 2) {
-      uint32_t now = millis() / 1000;
-      g_v2_cooldown_until[src] = now + g_v2_penalty_s[src];
-      if (g_v2_penalty_s[src] < 600) g_v2_penalty_s[src] *= 2;
-      ESP_LOGW("radar_bg", "v2 states(src %d) connect fail x%u -- backing off %us",
-               src, (unsigned) g_v2_consec_fail[src], (unsigned) g_v2_penalty_s[src]);
-    }
     ESP_LOGW("radar_bg", "v2 states(src %d) failed: %d (%u bytes)", src, st, (unsigned) r.size());
     return false;
   }
