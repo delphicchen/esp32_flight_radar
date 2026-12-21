@@ -1,12 +1,12 @@
 {
   "name": "ESP32 Flight Radar (p4-jc8012p4a1-v1)",
-  "version": "v1.6.10-p4",
+  "version": "v1.6.11-p4",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-P4",
       "parts": [
-        { "path": "firmware/flight-radar-p4-jc8012p4a1-v1-v1.6.10-p4.factory.bin", "offset": 0 }
+        { "path": "firmware/flight-radar-p4-jc8012p4a1-v1-v1.6.11-p4.factory.bin", "offset": 0 }
       ]
     }
   ]
