@@ -38,7 +38,7 @@ Home Assistant 控制面板与闹钟。
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | 1024×600 RGB | `main` |
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | 800×480 RGB | `main` |
 | `radar-s3-7b.yaml` | Waveshare ESP32-S3-Touch-LCD-7B | 1024×600 RGB | `main` |
-| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040 (4", not yet tested on hardware, issue #31) | 480×480 RGB, square | `main` |
+| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040 (4", beta, issue #31) | 480×480 RGB, square | `main` |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | 1024×600 MIPI-DSI | `lvgl9` |
 | `radar-p4-jc8012-v1.yaml` | Guition JC8012P4A1 10.1" V1 (rear case ≤ 2627) | 1280×800 MIPI-DSI | `lvgl9` |
 | `radar-p4-jc8012-v2.yaml` | Guition JC8012P4A1 10.1" V2 (rear case ≥ 2628) | 1280×800 MIPI-DSI | `lvgl9` |

@@ -6,17 +6,27 @@ out first, because that is the part that costs you time.
 ## Unreleased
 
 ### Added
+- **Square 480×480 layout and an entry for the Guition ESP32-S3-4848S040** (`radar-s3-4848.yaml`, #31): a
+  400×400 square for the radar, flight list, clock, sensors, controls, alarms and settings; eight buttons on the
+  right; a bottom strip with the clock and weather, or the selected flight. SYS gains four tabs (SETUP, ATC, NET,
+  INFO). See [the guide](docs/USAGE.md#square-480480-layout). The first beta ran on a real board
+  (thanks to mhetrOStaR): picture fine, but touch was reversed and the top few rows were cut off. The panel is now
+  driven without mirroring, which should fix both; **not yet confirmed on hardware**.
+
+## [v1.6.13] — 2026-12-22
+
+All seven S3 boards. The P4 stays at `v1.6.12-p4` for now.
+
+### Added
 - **adsb.fi as a fourth aircraft source, used automatically when the chosen one runs out.** adsb.lol allows
   each home IP 500 requests a day, about two hours at 15 s. When the source picked in SRC reaches its limit or
   refuses requests, the board now reads from adsb.fi until it is available again, instead of leaving the radar
   empty; the status bar shows `[ADSB.FI]`. adsb.fi can also be picked in SRC. In the simulator, a 429 from
-  adsb.lol was followed by aircraft from adsb.fi on the next poll.
-
-- **Square 480×480 layout and an entry for the Guition ESP32-S3-4848S040** (`radar-s3-4848.yaml`, #31): a
-  400×400 square for the radar, flight list, clock, sensors, controls, alarms and settings; eight buttons on the
-  right; a bottom strip with the clock and weather, or the selected flight. SYS gains four tabs (SETUP, ATC, NET,
-  INFO). See [the guide](docs/USAGE.md#square-480480-layout). Checked in the simulator and compiled; **not yet
-  run on a real board**.
+  adsb.lol was followed by aircraft from adsb.fi on the next poll. Thanks to dumdumbee for the report
+  (Discussion #18).
+- **A separate `ota.bin` for each board in the release.** Updating from the board's own web page needs this
+  smaller file; the `factory.bin` offered until now is for USB flashing only, and the page rejects it. See
+  [Updating over Wi-Fi](docs/USAGE.md#updating-over-wi-fi).
 
 ## [v1.6.12] — 2026-12-22
 

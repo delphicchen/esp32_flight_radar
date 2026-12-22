@@ -111,6 +111,7 @@ for spec in "${ENTRIES[@]}"; do
   SRC=".esphome/${ESPHOME_BUILD_PATH}/flight-radar/.pioenvs/flight-radar/firmware.factory.bin"
   [ -f "$SRC" ] || { echo "錯誤:找不到 $SRC" >&2; exit 1; }
   cp "$SRC" "dist/${OUT}.factory.bin"
+  cp "${SRC%factory.bin}ota.bin" "dist/${OUT}.ota.bin"   # 板子網頁的 OTA 只收這個;factory 是 USB 燒錄用
 
   # ESP Web Tools 的 manifest。factory bin 是「含 bootloader + 分割表 + app」
   # 的完整映像,一律燒在 offset 0 —— S3 的 bootloader 就在檔案開頭,P4 的檔案
@@ -155,7 +156,7 @@ JSON
 done
 
 # 校驗碼:每次只更新這一輪產出的檔案,另一個分支的產物保留
-( cd dist && sha256sum flight-radar-*.factory.bin > SHA256SUMS )
+( cd dist && sha256sum flight-radar-*.bin > SHA256SUMS )
 
 echo
 echo "完成。dist/ 目前的內容:"
