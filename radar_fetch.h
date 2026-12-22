@@ -122,7 +122,7 @@ struct Job {
              // 16 = 喇叭目前狀態(callsign = entity_id;鬧鐘 MUSIC 播完才重播)
   std::string cid, sec, callsign;
   float lat, lon, range;
-  int src;   // states 資料來源:0=OpenSky 1=airplanes.live 2=adsb.lol
+  int src;   // states 資料來源:0=OpenSky 1=airplanes.live 2=adsb.lol 3=adsb.fi
   uint32_t t_q = 0;   // 排進佇列的 millis()(HA 控制的 log 印排隊多久)
 };
 
@@ -211,15 +211,15 @@ inline volatile int g_os_remaining = -1;   // OpenSky X-Rate-Limit-Remaining(-1=
 inline bool g_want_rl = false;             // 只在 states 請求期間擷取(bg task 序列執行,無競態;
                                            // 同時在連線的 HA 控制 task 不會收到這個 header)
 inline volatile uint32_t g_os_cooldown_until = 0;  // OpenSky 失敗冷卻期限(millis 秒),期間走免費來源
-inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(0/1/2,-1=尚未成功)
+inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(0..3,-1=尚未成功)
 // 免費 v2 來源的 429 退避:冷卻期限(millis 秒)+ 目前的懲罰秒數(成功後歸位)。
 // OpenSky 掛掉退到免費來源時,節奏是 poll_interval_alt 的 15 秒,曾把 adsb.lol
 // 撞到回 429;繼續用固定間隔撞牆只會讓限速更久才解除,所以收到 429 就指數退避。
-inline volatile uint32_t g_v2_cooldown_until[3] = {0, 0, 0};
-inline uint32_t g_v2_penalty_s[3] = {60, 60, 60};
-inline uint8_t g_v2_consec_fail[3] = {0, 0, 0};  // 連續連線失敗數(成功歸零)
+inline volatile uint32_t g_v2_cooldown_until[4] = {0, 0, 0, 0};   // 索引對齊 src(0 不用)
+inline uint32_t g_v2_penalty_s[4] = {60, 60, 60, 60};
+inline uint8_t g_v2_consec_fail[4] = {0, 0, 0, 0};  // 連續連線失敗數(成功歸零)
 // 冷卻原因(狀態列用):0 = 沒有 / 短暫退避,1 = 每日額度用完(回應帶 x-ratelimit-reset),2 = 403 拒絕
-inline volatile uint8_t g_v2_why[3] = {0, 0, 0};
+inline volatile uint8_t g_v2_why[4] = {0, 0, 0, 0};
 inline bool g_want_v2rl = false;          // 只在免費來源 states 請求期間擷取 x-ratelimit-reset
 inline volatile int g_v2_rl_reset = -1;   // 額度還要幾秒重置(-1 = 回應沒帶)
 // 429 之外,adsb.lol 被限速時更常直接把 TLS 交握切線(st=-1、CONN_EOF)或
@@ -420,7 +420,7 @@ inline bool do_states_opensky(const Job &j) {
   return true;
 }
 
-// airplanes.live / adsb.lol(readsb /v2/point,免金鑰):回傳英制,這裡換算回公制
+// airplanes.live / adsb.lol / adsb.fi(readsb JSON,免金鑰):回傳英制,這裡換算回公制
 // 使 UI/ATC 端與 OpenSky 完全同構;lc 由 now(epoch ms)- seen 還原成 last_contact
 inline void v2_cool(int src, uint32_t secs, uint8_t why) {
   g_v2_cooldown_until[src] = millis() / 1000 + secs;
@@ -429,7 +429,7 @@ inline void v2_cool(int src, uint32_t secs, uint8_t why) {
 
 // 依 HTTP 狀態記帳冷卻。冷卻中的來源不發請求(手選來源也一樣),被拒的請求也算額度。
 inline void v2_note_status(int src, int st) {
-  if (src < 1 || src > 2) return;
+  if (src < 1 || src > 3) return;
   if (st == 429 && g_v2_rl_reset > 0) {
     // 每日額度用完:伺服器說了幾秒後重置,就停到那時(多留 60 秒),不要每隔幾分鐘再撞一次
     uint32_t s = (uint32_t) g_v2_rl_reset;
@@ -460,7 +460,7 @@ inline void v2_note_status(int src, int st) {
 
 // 狀態列用:這個來源因每日額度或 403 還要停幾秒(短暫退避回 0,不打擾畫面)
 inline uint32_t v2_hold_left(int src) {
-  if (src < 1 || src > 2 || g_v2_why[src] == 0) return 0;
+  if (src < 1 || src > 3 || g_v2_why[src] == 0) return 0;
   const uint32_t now = millis() / 1000, until = g_v2_cooldown_until[src];
   return now < until ? until - now : 0;
 }
@@ -470,8 +470,12 @@ inline bool do_states_v2(const Job &j, int src) {
   float r_nm = j.range / 1.852f;
   if (r_nm > 250.0f) r_nm = 250.0f;   // v2 API 半徑上限 250 nm(463 km)
   char url[160];
-  snprintf(url, sizeof(url), "https://%s/v2/point/%.4f/%.4f/%.0f",
-           src == 2 ? "api.adsb.lol" : "api.airplanes.live", j.lat, j.lon, r_nm);
+  if (src == 3)   // v3 的格式才跟另外兩家相同(ac[] + now 毫秒);v2 是 aircraft[] + 秒
+    snprintf(url, sizeof(url), "https://opendata.adsb.fi/api/v3/lat/%.4f/lon/%.4f/dist/%.0f",
+             j.lat, j.lon, r_nm);
+  else
+    snprintf(url, sizeof(url), "https://%s/v2/point/%.4f/%.4f/%.0f",
+             src == 2 ? "api.adsb.lol" : "api.airplanes.live", j.lat, j.lon, r_nm);
   int st = 0;
   g_v2_rl_reset = -1;
   g_want_v2rl = true;
@@ -531,7 +535,12 @@ inline bool do_states_v2(const Job &j, int src) {
 }
 
 inline void do_states(const Job &j) {
-  if (j.src == 1 || j.src == 2) { do_states_v2(j, j.src); return; }
+  if (j.src >= 1 && j.src <= 3) {
+    if (do_states_v2(j, j.src)) return;
+    // 手選的來源今天額度用完或拒絕服務(403):改抓 adsb.fi(沒有每日上限),恢復後自動切回
+    if (j.src != 3 && v2_hold_left(j.src) > 0) do_states_v2(j, 3);
+    return;
+  }
   // OpenSky 主線:冷卻中直接走免費來源;失敗設 10 分鐘冷卻,到期自動回試
   uint32_t now = millis() / 1000;
   if (now >= g_os_cooldown_until) {
@@ -539,15 +548,14 @@ inline void do_states(const Job &j) {
     g_os_cooldown_until = now + 600;
     ESP_LOGW("radar_bg", "opensky failed, fallback to free sources for 600s");
   }
-  // adsb.lol 先試,airplanes.live 當第二順位:後者自 2026-08-13 起關閉公開 API,
+  // adsb.lol 先試,adsb.fi 次之,airplanes.live 墊底:最後這家自 2026-08-13 起關閉公開 API,
   // 對所有人一律 403(不是我們被封)。原本的順序等於每一輪都先浪費一次必定失敗
   // 的 TLS 連線,才輪到真正能用的來源 —— 也讓 adsb.lol 更容易撞到它的速率限制。
-  // 保留它當第二順位:如果哪天恢復開放,不必改碼就會自己回來。
+  // 保留它當最後順位:如果哪天恢復開放,不必改碼就會自己回來。
   // 429 冷卻中的來源直接跳過,不發請求(退避由 do_states_v2 記帳)。
-  uint32_t now2 = millis() / 1000;
-  bool skip2 = now2 < g_v2_cooldown_until[2];
-  if (!skip2 && !do_states_v2(j, 2) && now2 >= g_v2_cooldown_until[1])
-    do_states_v2(j, 1);   // adsb.lol → airplanes.live
+  if (do_states_v2(j, 2)) return;
+  if (do_states_v2(j, 3)) return;
+  do_states_v2(j, 1);
 }
 
 inline void do_route(const Job &j) {

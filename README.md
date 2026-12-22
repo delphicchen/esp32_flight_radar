@@ -53,7 +53,7 @@ The JC8012P4A1 (not yet tested on hardware, issue #29) uses a GSL3680 touch cont
 
 ### What it does
 
-- **Live flight radar** — up to 40 aircraft from adsb.lol, airplanes.live or OpenSky. 🆕 The sweep
+- **Live flight radar** — up to 40 aircraft from adsb.lol, adsb.fi, airplanes.live or OpenSky. 🆕 The sweep
   looks like a radar CRT: coastlines and range rings glow as it passes; one turn every 12 s (4.8 / 6 s selectable).
   🆕 **PPI** (SYS → ATC CONF) goes fully retro: aircraft become dots that move only when the sweep paints them, then fade, leaving a dim trail.
 - **Tap an aircraft** for route, squawk, altitude, speed and type; tap the type for a to-scale
@@ -104,7 +104,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 ### 它能做什麼
 
-- **即時航班雷達** —— 從 adsb.lol、airplanes.live 或 OpenSky 取得最多 40 架航班。🆕 掃描線仿雷達 CRT:
+- **即時航班雷達** —— 從 adsb.lol、adsb.fi、airplanes.live 或 OpenSky 取得最多 40 架航班。🆕 掃描線仿雷達 CRT:
   掃過時海岸線與距離環亮起再暗回去;預設 12 秒一圈(可改 4.8 / 6 秒)。
   🆕 **PPI**(SYS → ATC CONF)更復古:飛機變成光點,掃描線掃到才更新位置,亮起後淡出,留下暗暗的殘影。
 - **點選航班**看起訖、squawk、高度、速度與機型;點機型看等比例輪廓與規格(離線資料庫)。
@@ -142,7 +142,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 ### 它能做什么
 
-- **实时航班雷达** —— 从 adsb.lol、airplanes.live 或 OpenSky 获取最多 40 架航班。🆕 扫描线仿雷达 CRT:
+- **实时航班雷达** —— 从 adsb.lol、adsb.fi、airplanes.live 或 OpenSky 获取最多 40 架航班。🆕 扫描线仿雷达 CRT:
   扫过时海岸线与距离环亮起再暗回去;默认 12 秒一圈(可改 4.8 / 6 秒)。
   🆕 **PPI**(SYS → ATC CONF)更复古:飞机变成光点,扫描线扫到才更新位置,亮起后淡出,留下暗暗的残影。
 - **点选航班**看起讫、squawk、高度、速度与机型;点机型看等比例轮廓与规格(离线数据库)。
@@ -178,7 +178,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 ## Data sources & credits / 資料來源與致謝 / 数据来源与致谢
 
-- Aircraft states — [OpenSky Network](https://opensky-network.org/), [airplanes.live](https://airplanes.live/), [adsb.lol](https://adsb.lol/)
+- Aircraft states — [OpenSky Network](https://opensky-network.org/), [airplanes.live](https://airplanes.live/), [adsb.lol](https://adsb.lol/), [adsb.fi](https://www.adsb.fi/)
 - Route and aircraft-type lookup — [adsbdb.com](https://www.adsbdb.com/)
 - Aircraft silhouettes — [plane-watch/pw-silhouettes](https://github.com/plane-watch/pw-silhouettes) (CC BY-NC-SA 4.0); airframes it does not cover (the 747 family) are drawn from published dimensions by `tools/make_local_silhouettes.py`
 - Type designators, operators, ICAO24 allocations — ICAO Doc 8643 / Doc 8585 / Annex 10 via [rikgale/ICAOList](https://github.com/rikgale/ICAOList)

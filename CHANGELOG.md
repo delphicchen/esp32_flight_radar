@@ -3,6 +3,15 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## Unreleased
+
+### Added
+- **adsb.fi as a fourth aircraft source, used automatically when the chosen one runs out.** adsb.lol allows
+  each home IP 500 requests a day, about two hours at 15 s. When the source picked in SRC reaches its limit or
+  refuses requests, the board now reads from adsb.fi until it is available again, instead of leaving the radar
+  empty; the status bar shows `[ADSB.FI]`. adsb.fi can also be picked in SRC. In the simulator, a 429 from
+  adsb.lol was followed by aircraft from adsb.fi on the next poll.
+
 ## [v1.6.12] — 2026-12-22
 
 All seven S3 boards, and the P4 in `v1.6.12-p4`.
