@@ -1,0 +1,161 @@
+# =====================================================================
+#  Board: Guition ESP32-S3-4848S040(issue #31)
+#         ESP32-S3 N16R8 + 480x480 RGB(ST7701S,3-wire SPI 初始化)+ GT911
+#
+#  腳位與初始化序列:issue #31 回報者的板子資料,與 ESPHome 內建的
+#  GUITION-4848S040 model 一致(RGB 資料腳、DE/HSYNC/VSYNC/PCLK、CS 都由 model 帶入)。
+#  **沒有實機驗證過**:只確認設定與編譯通過。
+#
+#  GPIO19/20 是原生 USB 的 D-/D+,被觸控 SDA 與面板 G1 佔用 → app 啟動後 USB 序列埠
+#  就不能用,之後更新走 OTA(或按住 BOOT 進下載模式)。
+#  GPIO47/48 同時接 microSD 的 SPI,本韌體不使用這片板子的 microSD。
+# =====================================================================
+
+esphome:
+  platformio_options:
+    build_flags:
+      - "-DSCREEN_W=${disp_w}"
+      - "-DSCREEN_H=${disp_h}"
+      - "-DRADAR_CANVAS=${radar_canvas}"
+      - "-mtext-section-literals"  # 常數池跟著各自的函式:整個 main.cpp 太大,l32r 會搆不到(Xtensa 限 256KB)
+      - "-DRADAR_DISPLAY_RGB=2"   # 2 = parallel-RGB via mipi_rgb(截圖可用)
+      - "-DSHUB_I2C_PROBE_38=1"    # #24 這條匯流排上沒有 0x38 的裝置,可以探測 AHT20
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+    advanced:
+      enable_idf_experimental_features: true
+    sdkconfig_options:
+      # mbedTLS 的記憶體改從 PSRAM 配置(全部板子一致):內部 RAM 留給繪圖緩衝與畫面元件,
+      # 1024x600 的 5B 曾因內部 RAM 不足讓 TLS 握手失敗(-0x7F00),回波 / 航班抓不到
+      CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC: "n"
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
+      # 編譯最佳化改成速度(ESPHome 預設 -Os):LVGL 全軟體繪圖,混色/畫線/blit 都吃 CPU
+      CONFIG_COMPILER_OPTIMIZATION_SIZE: "n"
+      CONFIG_COMPILER_OPTIMIZATION_PERF: "y"
+      CONFIG_SPIRAM_USE_MALLOC: "y"   # >16KB 的 malloc 走 PSRAM,避免內部 RAM 耗盡
+      CONFIG_LWIP_MAX_SOCKETS: "17"   # 依實際元件算出的需求(11 TCP + 3 UDP + 3 TCP_LISTEN)
+      # --- 畫面抖動/裂成數段:XIP from PSRAM ---
+      # 兩塊 Waveshare RGB 板都靠這一行解掉同一類症狀(見那兩份板檔的長註解)。
+      # 機制:flash 寫入期間 cache 會被停用,RGB 面板的 bounce buffer 補充 ISR
+      # 被擋住 → 掃描同步跑掉,而且是**永久**的,直到重開機。症狀就是畫面上下
+      # 跳動、掃描線裂成好幾段、轉動一頓一頓(issue #7 兩位 Guition 使用者)。
+      # 把程式碼與 rodata 搬進 PSRAM 執行,flash 寫入時 cache 不再停用,觸發源
+      # 就消失了。代價:韌體佔約 2MB PSRAM、cache miss 改走 PSRAM 匯流排
+      # (繪圖緩衝已在內部 SRAM,騰得出餘裕)。
+      # 這在 v1.3.0 之後特別重要:地圖改成執行期下載,執行中會真的寫 flash,
+      # 以前地圖是 rodata、幾乎不寫,所以同樣的缺陷不會被觸發。
+      CONFIG_SPIRAM_XIP_FROM_PSRAM: "y"
+      # 畫面瞬間跳動(#22/#23):bounce buffer 補充 ISR 放進 IRAM,不再被 cache miss
+      # 拖慢(白牌實測:抓資料/點飛機時 ISR 晚 ~1ms → 送出舊資料)。必須與上面的 XIP
+      # 合開——單開時 flash 寫入會停用 cache,ISR 讀 PSRAM framebuffer 直接 crash。
+      # 組合參考 theqkash/esp32flight。v1.3.14 加大的 cache 已撤回(無效且吃內部 RAM)。
+      CONFIG_LCD_RGB_ISR_IRAM_SAFE: "y"
+
+# lvgl:繪圖緩衝改配內部 SRAM(1/16 螢幕 = 29KB),渲染不再與面板掃描搶 PSRAM 匯流排
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [lvgl]
+
+psram:
+  mode: octal
+  speed: 80MHz      # 回報者的設定;480x480 @ 12MHz 掃描只要約 20 MB/s,不必冒 120MHz 的風險
+
+# ---- 背光 Backlight (LEDC PWM) ----
+output:
+  - platform: ledc
+    pin: GPIO38                 # backlight PWM
+    id: bl_pwm
+    frequency: 1000Hz
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: bl_pwm
+    name: Backlight
+    restore_mode: RESTORE_DEFAULT_ON
+
+# ---- 觸控 Touch (GT911, I2C) ----
+# SDA 佔用 GPIO19(原生 USB D-),見檔頭
+i2c:
+  id: sens_i2c                  # #24 I2C 感測器也掛這條(sensors_i2c.h)
+  sda: GPIO19                   # GT911 SDA (= USB D-)
+  scl: GPIO45                   # GT911 SCL
+  frequency: 400kHz
+
+touchscreen:
+  - platform: gt911
+    id: my_touch
+    display: main_display
+    address: 0x5D
+    update_interval: 20ms     # 預設 50ms;縮短輪詢降低觸控延遲(I2C 負擔極小)
+    transform:
+      # 與 display 的 ${disp_rotation} 成對 —— LVGL 接手旋轉後會把 display
+      # rotation 歸零(lvgl_esphome.cpp),觸控不會自己跟著轉,得自己鏡像。
+      mirror_x: ${touch_mirror}
+      mirror_y: ${touch_mirror}
+    on_touch:
+      - lambda: |-
+          if (!id(backlight).current_values.is_on()) {
+            id(wake_ms) = millis();      // 剛喚醒,短時間內忽略 PWR 誤觸
+            auto call = id(backlight).turn_on();
+            call.perform();
+            lv_obj_add_state((lv_obj_t *) id(pwr_btn), LV_STATE_CHECKED);
+            lv_obj_set_style_text_color(id(pwr_btn_l), lv_color_hex(0x04180C), 0);
+          }
+    # 三指下滑 → 截圖(1.5 秒內平均 y 下移 70px 觸發一次)
+    on_update:
+      - lambda: |-
+          int n = (int) touches.size();
+          if (n >= 3) {
+            float my = 0;
+            for (auto &tp : touches) my += tp.y;
+            my /= n;
+            if (!id(shot_armed)) {
+              id(shot_armed) = true;
+              id(shot_y0) = my;
+              id(shot_ms) = millis();
+            } else if (my - id(shot_y0) > 70.0f && millis() - id(shot_ms) < 1500) {
+              id(shot_armed) = false;
+              id(take_screenshot).execute();
+            }
+          } else {
+            id(shot_armed) = false;
+          }
+    on_release:
+      - lambda: 'id(shot_armed) = false;'
+
+# ---- 螢幕 Display(parallel RGB / DPI panel, driven by LVGL)----
+# ST7701S 要先用 3-wire SPI 送初始化命令,rpi_dpi_rgb 做不到,所以用 mipi_rgb。
+#   12 MHz / ((480+10+10+20) x (480+10+10+10)) = 45 Hz
+spi:
+  id: lcd_spi                   # 只在開機送 ST7701S 初始化命令;畫面走 RGB
+  clk_pin: GPIO48
+  mosi_pin: GPIO47
+
+display:
+  - platform: mipi_rgb
+    id: main_display
+    model: GUITION-4848S040     # 腳位、時序(12MHz)、初始化序列都在 ESPHome 內建的 model
+    spi_id: lcd_spi
+    # 480 高的 ST7701S 不能垂直鏡像,180° 由 LVGL 軟體旋轉(觸控要一起鏡像,見入口檔)
+    rotation: ${disp_rotation}
+    update_interval: never
+    auto_clear_enabled: false
+
+lvgl:
+  buffer_size: 12%
+
+script:
+  - id: local_ring_start
+    then:
+      - lambda: '// Speak 座未接線,尚無板載發聲'
+  - id: local_ring_stop
+    then:
+      - lambda: '// Speak 座未接線,尚無板載發聲'

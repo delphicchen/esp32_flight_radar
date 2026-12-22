@@ -272,6 +272,34 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 
 - **Echo opacity (ECHO slider):** at the bottom of **ATC CONF**. Sets how strongly the rain echo covers the map, from 20% to 100% (default 100%, the original look). The map redraws when you let go of the slider. Saved to NVS.
 
+## Square 480×480 layout
+
+For the Guition ESP32-S3-4848S040 (`radar-s3-4848.yaml`). It has every function of the wide
+layout, rearranged around a 400×400 square. Built and checked in the simulator; it has not run on a
+real board yet.
+
+![Simulated 480×480 screen: tap an aircraft, open its type panel and the flight list, then CLK, SENSOR, CTRL, ALM and the four SYS tabs](square_480.webp)
+
+- **The square (top left)** shows one thing at a time: the radar, the flight list, the clock, sensor
+  cards, Home Assistant controls, alarms or settings.
+- **Right column:** **CLK**, **SYS**, **ECHO**, **MAP**, **PWR**, **ALM**, **CTRL**, **SENSOR**. The
+  page you are on is lit; press the same button again to go back to the radar. ECHO and MAP switch the
+  rain echo and the map. Pressed from another page, they only take you back to the radar.
+- **Bottom strip:** clock, location and range, weather, and data source. Tap an aircraft and it shows
+  that flight instead: callsign, type, route, squawk, altitude, speed, vertical speed, track, distance and
+  bearing. Tap the type badge for the silhouette and specs; tap anywhere else on the strip to deselect.
+- **▲ (bottom right)** opens the flight list in the square; ▼ closes it.
+- **CLK** is the large clock with up to two sensor cards; **SENSOR** and **CTRL** use the whole square.
+
+**SYS** has four tabs:
+
+| Tab | What is in it |
+|-----|---------------|
+| **SETUP** | Location, range and presets, data source, poll interval, units, time zone, radar sweep and its speed, update when screen off. Tapping a number field opens a keypad; **ENTER** or **SET** saves |
+| **ATC** | ATC mode, the map layers, ROUTE, FL COLOR, FLT LABEL, PPI, and the ECHO and brightness (BRT) sliders |
+| **NET** | Wi-Fi and OpenSky credentials, with a full-width keyboard (the right column hides while it is open) |
+| **INFO** | Chip, signal, map, memory, flash and frame rate |
+
 ## Screenshots to Home Assistant
 
 Swipe **three fingers downward** anywhere on the screen to take a screenshot. The device snapshots the framebuffer, serves it at `http://flight-radar.local:8081/screenshot.bmp` (800×480 BMP) and fires the HA event `esphome.flight_radar_screenshot`. To save it automatically, add the **Downloader** integration in HA (set its directory, e.g. `/config/downloads`) and an automation:
@@ -618,6 +646,30 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 ![模擬畫面:SYS → ATC CONF 關閉 FLT LABEL 後標籤消失,只剩點選的那架有標籤,再打開即恢復](flt_label.webp)
 
 - **回波透明度(ECHO 滑桿)**:在 **ATC CONF** 最下方。調整雨區回波蓋在地圖上的濃淡,20%~100%(預設 100%,與原本相同)。放開滑桿時重畫底圖。存 NVS。
+
+## 方形 480×480 版面
+
+給 Guition ESP32-S3-4848S040(`radar-s3-4848.yaml`)。功能與橫式版相同,改以 400×400 的方形區為中心重排。
+目前只在模擬器上做過與檢查過,還沒有在實機跑過。
+
+![模擬的 480×480 畫面:點飛機、開機型面板與航班列表,再依序看 CLK、SENSOR、CTRL、ALM 與 SYS 的四個分頁](square_480.webp)
+
+- **左上方形區**一次顯示一種內容:雷達、航班列表、時鐘、感測器卡片、HA 控制、鬧鐘或設定。
+- **右欄:** **CLK**、**SYS**、**ECHO**、**MAP**、**PWR**、**ALM**、**CTRL**、**SENSOR**。目前所在的頁面會亮,
+  再按一次就回雷達。ECHO 與 MAP 開關雨區回波與地圖;在別的頁面按,只會先帶你回雷達。
+- **下方列:** 時鐘、座標與半徑、天氣、資料來源。點了飛機就改顯示那一班:呼號、機型、航線、squawk、高度、速度、
+  升降率、航向、距離與方位。點機型徽章看輪廓與規格,點下方列其他地方取消選取。
+- **▲(右下角)** 在方形區打開航班列表,▼ 關閉。
+- **CLK** 是大時鐘加最多兩張感測器卡片;**SENSOR** 與 **CTRL** 用整個方形區。
+
+**SYS** 有四個分頁:
+
+| 分頁 | 內容 |
+|------|------|
+| **SETUP** | 座標、半徑與預設地點、資料來源、更新間隔、單位、時區、掃描線開關與轉速、關螢幕時是否繼續更新。點數字欄位會升起數字鍵盤,按 **ENTER** 或 **SET** 儲存 |
+| **ATC** | ATC 模式、地圖圖層、ROUTE、FL COLOR、FLT LABEL、PPI,以及 ECHO 與亮度(BRT)滑桿 |
+| **NET** | Wi-Fi 與 OpenSky 帳密,全寬鍵盤(開著時右欄會收起) |
+| **INFO** | 晶片、訊號、地圖、記憶體、快閃與幀率 |
 
 ## 截圖存到 Home Assistant
 

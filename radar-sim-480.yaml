@@ -1,0 +1,30 @@
+# =============================================================
+# Flight Radar — 電腦模擬器,480x480 方形版(PLAN_480.md)
+# 尺寸與字級跟 radar-s3-4848.yaml 相同。
+# =============================================================
+
+substitutions:
+  # 掃描線更新間隔:實機 30ms(5B/7B 60ms)。錄影走虛擬時間,每格至少要更新一次掃描線,
+  # 16ms 讓 60 fps 也每格都動;外觀(扇形、餘暉)由時間決定,跟實機相同
+  sweep_ms: 16ms
+  disp_w: "480"
+  disp_h: "480"
+  radar_canvas: "380"
+  f_small: "18"
+  f_mid: "23"
+  f_clock: "50"
+  f_mono: "14"
+  f_tiny: "13"
+  f_value: "36"
+  f_clock_xl: "100"
+  f_date: "26"
+  disp_rotation: "0°"
+  touch_mirror: "false"
+
+esphome:
+  name: flight-radar-sim-480
+
+packages:
+  core:  !include common/core.yaml
+  board: !include sim/board_sdl.yaml
+  ui:    !include ui/ui_480x480.yaml

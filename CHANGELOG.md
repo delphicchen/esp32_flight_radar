@@ -12,6 +12,12 @@ out first, because that is the part that costs you time.
   empty; the status bar shows `[ADSB.FI]`. adsb.fi can also be picked in SRC. In the simulator, a 429 from
   adsb.lol was followed by aircraft from adsb.fi on the next poll.
 
+- **Square 480×480 layout and an entry for the Guition ESP32-S3-4848S040** (`radar-s3-4848.yaml`, #31): a
+  400×400 square for the radar, flight list, clock, sensors, controls, alarms and settings; eight buttons on the
+  right; a bottom strip with the clock and weather, or the selected flight. SYS gains four tabs (SETUP, ATC, NET,
+  INFO). See [the guide](docs/USAGE.md#square-480480-layout). Checked in the simulator and compiled; **not yet
+  run on a real board**.
+
 ## [v1.6.12] — 2026-12-22
 
 All seven S3 boards, and the P4 in `v1.6.12-p4`.

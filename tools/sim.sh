@@ -4,6 +4,7 @@
 #
 #   tools/sim.sh                         800x480,開視窗。滑鼠 = 觸控;P 截圖、R 開始/停止錄影
 #   tools/sim.sh --1024                  1024x600
+#   tools/sim.sh --480                   480x480 方形版(PLAN_480.md)
 #   tools/sim.sh --shot 30               開機第 30 秒存一張 PNG 後結束
 #   tools/sim.sh --record 24             等 --warmup 秒(預設 20,讓航班與地圖到齊)後錄 24 秒,錄完結束
 #   tools/sim.sh --headless ...          不開視窗(SDL offscreen),搭配 --shot / --record
@@ -30,6 +31,7 @@ FRESH=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --1024) CFG=radar-sim-1024.yaml; NAME=flight-radar-sim-1024 ;;
+    --480) CFG=radar-sim-480.yaml; NAME=flight-radar-sim-480 ;;
     --shot) export SIM_SHOT="$2"; shift ;;
     --record) export SIM_RECORD="$2"; shift ;;
     --warmup) export SIM_WARMUP="$2"; shift ;;
@@ -44,7 +46,7 @@ while [ $# -gt 0 ]; do
     --fresh) FRESH=1 ;;
     --headless) export SDL_VIDEODRIVER=offscreen ;;
     --no-build) BUILD=0 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift

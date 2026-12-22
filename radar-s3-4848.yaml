@@ -1,0 +1,33 @@
+# =============================================================
+# Flight Radar — Guition ESP32-S3-4848S040(4 吋方形,issue #31)
+#   ESP32-S3 N16R8 + 480x480 RGB(ST7701S)+ GT911 觸控。
+#
+# 方形版面(PLAN_480.md):左上 400x400 內容區、右欄 8 顆鈕、下方資訊列。
+# 版面檔 ui/ui_480x480.yaml 由 tools/make_ui_480.py 產生。
+# 沒有實機驗證過,腳位見 boards/guition_4848s040.yaml。
+# =============================================================
+
+substitutions:
+  disp_w: "480"          # panel width  (px)
+  disp_h: "480"          # panel height (px)
+  radar_canvas: "380"    # square radar canvas side (px) — matches ui/ui_480x480.yaml
+  # font sizes (scaled per resolution)
+  f_small: "18"
+  f_mid: "23"
+  f_clock: "50"
+  f_mono: "14"
+  f_tiny: "13"
+  f_value: "36"     # #24 感測器卡片大數字
+  f_clock_xl: "100"  # #24 時鐘頁大時鐘模式的時間
+  f_date: "26"      # #24 時鐘頁日期
+  # 螢幕方向:電源線從另一邊出來時把畫面轉 180°。兩個值必須成對修改 ——
+  # LVGL 接手旋轉後會把 display rotation 歸零,觸控不會自己跟著轉。
+  #   正立: disp_rotation "0°"   + touch_mirror "false"
+  #   倒轉: disp_rotation "180°" + touch_mirror "true"
+  disp_rotation: "0°"
+  touch_mirror: "false"
+
+packages:
+  core:  !include common/core.yaml
+  board: !include boards/guition_4848s040.yaml
+  ui:    !include ui/ui_480x480.yaml

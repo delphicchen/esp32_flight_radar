@@ -22,6 +22,15 @@
 #ifndef SCREEN_H
 #define SCREEN_H 480
 #endif
+// 方形面板(480x480,PLAN_480.md):右欄 / 下方列在 top layer,頁面內容只用左上 PAGE_W x PAGE_H
+#define RADAR_SQUARE (SCREEN_W == SCREEN_H)
+#if RADAR_SQUARE
+#define PAGE_W (2 * RS(240))
+#define PAGE_H (2 * RS(240))
+#else
+#define PAGE_W SCREEN_W
+#define PAGE_H SCREEN_H
+#endif
 #ifndef RADAR_DISPLAY_RGB
 #define RADAR_DISPLAY_RGB 1
 #endif

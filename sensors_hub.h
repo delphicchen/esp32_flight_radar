@@ -337,7 +337,7 @@ inline lv_obj_t *picker_frame(const char *title, lv_coord_t &y) {
   }, LV_EVENT_CLICKED, nullptr);
 
   lv_obj_t *pn = lv_obj_create(g_pick);
-  lv_obj_set_size(pn, S(460), g_H - S(60));   // HA 名稱較長
+  lv_obj_set_size(pn, std::min<int>(S(460), g_W - S(30)), g_H - S(60));   // HA 名稱較長
   lv_obj_center(pn);
   lv_obj_set_style_bg_color(pn, lv_color_hex(0x07140D), 0);
   lv_obj_set_style_border_color(pn, lv_color_hex(0x00A050), 0);
@@ -723,7 +723,11 @@ inline void build(lv_obj_t *page, int W, int H, const lv_font_t *f_name, const l
   g_page = page;
   g_f_name = f_name;
   g_W = W; g_H = H;
+#if RADAR_SQUARE
+  g_s = 0.8f;    // 方形版只有 400 寬,但卡片最多兩欄:字與間距照 480 高的面板縮
+#else
   g_s = (float) W / 800.0f;
+#endif
   for (int i = 0; i < SLOT_MAX; i++) {
     Card &c = g_card[i];
     c.box = lv_obj_create(page);
@@ -858,11 +862,40 @@ inline void set_mode(int mode) {
   g_al_shown = -1;
 }
 
+#if RADAR_SQUARE
+inline constexpr int BIG_MAX = 2;   // 大時鐘下方最多幾張卡片
+#else
+inline constexpr int BIG_MAX = 3;
+#endif
+
 inline void set_big(bool big) {
   g_big = big;
   g_top = S(122);
   if (!g_time_l || !g_built) return;
   const lv_font_t *fd = lv_obj_get_style_text_font(g_date_l, LV_PART_MAIN);
+#if RADAR_SQUARE
+  // 方形版:時鐘平常在下方列,CLK 頁(big)才有大時間 + 日期;模式鈕由右欄代替
+  for (int i = 0; i < M_N; i++) if (g_mb[i]) lv_obj_add_flag(g_mb[i], LV_OBJ_FLAG_HIDDEN);
+  g_top = S(10);
+  if (big) {
+    lv_obj_set_style_text_font(g_time_l, g_f_xl, 0);
+    lv_obj_align(g_time_l, LV_ALIGN_TOP_LEFT, 0, S(36));
+    lv_obj_set_width(g_time_l, g_W);
+    lv_obj_set_style_text_align(g_time_l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_coord_t yd = S(36) + g_f_xl->line_height + S(4);
+    lv_obj_align(g_date_l, LV_ALIGN_TOP_LEFT, 0, yd);
+    lv_obj_set_width(g_date_l, g_W);
+    lv_obj_set_style_text_align(g_date_l, LV_TEXT_ALIGN_CENTER, 0);
+    g_top = yd + fd->line_height + S(30);
+    lv_obj_clear_flag(g_time_l, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(g_date_l, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(g_time_l, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(g_date_l, LV_OBJ_FLAG_HIDDEN);
+  }
+  g_shown = g_ctl_shown = g_al_shown = -1;
+  return;
+#endif
   if (big) {
     // 時間的字框上緣有一段留白,往上提一點才不會跟按鈕列距離太遠
     lv_obj_set_style_text_font(g_time_l, g_f_xl, 0);
@@ -890,6 +923,12 @@ inline void set_big(bool big) {
 
 // 格數 → 欄列
 inline void grid_of(int n, int &cols, int &rows) {
+#if RADAR_SQUARE   // 方形版:最多兩欄;大時鐘下方只有一列
+  if (g_big) { cols = n; rows = 1; return; }
+  cols = n >= 4 ? 2 : 1;
+  rows = (n + cols - 1) / cols;
+  return;
+#endif
   switch (n) {
     case 1: cols = 1; rows = 1; break;
     case 2: cols = 2; rows = 1; break;
@@ -920,7 +959,7 @@ inline bool layout_ctrl(int mode) {
   int n = (mode >= 1 && mode <= SLOT_MAX) ? mode : (g_ctl_n < 1 ? 1 : g_ctl_n);
   if (n > SLOT_MAX) n = SLOT_MAX;
   if (n == 5) n = 6;
-  if (g_big && n > 3) n = 3;
+  if (g_big && n > BIG_MAX) n = BIG_MAX;
   if (n == g_ctl_shown || !g_ctrl_place) return false;
   lv_area_t r[SLOT_MAX];
   slot_rects(n, r);
@@ -965,7 +1004,7 @@ inline bool layout(int mode, const int *pin) {
     if (n > SLOT_MAX) n = SLOT_MAX;
   }
   if (n == 5) n = 6;
-  if (g_big && n > 3) n = 3;   // 大時鐘:只排一列
+  if (g_big && n > BIG_MAX) n = BIG_MAX;   // 大時鐘:只排一列
   int keys[SLOT_MAX], ai = 0;
   for (int i = 0; i < SLOT_MAX; i++) {
     if (i >= n) { keys[i] = -1; continue; }

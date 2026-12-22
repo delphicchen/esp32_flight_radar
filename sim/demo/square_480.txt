@@ -1,0 +1,42 @@
+# 480x480 方形版巡覽(issue #31,PLAN_480.md):雷達點飛機 → 機型面板 → 航班列表 → CLK / SENSOR / CTRL / ALM → SYS 四個分頁 → 回雷達。
+#   tools/sim.sh --480 --headless --ha --fresh --script sim/demo/square_480.txt   → sim/out/square-480.mkv
+#   剪成 docs/square_480.webp:tools/readme_anim.sh
+# 座標是 480x480;航班與天氣是即時資料,HA 是假的(tools/sim_ha.py)。
+0 set Home Latitude = 22.6273
+0 set Home Longitude = 120.3014
+0 set Radar Range = 150
+0 set HA URL = http://127.0.0.1:8123
+0 set HA Token = sim-demo
+0 set Control 1 = light.living_room
+0 set Control 2 = climate.bedroom_ac
+0 set Control 3 = cover.living_room_curtain
+0 set Alarm Speaker = media_player.living_room_speaker
+0 set TTS Engine = tts.google_translate_zh_tw
+6    hook alarm_demo
+40   hook hist                 # 感測器曲線補成一整天
+41   tap 440 320               # 先讀一次 HA 控制卡片,錄影時才不會閃過實體代號
+43.5 tap 440 320
+45   rec start square-480
++1.5 hook tap_plane            # 點飛機 → 下方列換成航班資訊
++3   tap 160 415               # 機型徽章 → 機型面板
++3   tap 160 415
++1   tap 457 454               # 航班列表
++2.5 tap 457 454
++1.2 tap 160 460               # 點下方列 = 取消選取
++1.2 tap 440 26                # CLK
++2.5 tap 440 369               # SENSOR
++2.5 tap 440 320               # CTRL
++1.5 tap 100 60                # 關燈
++1.5 tap 100 60                # 開燈
++1.5 tap 440 271               # ALM
++1.5 tap 150 40                # 第一組 → 編輯頁
++1   tap 150 65                # TIME
++2   tap 45 24                 # BACK
++1   tap 440 75                # SYS › SETUP
++1.7 tap 126 67                # 點欄位 → 數字鍵盤
++1.7 tap 151 21                # ATC
++2   tap 249 21                # NET
++2   tap 347 21                # INFO
++2   tap 440 75                # 再按 SYS = 回雷達
++2   rec stop
++0.5 quit

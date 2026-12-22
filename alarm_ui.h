@@ -438,17 +438,27 @@ inline void render_list() {
       lv_txt_get_size(&sz, st.c_str(), g_f_mono, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
       sw = sz.x + S(12);
     }
+#if RADAR_SQUARE   // 兩行一組:聲音 > 喇叭 在第二行,NEXT 在第一行,不搶寬度
+    one_line(w.snd, g_lw - S(92) - S(106));
+#else
     one_line(w.snd, std::max<lv_coord_t>(S(40), g_lw - S(356) - S(106) - sw));
+#endif
   }
   snprintf(b, sizeof(b), "%d / %d", g_lpage + 1, g_pages);
   text(g_lp_lbl, b);
 }
 
+#if RADAR_SQUARE
+inline constexpr int ROW_H = 72, ROW_P = 79;   // 400px 寬放不下一行:時間 / 星期一行,聲音 / 喇叭一行
+#else
+inline constexpr int ROW_H = 46, ROW_P = 52;
+#endif
+
 // 依卡片區大小與組數排列;新增 / 刪除 / 換頁後也呼叫
 inline void layout_list() {
   if (!g_list || g_lh <= 0) return;
   const int items = g_n + (g_n < MAX ? 1 : 0);
-  const lv_coord_t p = S(52);
+  const lv_coord_t p = S(ROW_P);
   const int fit = (g_lh + S(6)) / p;
   if (items <= fit) {
     g_per = fit;
@@ -486,7 +496,7 @@ inline void place(int n, const lv_area_t *r) {
   lv_obj_set_pos(g_list, r[0].x1, r[0].y1);
   lv_obj_set_size(g_list, g_lw, g_lh);
   show(g_list, true);
-  const lv_coord_t h = S(46);
+  const lv_coord_t h = S(ROW_H);
   for (int i = 0; i < LROWS; i++) {
     LRow &w = g_lr[i];
     lv_obj_set_size(w.box, g_lw, h);
@@ -499,6 +509,16 @@ inline void place(int n, const lv_area_t *r) {
     lv_obj_align(w.snd, LV_ALIGN_LEFT_MID, S(356), 0);
     lv_obj_align(w.stat, LV_ALIGN_RIGHT_MID, -S(106), 0);
     lv_obj_align(w.sw, LV_ALIGN_RIGHT_MID, -S(8), 0);
+#if RADAR_SQUARE
+    const lv_coord_t dy = S(16);
+    lv_obj_align(w.code, LV_ALIGN_LEFT_MID, S(16), -dy);
+    lv_obj_align(w.time, LV_ALIGN_LEFT_MID, S(56), -dy);
+    for (int d = 0; d < 7; d++) lv_obj_align(w.day[d], LV_ALIGN_LEFT_MID, S(126) + d * S(15), -dy);
+    lv_obj_align(w.once, LV_ALIGN_LEFT_MID, S(126), -dy);
+    lv_obj_align(w.kind, LV_ALIGN_LEFT_MID, S(16), dy);
+    lv_obj_align(w.snd, LV_ALIGN_LEFT_MID, S(92), dy);
+    lv_obj_align(w.stat, LV_ALIGN_RIGHT_MID, -S(100), -dy);
+#endif
   }
   lv_obj_set_size(g_new, g_lw, h);
   lv_obj_set_size(g_new_bar, S(6), h);
@@ -775,6 +795,9 @@ inline void build_edit() {
   lv_obj_set_pos(g_ed_title, S(126), S(14));
   g_ed_stat = label(g_ed, shub::g_f_name, C_AMBER);
   lv_obj_set_pos(g_ed_stat, S(270), S(17));
+#if RADAR_SQUARE
+  show(g_ed_stat, false);   // 標題列放不下;NEXT / RINGING 看列表那一行
+#endif
   g_ed_sw = toggle(g_ed, [](lv_event_t *e) {
     commit_alarm(g_ei, alarmpk::set_en(g_cfg[g_ei].a, lv_obj_has_state(g_ed_sw, LV_STATE_CHECKED)), false);
   }, 0);
@@ -891,12 +914,13 @@ inline void build_edit() {
   g_st[ST_SOUND] = mk_strip(ST_SOUND, "SOUND", S(152));
   {
     lv_obj_t *bd = g_st[ST_SOUND].body;
+    const lv_coord_t kw = std::min<lv_coord_t>(S(140), (bw - S(110) - 3 * S(8)) / 3);   // 右邊留給 TEST
     for (int k = 0; k < 3; k++) {
       g_sbtn[k] = button(bd, KIND[k], shub::g_f_name, [](lv_event_t *e) {
         set_sound((int) (intptr_t) lv_event_get_user_data(e));
       }, k);
-      lv_obj_set_size(g_sbtn[k], S(140), S(42));
-      lv_obj_set_pos(g_sbtn[k], k * S(148), 0);
+      lv_obj_set_size(g_sbtn[k], kw, S(42));
+      lv_obj_set_pos(g_sbtn[k], k * (kw + S(8)), 0);
     }
     g_s_test = button(bd, "TEST", shub::g_f_name, [](lv_event_t *e) {
       g_testing = !g_testing;
@@ -1085,10 +1109,18 @@ inline void open_scan(int kind) {
   lv_obj_set_size(back, S(96), S(40));
   lv_obj_set_pos(back, S(12), S(10));
   g_sc_title = label(g_sc, shub::g_f_name, C_BRIGHT);
+#if RADAR_SQUARE
+  one_line(g_sc_title, W - S(270));   // 狀態搬到最下面,跟翻頁同一列
+#else
   one_line(g_sc_title, W - S(440));
+#endif
   lv_obj_set_pos(g_sc_title, S(124), S(18));
   g_sc_stat = label(g_sc, shub::g_f_name, C_AMBER);
+#if RADAR_SQUARE
+  lv_obj_align(g_sc_stat, LV_ALIGN_BOTTOM_RIGHT, -S(12), -S(16));
+#else
   lv_obj_align(g_sc_stat, LV_ALIGN_TOP_RIGHT, -S(150), S(18));
+#endif
   // 資料夾本身可播(播放清單、專輯):整個挑起來
   g_sc_pick = button(g_sc, "USE ALL", shub::g_f_name, [](lv_event_t *e) {
     if (g_stack.empty()) return;

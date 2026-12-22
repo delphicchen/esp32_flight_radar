@@ -92,7 +92,7 @@ esphome:
             for (int i = 0; i < 6; i++) if (M[i] == id(shub_mode)) mi = i;
             id(shub_mode) = M[mi];
             id(shub_grid_sel)->publish_state((size_t) mi);
-            shub::build(id(clock_page)->obj, ${disp_w}, ${disp_h},
+            shub::build(id(clock_page)->obj, PAGE_W, PAGE_H,
                         lv_obj_get_style_text_font(id(cp_namefont_l), LV_PART_MAIN),
                         lv_obj_get_style_text_font(id(cp_valfont_l), LV_PART_MAIN),
                         lv_obj_get_style_text_font(id(cp_tinyfont_l), LV_PART_MAIN),
@@ -277,8 +277,10 @@ esphome:
                 lv_obj_clear_flag(lv_obj_get_child(b, i), LV_OBJ_FLAG_CLICKABLE);
             }
             // 右緣 SYS/PWR 略擴熱區,減輕邊緣觸控偏差(不拉伸全局 calibration)
+            #if !RADAR_SQUARE   // 方形版右欄的鈕上下緊鄰,不能擴
             lv_obj_set_ext_click_area((lv_obj_t *) id(info_btn), 12);
             lv_obj_set_ext_click_area((lv_obj_t *) id(pwr_btn), 8);
+            #endif
             // ECHO 滑桿軌只有 10px 高,放大熱區(滑桿在 atc_panel 內,離 SYS/ATC 鈕與其他鈕都夠遠)
             lv_obj_set_ext_click_area((lv_obj_t *) id(echo_opa_slider), 12);
             // 鬧鐘響鈴覆蓋層再壓在工具列之上(否則響鈴時 MAP…SYS 會蓋住它)
@@ -1193,6 +1195,7 @@ script:
             lv_obj_set_style_text_color(id(info_btn_l), lv_color_hex(0x00C060), 0);
             if (id(sel_cs_g).empty()) id(show_weather).execute();
           }
+          #if !RADAR_SQUARE   // 方形版:列表整塊蓋住方形區,右欄與時鐘不動
           // 選機區(sel_*)不必逐一藏:strip_box 不透明且疊在上層,直接蓋住
           lv_obj_t *ctl[] = {
             id(coords_label),
@@ -1203,6 +1206,7 @@ script:
             if (on) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
             else    lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
           }
+          #endif
           lv_obj_t *lst[] = {
             (lv_obj_t *) id(strip_box), (lv_obj_t *) id(list_prev),
             (lv_obj_t *) id(list_next), id(list_page_l),
@@ -1211,6 +1215,7 @@ script:
             if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
             else    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
           }
+          #if !RADAR_SQUARE
           // 把手:收合時在分隔線上(▲=把控制項收起),展開時移到小時鐘下方的翻頁列(▼=放回控制項)
           lv_obj_set_y((lv_obj_t *) id(list_handle), on ? RS(52) : RS(186));
           // 大時鐘藏起來,改用左上角的小時鐘(on_time 每秒兩個都更新)
@@ -1218,6 +1223,7 @@ script:
           if (on) lv_obj_clear_flag(id(list_clock_l), LV_OBJ_FLAG_HIDDEN);
           else    lv_obj_add_flag(id(list_clock_l), LV_OBJ_FLAG_HIDDEN);
           lv_label_set_text(id(list_handle_l), on ? LV_SYMBOL_DOWN : LV_SYMBOL_UP);
+          #endif
       - script.execute: atc_panel_sync
       - script.execute: strips_update
 
@@ -1318,7 +1324,11 @@ script:
             } else {
               lv_obj_add_flag(lc[r], LV_OBJ_FLAG_HIDDEN);
             }
+            #if RADAR_SQUARE
+            int h = is_sel ? 72 : 52;   // 方形版整塊 400x400 都給列表,列高放寬
+            #else
             int h = is_sel ? RS(68) : RS(46);
+            #endif
             lv_obj_set_y(box[r], y);
             lv_obj_set_height(box[r], h);
             lv_obj_set_height(bar[r], h);
@@ -1368,6 +1378,12 @@ script:
     mode: single
     then:
       - lambda: |-
+          #if RADAR_SQUARE   // 方形版的 INFO 分頁有自己的標籤,下方列留給航班
+          if (sq::g_ready)
+            radar_show_sysinfo(sq::u.info[0], sq::u.info[1], sq::u.info[2], sq::u.info[3], sq::u.info[4],
+                               sq::u.info[5], sq::u.info[6], (int) wifi::global_wifi_component->wifi_rssi());
+          return;
+          #endif
           radar_show_sysinfo(id(sel_cs_l), id(sel_route_l), id(sel_l5), id(sel_l1),
                              id(sel_l2), id(sel_l3), id(sel_l4),
                              (int) wifi::global_wifi_component->wifi_rssi());
@@ -1564,11 +1580,15 @@ script:
             lv_obj_add_flag(id(spec_panel), LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(id(sys_tabbar), LV_OBJ_FLAG_HIDDEN);
           }
+          #if RADAR_SQUARE
+          sq::sync(true);   // 分頁列 / 面板 / 右欄反白照方形版的規則
+          #else
           if (tab_mode) lv_obj_add_flag((lv_obj_t *) id(list_handle), LV_OBJ_FLAG_HIDDEN);
           else          lv_obj_clear_flag((lv_obj_t *) id(list_handle), LV_OBJ_FLAG_HIDDEN);
+          #endif
       - if:
           condition:
-            lambda: 'return id(info_on) && id(sys_tab) != 1;'   # #34 BRT 只在 SYS 分頁;ATC CONF 分頁讓位給 FLT LABEL
+            lambda: 'return RADAR_SQUARE || (id(info_on) && id(sys_tab) != 1);'   # #34 BRT 只在 SYS 分頁;ATC CONF 分頁讓位給 FLT LABEL
           then:
             - lvgl.widget.show: bl_slider
             - lvgl.widget.show: brt_l
@@ -1870,6 +1890,7 @@ interval:
           if (id(info_on)) id(show_sysinfo).execute();
           // 工具列每秒置頂一次:航班 mark 顯隱/set_pos 後偶發搶上層,SYS 就點不到
           // 最上面是鬧鐘響鈴覆蓋層(要壓過工具列),其次才是工具列
+          #if !RADAR_SQUARE   // 方形版的鈕在 top layer,不會被搶上層
           {
             lv_obj_t *tb[] = {
               (lv_obj_t *) id(map_btn), (lv_obj_t *) id(echo_btn),
@@ -1887,6 +1908,7 @@ interval:
               }
             }
           }
+          #endif
           // 響鈴中重播,直到使用者按 DISMISS:DEFAULT 每 15 秒、VOICE 每 60 秒;
           // MUSIC 可能是整首歌或電台,不能定時從頭播 → 每 15 秒問 HA 喇叭還在不在播,停了才重播
           if (id(alarm_ringing)) {

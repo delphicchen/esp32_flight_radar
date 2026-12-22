@@ -22,6 +22,7 @@ radar-panda-touch.yaml entry: BIGTREETECH Panda Touch (800×480 RGB, DE-only)
 radar-s3-5.yaml       entry: Waveshare ESP32-S3-Touch-LCD-5   (800×480 RGB)
 radar-s3-5b.yaml      entry: Waveshare ESP32-S3-Touch-LCD-5B  (1024×600 RGB)
 radar-s3-7.yaml       entry: Waveshare ESP32-S3-Touch-LCD-7   (800×480 RGB)
+radar-s3-4848.yaml    entry: Guition ESP32-S3-4848S040 (480×480 square RGB)
 radar-p4-7b.yaml      entry: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (1024×600 MIPI-DSI)
 radar-p4-jc8012-v*.yaml entry: Guition JC8012P4A1 10.1" V1/V2/V3 (800×1280 MIPI-DSI, shown 1280×800)
 common/core.yaml      shared logic + UI-independent components (fonts, scripts, …)
@@ -32,6 +33,7 @@ components/*          local overrides of two ESPHome components, pulled in by th
                       Waveshare board files (see "Local component overrides")
 ui/ui_800x480.yaml    LVGL layout at 800×480  ← edit this one
 ui/ui_1024x600.yaml   LVGL layout at 1024×600  (generated; re-run tools/scale_layout.py)
+ui/ui_480x480.yaml    square layout, 480×480  (generated; re-run tools/make_ui_480.py)
 ```
 
 Each entry file just picks a resolution (via `substitutions`) and a `board` + `ui`
@@ -47,6 +49,7 @@ dimensions left to chase.
 | `radar-s3-5.yaml` | Waveshare ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | config + build verified, **not yet flashed** |
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | native | **verified on hardware** |
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | native | config + build verified, **not yet flashed** (beta) — reuses the Touch-LCD-5 board file, only the panel model/vsync porches differ |
+| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040 (4", square) | ESP32-S3 | 480×480 parallel-RGB (ST7701S, SPI init) | native | config + build verified, **not yet flashed** (#31). Its own [square layout](USAGE.md#square-480480-layout). Touch SDA is GPIO19 (USB D-), so native USB stops working once the app runs: update over Wi-Fi. No microSD or speaker yet |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI (EK79007) | ESP32-C6 (esp-hosted/SDIO) | **verified on hardware** (panel, colours, touch, v1.3.0 maps) |
 | `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1 (10.1") | ESP32-P4 | 800×1280 MIPI-DSI (JD9365), rotated to 1280×800 | ESP32-C6 (esp-hosted/SDIO) | **V1 user-tested** (#29: picture, touch, Wi-Fi); V2/V3 config + build verified, **not yet flashed**. V1 = rear case ≤ 2627, V2 = ≥ 2628, V3 = chip revision v3.x whatever the case says. FLIP 180 on the settings page. GSL3680 touch (one finger, so no three-finger screenshot); no microSD or speaker yet |
 
@@ -85,7 +88,7 @@ What it costs depends on the panel driver:
 | Boards | Driver | Cost of 180° |
 |--------|--------|--------------|
 | `radar-s3-5.yaml`, `radar-s3-5b.yaml` | `mipi_rgb` | **free** — ESPHome folds the rotation into the panel's MADCTL (`mirror_x` + `mirror_y`) and leaves the software rotation at zero |
-| `radar.yaml`, `radar-jc8048w550.yaml` | `rpi_dpi_rgb` | **per frame** — no hardware transform, so LVGL rotates in software: a second buffer the size of the draw buffer, plus a pixel-by-pixel copy on every flush |
+| `radar.yaml`, `radar-jc8048w550.yaml` (`rpi_dpi_rgb`), `radar-s3-4848.yaml` (`mipi_rgb`, ST7701S) | see left | **per frame** — no hardware transform, so LVGL rotates in software: a second buffer the size of the draw buffer, plus a pixel-by-pixel copy on every flush |
 
 On the Guition, which is already fighting flicker, watch the sweep after enabling it.
 The P4 entry lives on the `lvgl9` branch and is already rotated 180° — its EK79007 is
@@ -203,6 +206,7 @@ radar-panda-touch.yaml 入口:BIGTREETECH Panda Touch(800×480 RGB,DE-only)
 radar-s3-5.yaml       入口:微雪 ESP32-S3-Touch-LCD-5(800×480 RGB)
 radar-s3-5b.yaml      入口:微雪 ESP32-S3-Touch-LCD-5B(1024×600 RGB)
 radar-s3-7.yaml       入口:微雪 ESP32-S3-Touch-LCD-7(800×480 RGB)
+radar-s3-4848.yaml    入口:Guition ESP32-S3-4848S040(480×480 方形 RGB)
 radar-p4-7b.yaml      入口:微雪 ESP32-P4-WIFI6-Touch-LCD-7B(1024×600 MIPI-DSI)
 radar-p4-jc8012-v*.yaml 入口:Guition JC8012P4A1 10.1" V1/V2/V3(800×1280 MIPI-DSI,轉成 1280×800)
 common/core.yaml      共用邏輯 + 與版面無關的元件(字型、腳本…)
@@ -212,6 +216,7 @@ boards/*.yaml         各板硬體:MCU / PSRAM / 螢幕 / 觸控 / 背光
 components/*          兩個 ESPHome 元件的本地覆寫,由微雪板檔載入(見「本地元件覆寫」)
 ui/ui_800x480.yaml    800×480 的 LVGL 版面 ← 改這一份
 ui/ui_1024x600.yaml   1024×600 版面(生成檔;改完來源要重跑 tools/scale_layout.py)
+ui/ui_480x480.yaml    480×480 方形版面(生成檔;改完來源要重跑 tools/make_ui_480.py)
 ```
 
 入口檔只用 `substitutions` 選解析度,再挑 `board` + `ui` 兩個 package。解析度會流進字型、
@@ -225,6 +230,7 @@ display 驅動與 C++ 巨集(透過 `build_flags` → `radar_fetch.h`),不再有
 | `radar-s3-5.yaml` | 微雪 ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | config + 編譯驗證,**尚未實機燒錄** |
 | `radar-s3-5b.yaml` | 微雪 ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | 原生 | **實機驗證過** |
 | `radar-s3-7.yaml` | 微雪 ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | 原生 | config + 編譯驗證,**尚未實機燒錄**(beta)—— 沿用 Touch-LCD-5 板檔,只換面板 model 與 vsync porch |
+| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040(4 吋方形) | ESP32-S3 | 480×480 parallel-RGB(ST7701S,SPI 初始化) | 原生 | config + 編譯驗證,**尚未實機燒錄**(#31)。用自己的[方形版面](USAGE.md#方形-480480-版面)。觸控 SDA 是 GPIO19(USB D-),程式一啟動原生 USB 就不能用,更新走 Wi-Fi。尚無 microSD 與喇叭 |
 | `radar-p4-7b.yaml` | 微雪 ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI(EK79007) | ESP32-C6(esp-hosted/SDIO) | **實機驗證過**(面板、顏色、觸控、v1.3.0 地圖) |
 | `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1(10.1") | ESP32-P4 | 800×1280 MIPI-DSI(JD9365),轉成 1280×800 | ESP32-C6(esp-hosted/SDIO) | **V1 使用者實測可用**(#29:畫面、觸控、Wi-Fi);V2/V3 config + 編譯驗證,**尚未實機燒錄**。V1 = 背殼 ≤ 2627、V2 = ≥ 2628、V3 = 晶片 rev v3.x(不看背殼)。設定頁可 FLIP 180。GSL3680 觸控(單指,三指截圖不能用);尚無 microSD 與喇叭 |
 
@@ -257,7 +263,7 @@ GT911 不會跟著轉,得靠觸控的 transform 鏡像對回去,否則點下去�
 | 板子 | 驅動 | 180° 的代價 |
 |------|------|-------------|
 | `radar-s3-5.yaml`、`radar-s3-5b.yaml` | `mipi_rgb` | **免費** —— ESPHome 把旋轉折進面板 MADCTL 的 `mirror_x` + `mirror_y`,軟體旋轉維持 0 |
-| `radar.yaml`、`radar-jc8048w550.yaml` | `rpi_dpi_rgb` | **每幀付費** —— 沒有硬體 transform,只能靠 LVGL 軟體旋轉:多配一份與繪圖緩衝同大的緩衝,每次 flush 多一趟逐像素搬移 |
+| `radar.yaml`、`radar-jc8048w550.yaml`(`rpi_dpi_rgb`)、`radar-s3-4848.yaml`(`mipi_rgb`,ST7701S) | 見左 | **每幀付費** —— 沒有硬體 transform,只能靠 LVGL 軟體旋轉:多配一份與繪圖緩衝同大的緩衝,每次 flush 多一趟逐像素搬移 |
 
 Guition 本來就在對抗閃爍,開了之後要盯著掃描線看。P4 的入口在 `lvgl9` 分支、本來就是
 180°:它的 EK79007 被標記為 `no_transform`,一直都在付軟體旋轉的代價。

@@ -1005,7 +1005,11 @@ inline void build(const lv_font_t *f_val, const lv_font_t *f_mid, const lv_font_
       lv_obj_set_style_pad_all(b, 0, 0);
       lv_obj_set_ext_click_area(b, S(4));
       t.btl[k] = lv_label_create(b);
+#if RADAR_SQUARE
+      lv_obj_set_style_text_font(t.btl[k], &lv_font_montserrat_14, 0);   // 方形版一格只有 190px 寬
+#else
       lv_obj_set_style_text_font(t.btl[k], f_sym, 0);   // Montserrat 20:英文字與符號都有;顏色繼承按鈕
+#endif
       lv_obj_center(t.btl[k]);
       lv_obj_add_event_cb(b, [](lv_event_t *e) {
         int u = (int) (intptr_t) lv_event_get_user_data(e);
