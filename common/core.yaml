@@ -738,7 +738,7 @@ number:
     min_value: 5
     max_value: 300
     step: 5
-    initial_value: 15           # 免費來源(airplanes.live/adsb.lol)抓取間隔;無每日額度可較密
+    initial_value: 15           # 免費來源抓取間隔;adsb.lol 每 IP 每天 500 次,用完自動改抓 adsb.fi
     unit_of_measurement: s
     mode: box
     optimistic: true
@@ -1011,7 +1011,7 @@ globals:
   - id: data_src
     type: int
     restore_value: true
-    # 航班來源:0=OpenSky 1=airplanes.live 2=adsb.lol(設定頁 SRC 列)。
+    # 航班來源:0=OpenSky 1=airplanes.live 2=adsb.lol 3=adsb.fi(設定頁 SRC 列)。
     # 新安裝預設 adsb.lol:OpenSky 要憑證(沒填只顯示 SET OPENSKY CREDENTIALS,
     # 新使用者以為壞掉),airplanes.live 已全面 403。已存過的裝置照 NVS 不受影響。
     initial_value: '2'
@@ -1938,12 +1938,14 @@ interval:
           bool cooling = (millis() / 1000) < radar_bg::g_os_cooldown_until;
           int itv = (id(data_src) != 0 || cooling) ? (int) id(poll_interval_alt).state
                                                    : (int) id(poll_interval).state;
-          // 手選的免費來源因每日額度用完或 403 而暫停:狀態列說明何時恢復,不然畫面只是沒有飛機
+          // 手選的免費來源因每日額度用完或 403 而暫停時會改抓 adsb.fi(do_states);
+          // adsb.fi 也在冷卻才在狀態列說明何時恢復,不然畫面只是沒有飛機
           {
             static char last_lim[32] = "";
-            static const char *const NM[] = {"", "A.LIVE", "ADSB.LOL"};
+            static const char *const NM[] = {"", "A.LIVE", "ADSB.LOL", "ADSB.FI"};
             const int fs = id(data_src);
-            const uint32_t left = (fs >= 1 && fs <= 2) ? radar_bg::v2_hold_left(fs) : 0;
+            const bool fi_ok = fs != 3 && millis() / 1000 >= radar_bg::g_v2_cooldown_until[3];
+            const uint32_t left = (fs >= 1 && fs <= 3 && !fi_ok) ? radar_bg::v2_hold_left(fs) : 0;
             if (left > 0) {
               char lb[32];
               auto t = id(rtc_time).now();
@@ -2289,7 +2291,8 @@ interval:
           char b[64];
           // 免費來源(手選或 OpenSky fallback)時在狀態列標示資料出處
           const char *stag = radar_bg::g_last_src == 1 ? " [A.LIVE]"
-                           : radar_bg::g_last_src == 2 ? " [ADSB.LOL]" : "";
+                           : radar_bg::g_last_src == 2 ? " [ADSB.LOL]"
+                           : radar_bg::g_last_src == 3 ? " [ADSB.FI]" : "";
           auto t = id(rtc_time).now();
           // 狀態列在 800x480 只有 ~26 個等寬字的寬度:原本的 "AC:n   UPD hh:mm:ss  [A.LIVE]"
           // (29 字)會被螢幕右緣切掉,所以拿掉 UPD 與多餘空白(時間本身就看得懂)。

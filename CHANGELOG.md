@@ -3,6 +3,21 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.13] — 2026-12-22
+
+All seven S3 boards. The P4 stays at `v1.6.12-p4` for now.
+
+### Added
+- **adsb.fi as a fourth aircraft source, used automatically when the chosen one runs out.** adsb.lol allows
+  each home IP 500 requests a day, about two hours at 15 s. When the source picked in SRC reaches its limit or
+  refuses requests, the board now reads from adsb.fi until it is available again, instead of leaving the radar
+  empty; the status bar shows `[ADSB.FI]`. adsb.fi can also be picked in SRC. In the simulator, a 429 from
+  adsb.lol was followed by aircraft from adsb.fi on the next poll. Thanks to dumdumbee for the report
+  (Discussion #18).
+- **A separate `ota.bin` for each board in the release.** Updating from the board's own web page needs this
+  smaller file; the `factory.bin` offered until now is for USB flashing only, and the page rejects it. See
+  [Updating over Wi-Fi](docs/USAGE.md#updating-over-wi-fi).
+
 ## [v1.6.12] — 2026-12-22
 
 All seven S3 boards, and the P4 in `v1.6.12-p4`.

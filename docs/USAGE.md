@@ -263,7 +263,7 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 - **Stale data (yellow):** if the data source hasn't updated an aircraft in over 60 s, its label turns yellow and gets a trailing `*` (with **FL COLOR** on: half brightness instead of yellow).
 - Selected aircraft (no conflict) stay white.
 - **Static video map:** airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. From v1.5.2 these layers show in **every mode**, not only ATC mode; choose them under **ATC CONF** (below).
-- **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (hardware info + remaining OpenSky API quota, or the active free source when on airplanes.live / adsb.lol) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
+- **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (hardware info + remaining OpenSky API quota, or the active free source when on adsb.lol / adsb.fi / airplanes.live) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
 - **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
 - **Colour by altitude (FL COLOR):** the sixth toggle in **ATC CONF**, beside ROUTE. Colours every aircraft and its flight strip by altitude; see [Colour by altitude](#colour-by-altitude). Saved to NVS.
 - **Label toggle (FLT LABEL):** the seventh toggle in **ATC CONF**, the left half of the row under ROUTE / FL COLOR (PPI is on the right). On (the default) every aircraft shows its data label; off, only the aircraft you tap keeps one (aircraft in a conflict alert keep theirs too), which declutters a busy sky. Saved to NVS.
@@ -312,6 +312,17 @@ Save up to six locations (latitude, longitude and range) and switch between them
   coordinates when there is none.
 - Only the coordinates are saved. After switching, flights and weather update within seconds, but
   the map outline downloads again (30 s to 2 min).
+
+## Updating over Wi-Fi
+
+Each [release](https://github.com/delphicchen/esp32_flight_radar/releases) has two files per board from v1.6.13:
+
+| File | Use it for |
+|------|------------|
+| `…ota.bin` | Updating a board that already runs this firmware: open `http://<board IP>/`, choose the file under **OTA Update** and press **Update**. Settings are kept |
+| `…factory.bin` | First installation, or recovery, over USB (the [web installer](https://delphicchen.github.io/esp32_flight_radar/install.html) uses this one). The OTA page rejects it |
+
+Pick the file for your own board: another board's image starts, but leaves the screen black.
 
 ## Using it outside Taiwan
 
@@ -653,6 +664,17 @@ automation:
   的名稱(目前座標不屬於任何一組時是空的),清空即刪除。
 - 新存的地點自動以 50 km 內最近的機場命名(例如 `VHHH`),沒有機場就用座標。
 - 只存座標。切換後航班和天氣幾秒內更新,但海岸線地圖要重新下載(30 秒到 2 分鐘)。
+
+## 用 Wi-Fi 更新
+
+從 v1.6.13 起,每次[發布](https://github.com/delphicchen/esp32_flight_radar/releases)每塊板子有兩個檔案:
+
+| 檔案 | 用途 |
+|------|------|
+| `…ota.bin` | 更新已經裝了這個韌體的板子:打開 `http://<板子的 IP>/`,在 **OTA Update** 選檔案後按 **Update**。設定會保留 |
+| `…factory.bin` | 第一次安裝或救援,用 USB 燒錄([網頁安裝](https://delphicchen.github.io/esp32_flight_radar/install.html)用的就是這個)。OTA 頁面不收 |
+
+請選自己那塊板子的檔案:別塊板的映像會啟動,但畫面全黑。
 
 ## 在台灣以外地區使用
 
