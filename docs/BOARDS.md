@@ -49,7 +49,7 @@ dimensions left to chase.
 | `radar-s3-5.yaml` | Waveshare ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | config + build verified, **not yet flashed** |
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | native | **verified on hardware** |
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | native | config + build verified, **not yet flashed** (beta) — reuses the Touch-LCD-5 board file, only the panel model/vsync porches differ |
-| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040 (4", square) | ESP32-S3 | 480×480 parallel-RGB (ST7701S, SPI init) | native | config + build verified, **not yet flashed** (#31). Its own [square layout](USAGE.md#square-480480-layout). Touch SDA is GPIO19 (USB D-), so native USB stops working once the app runs: update over Wi-Fi. No microSD or speaker yet |
+| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040 (4", square) | ESP32-S3 | 480×480 parallel-RGB (ST7701S, SPI init) | native | config + build verified, **not yet flashed** (#31). Its own [square layout](USAGE.md#square-480480-layout). Rotation 0/90/180/270° is set in the entry file, touch included. No microSD or speaker yet |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI (EK79007) | ESP32-C6 (esp-hosted/SDIO) | **verified on hardware** (panel, colours, touch, v1.3.0 maps) |
 | `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1 (10.1") | ESP32-P4 | 800×1280 MIPI-DSI (JD9365), rotated to 1280×800 | ESP32-C6 (esp-hosted/SDIO) | **V1 user-tested** (#29: picture, touch, Wi-Fi); V2/V3 config + build verified, **not yet flashed**. V1 = rear case ≤ 2627, V2 = ≥ 2628, V3 = chip revision v3.x whatever the case says. FLIP 180 on the settings page. GSL3680 touch (one finger, so no three-finger screenshot); no microSD or speaker yet |
 
@@ -230,7 +230,7 @@ display 驅動與 C++ 巨集(透過 `build_flags` → `radar_fetch.h`),不再有
 | `radar-s3-5.yaml` | 微雪 ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | config + 編譯驗證,**尚未實機燒錄** |
 | `radar-s3-5b.yaml` | 微雪 ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | 原生 | **實機驗證過** |
 | `radar-s3-7.yaml` | 微雪 ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | 原生 | config + 編譯驗證,**尚未實機燒錄**(beta)—— 沿用 Touch-LCD-5 板檔,只換面板 model 與 vsync porch |
-| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040(4 吋方形) | ESP32-S3 | 480×480 parallel-RGB(ST7701S,SPI 初始化) | 原生 | config + 編譯驗證,**尚未實機燒錄**(#31)。用自己的[方形版面](USAGE.md#方形-480480-版面)。觸控 SDA 是 GPIO19(USB D-),程式一啟動原生 USB 就不能用,更新走 Wi-Fi。尚無 microSD 與喇叭 |
+| `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040(4 吋方形) | ESP32-S3 | 480×480 parallel-RGB(ST7701S,SPI 初始化) | 原生 | config + 編譯驗證,**尚未實機燒錄**(#31)。用自己的[方形版面](USAGE.md#方形-480480-版面)。入口檔可設 0/90/180/270° 旋轉(連同觸控)。尚無 microSD 與喇叭 |
 | `radar-p4-7b.yaml` | 微雪 ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI(EK79007) | ESP32-C6(esp-hosted/SDIO) | **實機驗證過**(面板、顏色、觸控、v1.3.0 地圖) |
 | `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1(10.1") | ESP32-P4 | 800×1280 MIPI-DSI(JD9365),轉成 1280×800 | ESP32-C6(esp-hosted/SDIO) | **V1 使用者實測可用**(#29:畫面、觸控、Wi-Fi);V2/V3 config + 編譯驗證,**尚未實機燒錄**。V1 = 背殼 ≤ 2627、V2 = ≥ 2628、V3 = 晶片 rev v3.x(不看背殼)。設定頁可 FLIP 180。GSL3680 觸控(單指,三指截圖不能用);尚無 microSD 與喇叭 |
 

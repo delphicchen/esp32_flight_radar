@@ -6,8 +6,7 @@
 #  GUITION-4848S040 model 一致(RGB 資料腳、DE/HSYNC/VSYNC/PCLK、CS 都由 model 帶入)。
 #  **沒有實機驗證過**:只確認設定與編譯通過。
 #
-#  GPIO19/20 是原生 USB 的 D-/D+,被觸控 SDA 與面板 G1 佔用 → app 啟動後 USB 序列埠
-#  就不能用,之後更新走 OTA(或按住 BOOT 進下載模式)。
+#  GPIO19/20 是原生 USB 的 D-/D+,被觸控 SDA 與面板 G1 佔用 → app 執行時沒有原生 USB。
 #  GPIO47/48 同時接 microSD 的 SPI,本韌體不使用這片板子的 microSD。
 # =====================================================================
 
@@ -98,8 +97,9 @@ touchscreen:
     transform:
       # 與 display 的 ${disp_rotation} 成對 —— LVGL 接手旋轉後會把 display
       # rotation 歸零(lvgl_esphome.cpp),觸控不會自己跟著轉,得自己鏡像。
-      mirror_x: ${touch_mirror}
-      mirror_y: ${touch_mirror}
+      swap_xy: ${touch_swap}
+      mirror_x: ${touch_mirror_x}
+      mirror_y: ${touch_mirror_y}
     on_touch:
       - lambda: |-
           if (!id(backlight).current_values.is_on()) {
@@ -144,7 +144,7 @@ display:
     id: main_display
     model: GUITION-4848S040     # 腳位、時序(12MHz)、初始化序列都在 ESPHome 內建的 model
     spi_id: lcd_spi
-    # 480 高的 ST7701S 不能垂直鏡像,180° 由 LVGL 軟體旋轉(觸控要一起鏡像,見入口檔)
+    # 480 高的 ST7701S 不能垂直鏡像或對調 XY,旋轉一律由 LVGL 軟體做(觸控要一起改,見入口檔)
     rotation: ${disp_rotation}
     update_interval: never
     auto_clear_enabled: false
