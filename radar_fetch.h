@@ -673,7 +673,12 @@ inline void do_states_merge(const Job &j) {
 
 inline void do_states(const Job &j) {
   if (j.src == 4) { do_states_merge(j); return; }
-  if (j.src == 1 || j.src == 2 || j.src == 3) { do_states_v2(j, j.src); return; }
+  if (j.src >= 1 && j.src <= 3) {
+    if (do_states_v2(j, j.src)) return;
+    // 手選的來源今天額度用完或拒絕服務(403):改抓 adsb.fi(沒有每日上限),恢復後自動切回
+    if (j.src != 3 && v2_hold_left(j.src) > 0) do_states_v2(j, 3);
+    return;
+  }
   uint32_t now = millis() / 1000;
   if (now >= g_os_cooldown_until) {
     if (do_states_opensky(j)) { g_os_cooldown_until = 0; return; }

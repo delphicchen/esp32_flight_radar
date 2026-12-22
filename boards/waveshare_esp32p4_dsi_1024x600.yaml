@@ -32,6 +32,8 @@
 
 # ---- Resolution-driven build flags for the C++ includes ----
 esphome:
+  includes:
+    - p4_restart.h          # 軟體重啟改成整個數位核心重設(OTA 後 C6 卡死)
   platformio_options:
     build_flags:
       - "-DSCREEN_W=${disp_w}"
@@ -60,6 +62,9 @@ external_components:
 
 esp32:
   board: esp32-p4-evboard
+  # C6(esp-hosted)約 10 秒連不上時,esp-hosted 會自己再重設 C6 一次;預設的看門狗比它早到,
+  # 直接把整機重開,那次重試永遠輪不到。放寬到 30 秒(與 http_request 的 watchdog_timeout 相同)
+  watchdog_timeout: 30s
   flash_size: 16MB
   cpu_frequency: 360MHz
   framework:

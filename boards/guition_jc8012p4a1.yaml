@@ -24,6 +24,8 @@
 # =====================================================================
 
 esphome:
+  includes:
+    - p4_restart.h          # 軟體重啟改成整個數位核心重設(OTA 後 C6 卡死)
   platformio_options:
     build_flags:
       - "-DSCREEN_W=${disp_w}"
@@ -46,6 +48,9 @@ external_components:
 
 esp32:
   variant: esp32p4
+  # C6(esp-hosted)約 10 秒連不上時,esp-hosted 會自己再重設 C6 一次;預設的看門狗比它早到,
+  # 直接把整機重開,那次重試永遠輪不到。放寬到 30 秒(與 http_request 的 watchdog_timeout 相同)
+  watchdog_timeout: 30s
   # V1/V2 = 工程樣品(true → ESPHome 選 esp32-p4-evboard,與 7B 相同);
   # V3 = rev3 量產矽(false)。編出來的 sdkconfig 分別是 CONFIG_ESP32P4_REV_MIN/MAX_FULL
   # 0–199 與 301–399(2026-12-17 確認);燒錯版本不會正常執行,可能完全開不了機。

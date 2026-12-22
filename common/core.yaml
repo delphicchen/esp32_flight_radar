@@ -1954,12 +1954,14 @@ interval:
                                               (int) id(poll_interval).state,
                                               (int) id(poll_interval_alt).state,
                                               cooling);
-          // 手選的免費來源因每日額度用完或 403 而暫停:狀態列說明何時恢復,不然畫面只是沒有飛機
+          // 手選的免費來源因每日額度用完或 403 而暫停時會改抓 adsb.fi(do_states);
+          // adsb.fi 也在冷卻才在狀態列說明何時恢復,不然畫面只是沒有飛機
           {
             static char last_lim[32] = "";
             static const char *const NM[] = {"", "A.LIVE", "ADSB.LOL", "ADSB.FI"};
             const int fs = id(data_src);
-            const uint32_t left = (fs >= 1 && fs <= 3) ? radar_bg::v2_hold_left(fs) : 0;
+            const bool fi_ok = fs != 3 && millis() / 1000 >= radar_bg::g_v2_cooldown_until[3];
+            const uint32_t left = (fs >= 1 && fs <= 3 && !fi_ok) ? radar_bg::v2_hold_left(fs) : 0;
             if (left > 0) {
               char lb[32];
               auto t = id(rtc_time).now();

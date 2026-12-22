@@ -3,6 +3,16 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## Unreleased
+
+### Fixed
+- **P4: Wi-Fi could stay dead after an update over the air until the board was reset by USB or power.** A
+  software restart on the ESP32-P4 resets only the CPUs, which could leave the link to the ESP32-C6 Wi-Fi chip
+  stuck. Restarts now reset the whole chip, and the watchdog waits long enough for the driver's own retry. **Not
+  yet confirmed on hardware.** The update that installs this fix still restarts the old way once.
+- **A source picked in SRC that reaches its daily limit, or refuses requests, no longer leaves the radar empty:**
+  the board reads from adsb.fi until that source is available again.
+
 ## [v1.6.12-p4] — 2026-12-22
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same fix as the S3's v1.6.12.
