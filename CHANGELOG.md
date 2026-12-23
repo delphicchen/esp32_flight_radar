@@ -3,14 +3,17 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## Unreleased
+## [v1.6.14] — 2026-12-23
+
+All seven S3 boards. The P4 stays at `v1.6.12-p4` for now.
 
 ### Changed
 - **The sweep takes about half the drawing time on the S3 boards.** The fan and the sweep line are now blended
   straight into the draw buffer with integer arithmetic instead of LVGL's masked polygons and lines. Measured on
   the 800×480 board, alternating every 10 s: 9.4 → 4.8 ms per frame, CPU load about 10 points lower.
 - **The glow behind the sweep is wider on the S3 boards: 15° instead of 10°,** with a slightly brighter tail.
-  Coastlines and range rings now fade over the same 15° (was 6°).
+  Coastlines and range rings now fade over the same 15° (was 6°). With both
+  changes a frame still takes less time than before: 5.9 ms for the sweep effects.
 
 ## [v1.6.13] — 2026-12-22
 
