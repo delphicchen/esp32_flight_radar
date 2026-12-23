@@ -2270,7 +2270,8 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     ad.center = {RADAR_CX, RADAR_CX};
     ad.start_angle = 0;
     ad.end_angle = 360;
-    const lv_coord_t RINGS[4] = {RADAR_CX, (lv_coord_t)(RADAR_CX*3/4), (lv_coord_t)(RADAR_CX/2), (lv_coord_t)(RADAR_CX/4)};
+    static constexpr lv_coord_t RINGS[4] = {   // static:見 sweep_fx.h geo() 的 RR(P4 編譯器會漏掉初值)
+        RADAR_CX, (lv_coord_t)(RADAR_CX*3/4), (lv_coord_t)(RADAR_CX/2), (lv_coord_t)(RADAR_CX/4)};
     for (int k = 0; k < 4; k++) {
       ad.radius = (uint16_t) RINGS[k];
       lv_draw_arc(pt.layer(), &ad);

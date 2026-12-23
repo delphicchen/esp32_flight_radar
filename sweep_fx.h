@@ -803,7 +803,9 @@ inline const Geo &geo(float ang) {
   G.ang = ang;
   G.sweep = g_sweep;
   for (int k = 0; k <= sweepfx::FAN_N; k++) polar(ang - k * sweepfx::FAN_STEP, RADAR_R, G.fx[k], G.fy[k]);
-  const int RR[4] = {RADAR_CX, RADAR_CX * 3 / 4, RADAR_CX / 2, RADAR_CX / 4};
+  // 一定要 static:P4 的 GCC 14.2(esp-14.2.0_20260121)把區域常數陣列放在堆疊、卻漏掉寫入初值的指令,
+  // 半徑變成堆疊裡的亂數,亮弧畫在隨機的位置(2026-12-23,看反組譯確認)
+  static constexpr int RR[4] = {RADAR_CX, RADAR_CX * 3 / 4, RADAR_CX / 2, RADAR_CX / 4};
   for (int k = 0; k < NB - 1; k++) {
     float d1 = (g_sweep - BOUND[k + 1]) / 10.0f, d2 = (g_sweep - BOUND[k]) / 10.0f;
     int n = (int) ceilf(d2 - d1);
