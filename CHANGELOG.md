@@ -3,7 +3,9 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## Unreleased
+## [v1.6.15] — 2026-12-23
+
+All seven S3 boards. The P4 boards get the same sweep in `v1.6.15-p4`.
 
 ### Fixed
 - **Screenshots work again on the 1024×600 S3 boards (5B, 7B).** A screenshot needed a 1200 KB copy of the
