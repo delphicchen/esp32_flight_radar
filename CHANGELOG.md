@@ -3,6 +3,16 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## Unreleased
+
+### Fixed
+- **Screenshots work again on the 1024×600 S3 boards (5B, 7B).** A screenshot needed a 1200 KB copy of the
+  screen, more PSRAM than these boards have left. When memory is short the copy is now stored compressed.
+
+### Changed
+- **The PSRAM line in the system info shows free memory against the chip's real size,** plus how much the
+  firmware takes (`FW`): it is copied to PSRAM at boot, so the old total read 4328 KB on an 8 MB board.
+
 ## [v1.6.14] — 2026-12-23
 
 All seven S3 boards. The P4 stays at `v1.6.12-p4` for now.

@@ -52,9 +52,13 @@
 // Used by the YAML lambdas in common/core.yaml for page-coordinate math.
 #define RADAR_SCALE ((float) RADAR_CANVAS / 456.0f)
 #define RS(v) ((int) ((v) * RADAR_SCALE + 0.5f))
+#ifdef USE_ESP32
+#include "esp_psram.h"
+#endif
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <cctype>
 #include <cmath>
@@ -2085,11 +2089,13 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
 #ifndef RADAR_SHOT_ROT180
 #define RADAR_SHOT_ROT180 0
 #endif
-inline uint8_t *g_shot_buf = nullptr;        // 800*480*2 快照(PSRAM,首次截圖才配置)
+inline uint8_t *g_shot_buf = nullptr;        // 截圖的像素來源:PSRAM 快照,記憶體不夠時直接指向 framebuffer
+inline uint32_t *g_shot_rle = nullptr;       // 非空 = 改用壓縮快照(shotrle),格式見該處
 inline char g_shot_path[40] = "";            // 寫進 SD 的檔名(不含目錄);空=沒寫到卡
                                              // 宣告在 RADAR_DISPLAY_RGB 守衛外:截圖停用的
                                              // 板子(P4 DSI)其狀態列 lambda 仍會讀這個變數
-inline volatile bool g_shot_valid = false;
+inline std::atomic<bool> g_shot_valid{false};
+inline std::atomic<bool> g_shot_busy{false};  // HTTP 正在送這張圖:這時不能換掉快照
 
 #if RADAR_DISPLAY_RGB
 // 兩個 RGB 驅動的 panel handle 都叫 handle_ 且都是 protected,只有類別不同。
@@ -2125,15 +2131,75 @@ inline void shot_bmp_header(uint8_t hdr[SHOT_HDR_BYTES]) {
   memcpy(hdr + 26, &planes, 2);  memcpy(hdr + 28, &bpp, 2);  memcpy(hdr + 34, &img, 4);
 }
 
-// 把 g_shot_buf 的第 y 列(RGB565)轉成 BMP 的一列(24-bit BGR)。
+// ---- 壓縮快照:1024x600 的板子剩下的 PSRAM 放不下整張(1200KB)----
+// 逐列 RLE。每段一個控制字:0x8000 | n = 後面一個像素重複 n 次;n = 後面 n 個原樣像素。
+// 配置的一塊依序是:SCREEN_H 個列起點(以 uint16_t 計)、資料
+namespace shotrle {
+// 壓一列;out 為空時只算長度。回傳用掉幾個 uint16_t
+inline size_t row(const uint16_t *s, uint16_t *out) {
+  size_t o = 0;
+  int x = 0, lit = 0;                        // lit = 還沒寫出的原樣像素數(緊接在 x 之前)
+  auto flush = [&]() {
+    if (!lit) return;
+    if (out) { out[o] = (uint16_t) lit; memcpy(out + o + 1, s + x - lit, (size_t) lit * 2); }
+    o += 1 + (size_t) lit;
+    lit = 0;
+  };
+  while (x < SCREEN_W) {
+    int n = 1;
+    while (x + n < SCREEN_W && s[x + n] == s[x]) n++;
+    if (n >= 3) {
+      flush();
+      if (out) { out[o] = (uint16_t) (0x8000 | n); out[o + 1] = s[x]; }
+      o += 2;
+    } else {
+      lit += n;
+    }
+    x += n;
+  }
+  flush();
+  return o;
+}
+inline void unrow(const uint16_t *p, uint16_t *dst) {
+  for (int x = 0; x < SCREEN_W;) {
+    const uint16_t c = *p++;
+    const int n = std::min<int>(c & 0x7FFF, SCREEN_W - x);
+    if (n <= 0) return;
+    if (c & 0x8000) { std::fill_n(dst + x, n, *p++); }
+    else { memcpy(dst + x, p, (size_t) n * 2); p += n; }
+    x += n;
+  }
+}
+// 壓整張;剩餘不到 keep 位元組就不配置
+inline uint32_t *make(const uint16_t *fb, size_t keep) {
+  size_t total = 0;
+  for (int y = 0; y < SCREEN_H; y++) total += row(fb + (size_t) y * SCREEN_W, nullptr);
+  // 面板正在顯示的畫面不會變(主迴圈在這裡,沒人在畫),兩趟的長度一致
+  const size_t bytes = SCREEN_H * sizeof(uint32_t) + total * 2;
+  if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < bytes + keep) return nullptr;
+  auto *b = (uint32_t *) heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+  if (!b) return nullptr;
+  auto *d = (uint16_t *) (b + SCREEN_H);
+  size_t o = 0;
+  for (int y = 0; y < SCREEN_H; y++) { b[y] = o; o += row(fb + (size_t) y * SCREEN_W, d + o); }
+  ESP_LOGI("shot", "compressed snapshot %u KB", (unsigned) (bytes / 1024));
+  return b;
+}
+}  // namespace shotrle
+
+// 把快照的第 y 列(RGB565)轉成 BMP 的一列(24-bit BGR)。
 inline void shot_bmp_row(int y, uint8_t *row) {
   // 呼叫端從 SCREEN_H-1 往下數(BMP 由下往上存)。ROT180 時把來源的列與欄都反向,
   // 合起來就是 180° 旋轉;#if 是編譯期的,內圈不會多出分支。
 #if RADAR_SHOT_ROT180
-  const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) (SCREEN_H - 1 - y) * SCREEN_W;
-#else
-  const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) y * SCREEN_W;
+  y = SCREEN_H - 1 - y;
 #endif
+  const uint16_t *src = (const uint16_t *) g_shot_buf + (size_t) y * SCREEN_W;
+  if (g_shot_rle) {                          // 解到自己這塊:HTTP task 與主迴圈(存 SD)不會同時用
+    uint16_t *line = (uint16_t *) (row + SCREEN_W);          // 放在 row 後 2/3,由前往後轉換不會蓋到還沒讀的
+    shotrle::unrow((const uint16_t *) (g_shot_rle + SCREEN_H) + g_shot_rle[y], line);
+    src = line;
+  }
   for (int x = 0; x < SCREEN_W; x++) {
 #if RADAR_SHOT_ROT180
     uint16_t v = src[SCREEN_W - 1 - x];
@@ -2167,6 +2233,7 @@ inline bool sd_mount() {
   bus.quadhd_io_num = -1;
   bus.max_transfer_sz = 4096;
   esp_err_t e = spi_bus_initialize((spi_host_device_t) RADAR_SD_HOST, &bus, SPI_DMA_CH_AUTO);
+  const bool own_bus = e == ESP_OK;
   if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {   // INVALID_STATE = 這條 bus 已被初始化過
     ESP_LOGW("radar_sd", "spi_bus_initialize: %s", esp_err_to_name(e));
     return false;
@@ -2184,6 +2251,7 @@ inline bool sd_mount() {
   e = esp_vfs_fat_sdspi_mount("/sdcard", &host, &dev, &mnt, &card);
   if (e != ESP_OK) {
     ESP_LOGW("radar_sd", "mount failed: %s (no card?)", esp_err_to_name(e));
+    if (own_bus) spi_bus_free((spi_host_device_t) RADAR_SD_HOST);   // 還回 DMA 描述元(內部 RAM 很緊)
     return false;
   }
   ESP_LOGI("radar_sd", "mounted %lluMB", ((uint64_t) card->csd.capacity * card->csd.sector_size) >> 20);
@@ -2245,7 +2313,8 @@ inline bool sd_save_shot() { return false; }
 #endif  // RADAR_SD_SPI
 
 inline esp_err_t shot_http_get(httpd_req_t *req) {
-  if (!g_shot_valid || !g_shot_buf) { httpd_resp_send_404(req); return ESP_OK; }
+  struct Busy { Busy() { g_shot_busy = true; } ~Busy() { g_shot_busy = false; } } busy;
+  if (!g_shot_valid || (!g_shot_buf && !g_shot_rle)) { httpd_resp_send_404(req); return ESP_OK; }
   const int H = SCREEN_H;
   uint8_t hdr[SHOT_HDR_BYTES];
   shot_bmp_header(hdr);
@@ -2263,13 +2332,28 @@ inline esp_err_t shot_http_get(httpd_req_t *req) {
 
 inline bool screenshot_capture(RadarRgbDisplay *disp) {
   const size_t BYTES = (size_t) SCREEN_W * SCREEN_H * 2;
-  if (!g_shot_buf) g_shot_buf = (uint8_t *) heap_caps_malloc(BYTES, MALLOC_CAP_SPIRAM);
-  if (!g_shot_buf) return false;
   void *fb = nullptr;
-  if (esp_lcd_rgb_panel_get_frame_buffer(RpiSpy::handle(disp), 1, &fb) != ESP_OK || !fb)
+  if (esp_lcd_rgb_panel_get_frame_buffer(RpiSpy::handle(disp), 1, &fb) != ESP_OK || !fb) {
+    ESP_LOGW("shot", "no framebuffer");
     return false;
-  g_shot_valid = false;                      // 服務端讀到一半時避免撕裂判定
-  memcpy(g_shot_buf, fb, BYTES);
+  }
+  // 快照要一整個畫面(1024x600 = 1200KB),5B / 7B 只剩約 1100KB → 改存壓縮的。不論哪一種,
+  // 配置後至少還要留 KEEP 給抓資料(TLS、回波圖磚);都放不下才直接讀 framebuffer(下載中掃描線會被拉彎)
+  static const size_t KEEP = 512 * 1024;
+  static uint8_t *snap = nullptr;
+  g_shot_valid = false;
+  if (g_shot_busy) {                         // 上一張還在下載:不能動它的記憶體
+    g_shot_valid = true;
+    ESP_LOGW("shot", "previous screenshot is still being downloaded");
+    return false;
+  }
+  if (!snap && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= BYTES + KEEP)
+    snap = (uint8_t *) heap_caps_malloc(BYTES, MALLOC_CAP_SPIRAM);
+  heap_caps_free(g_shot_rle);
+  g_shot_rle = nullptr;
+  if (snap) memcpy(snap, fb, BYTES);
+  else g_shot_rle = shotrle::make((const uint16_t *) fb, KEEP);
+  g_shot_buf = snap ? snap : (uint8_t *) fb;
   g_shot_valid = true;
   sd_save_shot();                            // 有卡就另存一份;失敗不影響 HTTP 這條路
   static httpd_handle_t srv = nullptr;       // 首次截圖才啟動 HTTP 服務
@@ -2279,10 +2363,12 @@ inline bool screenshot_capture(RadarRgbDisplay *disp) {
     cfg.ctrl_port = 32780;                   // 避開 ESPHome web_server 的 httpd ctrl port
     cfg.max_open_sockets = 2;                // 預設 7 太浪費,一次只服務一個下載
     cfg.lru_purge_enable = true;             // 閒置連線自動回收,不佔 socket
+    cfg.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;   // 堆疊放 PSRAM:5B 內部 RAM 只剩十幾 KB,要留給 TLS
     if (httpd_start(&srv, &cfg) == ESP_OK) {
       static const httpd_uri_t uri = {"/screenshot.bmp", HTTP_GET, shot_http_get, nullptr};
       httpd_register_uri_handler(srv, &uri);
     } else {
+      ESP_LOGW("shot", "HTTP server on :8081 failed to start");
       srv = nullptr;
       return false;
     }
@@ -2681,9 +2767,16 @@ inline void radar_show_sysinfo(lv_obj_t *cs, lv_obj_t *route, lv_obj_t *sq,
            (unsigned) (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
            (unsigned) (heap_caps_get_total_size(MALLOC_CAP_INTERNAL) / 1024));
   lv_label_set_text(l1, b);
+#ifdef USE_ESP32
+  // 剩餘 / 晶片容量;FW = 開機時整份複製進 PSRAM 執行的韌體(不在 heap 裡,XIP from PSRAM)
+  const size_t ps_chip = esp_psram_get_size(), ps_heap = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+  snprintf(b, sizeof(b), "PSRAM %uK/%uM  FW %.1fM", (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+           (unsigned) (ps_chip >> 20), ps_chip > ps_heap ? (ps_chip - ps_heap) / 1048576.0f : 0.0f);
+#else
   snprintf(b, sizeof(b), "PSRAM %4u / %4u KB",
            (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
            (unsigned) (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
+#endif
   lv_label_set_text(l2, b);
   uint32_t fsz = 0;
   esp_flash_get_size(nullptr, &fsz);
