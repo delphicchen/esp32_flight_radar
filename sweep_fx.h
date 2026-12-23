@@ -337,7 +337,12 @@ inline void apply(int s, uint32_t now) {
 namespace coastfx {
 
 static const int NB = 4;
-static const int16_t BOUND[NB] = {0, 20, 40, 60};   // 0.1° 單位:扇形 6° 內分 3 階,之後是底色
+// 海岸線 / 距離環的亮度階(0.1°):跟扇片的交界對齊,才不必多重畫幾條;最後一階在扇形尾端回到底色
+#if LVGL_VERSION_MAJOR >= 9
+static const int16_t BOUND[NB] = {0, 20, 40, 60};
+#else
+static const int16_t BOUND[NB] = {0, 30, 90, 150};
+#endif
 static const float BRIGHT[NB - 1] = {1.0f, 0.60f, 0.30f};
 inline lv_obj_t *g_obj = nullptr;
 inline bool g_static = false;      // 掃描線關掉:不畫掃描線 / 扇形,海岸線全部畫原色
@@ -750,7 +755,7 @@ inline void draw_cb(lv_event_t *e) {
   if (g_static) {
     for (const CoastSeg &c : g_coast) seg(c);
   } else {
-    // 只有離掃描線 6° 內的段是亮的:二分搜尋那一段角度(以前每個失效區都把整份掃一遍)。
+    // 只有離掃描線 BOUND[NB-1] 內的段是亮的:二分搜尋那一段角度(以前每個失效區都把整份掃一遍)。
     // 順序跟整份掃一遍相同(角度由小到大),重疊的段誰蓋誰不變
     const int a1 = g_sweep - (BOUND[NB - 1] - 1);
     if (a1 >= 0) {
@@ -822,7 +827,7 @@ inline void set_static(bool st) {
 
 // ---------------- 每幀要重畫的範圍 ----------------
 // 扇形、海岸線、距離環的亮度都只跟「離掃描線幾度」分階有關,一階內部的像素不會變,會變的只有
-// 各階交界(0、2、4…10°,掃描線本身在 0°)上一幀到這一幀掃過的細楔形,外加邊距(掃描線光暈半寬、
+// 各階交界(扇片每 FAN_STEP 一條,掃描線本身在 0°)上一幀到這一幀掃過的細楔形,外加邊距(掃描線光暈半寬、
 // 抗鋸齒、座標取整)。海岸線是整段一起變色,另外把「這一幀換階的那幾段」的外接矩形加進去。
 //
 // 做法:沿扇形的大方向切成寬 g_band 的細帶(扇形偏南北切橫帶、偏東西切直帶),每帶記下它裡面要重畫

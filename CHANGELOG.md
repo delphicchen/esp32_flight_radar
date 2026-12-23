@@ -10,6 +10,7 @@ out first, because that is the part that costs you time.
   straight into the draw buffer with integer arithmetic instead of LVGL's masked polygons and lines. Measured on
   the 800×480 board, alternating every 10 s: 9.4 → 4.8 ms per frame, CPU load about 10 points lower.
 - **The glow behind the sweep is wider on the S3 boards: 15° instead of 10°,** with a slightly brighter tail.
+  Coastlines and range rings now fade over the same 15° (was 6°).
 
 ## [v1.6.13] — 2026-12-22
 
