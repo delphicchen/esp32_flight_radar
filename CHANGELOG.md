@@ -13,6 +13,11 @@ out first, because that is the part that costs you time.
 - **A source picked in SRC that reaches its daily limit, or refuses requests, no longer leaves the radar empty:**
   the board reads from adsb.fi until that source is available again.
 
+### Changed
+- **The sweep looks and is drawn like on the S3 boards.** The glow behind the beam is 15° wide and dissolves speck by
+  speck like old phosphor instead of fading in steps; rain under the beam lights up in its own colour first. It is
+  blended straight into the draw buffer with integer arithmetic. **Not yet measured on a P4.**
+
 ## [v1.6.12-p4] — 2026-12-22
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Same fix as the S3's v1.6.12.

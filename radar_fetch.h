@@ -155,6 +155,12 @@ inline std::string g_route;
 inline volatile bool g_route_ready = false;
 inline uint8_t g_echo_opa = 100;           // 回波透明度 20~100%,合成時乘上每格 alpha(#23)
 inline uint8_t *g_echo_buf = nullptr;    // 離屏合成緩衝 456*456*3 (PSRAM)
+// 目前底圖上哪些像素有雨(每像素 1 位元,PSRAM 約 40KB):掃描線只提亮雨區(sweep_fx.h),不提亮顏色相近的縣市界。
+// 不能直接看 g_echo_buf:背景下載下一幀時會先把它清空。只有主迴圈(底圖重建 / 繪圖)會碰
+#define ECHO_DS 1                         // 這個分支的回波是全解析度(S3 是 1/2)
+#define ECHO_N RADAR_CANVAS
+static constexpr int RAIN_STRIDE = (ECHO_N + 7) / 8;
+inline uint8_t *g_rain = nullptr;
 inline volatile bool g_echo_ready = false;   // true=g_echo_buf 有整幀待主迴圈換上
 inline volatile bool g_echo_retry = false;   // true=回波請求被丟掉/失敗,主迴圈稍後重排(換比例尺後常撞到佇列滿)
 // 回波非透明像素的逐列水平範圍(x0 > x1 表示該列全透明)。
@@ -2218,6 +2224,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
   // 區段。底圖重建每次都做這一步(不進快取),所以省下的是每次的固定成本。
   // LVGL 9 的 lv_color_mix 走 24-bit,這裡改用 RGB565 專用的 lv_color_16_16_mix
   //(標了 LV_ATTRIBUTE_FAST_MEM,與舊版一樣是 IRAM 內的快速路徑)
+  if (!radar_bg::g_rain)
+    radar_bg::g_rain = (uint8_t *) heap_caps_malloc((size_t) radar_bg::RAIN_STRIDE * ECHO_N, MALLOC_CAP_SPIRAM);
+  if (radar_bg::g_rain) memset(radar_bg::g_rain, 0, (size_t) radar_bg::RAIN_STRIDE * ECHO_N);
   if (echo_show && radar_bg::g_echo_buf) {
     // 地圖輪廓蓋在回波上(#23:大雨把海岸線整片蓋掉):混色後與快取(底色+輪廓)
     // 逐通道取亮者(RGB565 三個欄位各自比)。暗底色幾乎不影響回波,亮黃輪廓則穿透出來;
@@ -2229,8 +2238,10 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       if (xa > xb) continue;   // 整列無降雨:一次 PSRAM 讀取都不必
       const uint8_t *sp = radar_bg::g_echo_buf + ((size_t) y * RADAR_CANVAS + xa) * 3;
       uint16_t *dst = px + (size_t) y * RADAR_CANVAS + xa;
+      uint8_t *mr = radar_bg::g_rain ? radar_bg::g_rain + (size_t) y * radar_bg::RAIN_STRIDE : nullptr;
       for (int x = xa; x <= xb; x++, sp += 3, dst++) {
         if (sp[2] < 8) continue;   // 區段內的空隙,保留底圖
+        if (mr) mr[x >> 3] |= (uint8_t) (1 << (x & 7));
         uint16_t fg = (uint16_t) sp[0] | ((uint16_t) sp[1] << 8);
         uint16_t m = lv_color_16_16_mix(fg, *dst, (lv_opa_t) (sp[2] * eopa / 100));
         if (outl) {
