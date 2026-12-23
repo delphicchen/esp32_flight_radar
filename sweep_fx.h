@@ -167,6 +167,9 @@ static constexpr float GRAIN_KEEP = 0.12f;          // 掃過後多久(佔扇形
 static constexpr float GRAIN_SOFT = 0.10f;          // 一顆從亮到滅要多久(佔扇形的比例),越小越像雜訊
 static constexpr float GRAIN_OPA = 0.42f;           // 緊貼掃描線處的不透明度
 static constexpr int GRAIN_PX = RADAR_CANVAS > 512 ? 2 : 1;   // 一顆幾個像素見方
+#ifndef SWEEP_GRAIN_ECHO
+#define SWEEP_GRAIN_ECHO 1                          // 回波被掃到時用自己的顏色提亮(0 = 一律蓋綠色)
+#endif
 #endif
 static constexpr float FAN_TAIL = 0.6f;
 static constexpr int GLOW_AT[GLOW_N] = {0, 1, 3, 5};
@@ -673,8 +676,21 @@ inline void grain(lv_draw_ctx_t *ctx, int cx, int cy, float ang, float r) {
       const int left = KEEP + (int) (speck(x + 1024, y + 1024) * (255 - KEEP - SOFT) >> 8) + SOFT - (int) u;
       if (left <= 0) continue;
       const Tone &t = g_tone[u >> 2];
-      const uint32_t a = left >= SOFT ? t.a : t.a * (uint32_t) left / SOFT;
-      if (a) wr(row[x], mix(t.frb * a, t.fg * a, 256 - a, rd(row[x])));
+      uint32_t a = left >= SOFT ? t.a : t.a * (uint32_t) left / SOFT;
+      const uint16_t bg = rd(row[x]);
+#if SWEEP_GRAIN_ECHO
+      // 底下是回波(R 或 B 夠亮;空白處、綠色距離環都不到):往「自己的顏色 × 1.75」混,濃度加倍,
+      // 顆粒熄滅後就是原色。蓋綠色會變濁,往白色混會發灰
+      if ((bg >> 11) >= 8 || (bg & 0x1F) >= 8) {
+        const uint32_t r5 = bg >> 11, g6 = (bg >> 5) & 0x3F, b5 = bg & 0x1F;
+        const uint32_t R = LV_MIN(r5 + (r5 * 3 >> 2) + 2, 31u), G = LV_MIN(g6 + (g6 * 3 >> 2) + 4, 63u),
+                       B5 = LV_MIN(b5 + (b5 * 3 >> 2) + 2, 31u);
+        a = LV_MIN(a * 2, 256u);
+        wr(row[x], mix(((R << 16) | B5) * a, (G << 5) * a, 256 - a, bg));
+        continue;
+      }
+#endif
+      if (a) wr(row[x], mix(t.frb * a, t.fg * a, 256 - a, bg));
     }
   }
 }

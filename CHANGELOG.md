@@ -12,6 +12,7 @@ out first, because that is the part that costs you time.
 ### Added
 - **The sweep now dissolves like old phosphor** (S3 boards). Behind the beam the glow fades smoothly instead of in
   steps, and single specks go out one by one where they are. Same 15° as before; about 1.7 ms more per frame on the 5B.
+  Rain under the beam lights up in its own colour and then dissolves back, instead of being tinted green.
 
 ### Changed
 - **5B / 7B: much more free internal RAM,** about 15 KB → 85 KB on the 5B. Medium-sized allocations moved to PSRAM
