@@ -2916,6 +2916,9 @@ inline void radar_fill_spec(lv_obj_t *img, lv_obj_t *l0, lv_obj_t *l1, lv_obj_t 
 #ifdef PERF_SLOW_LOG
 namespace esphome { namespace lvgl { extern uint32_t g_diag_flush_us; } }
 namespace coastfx { extern uint32_t g_diag_fx_us; extern uint32_t g_diag_part[4]; }
+#ifdef PERF_FX_AB
+inline bool &fxr_off() { static bool off = false; return off; }   // DIAG:true = 掃描效果改走 LVGL(A/B)
+#endif
 #endif
 namespace perf {
 inline uint32_t g_elaps = 0, g_frames = 0;
@@ -2925,6 +2928,37 @@ inline bool g_hooked = false;
 // RENDER_START 代表這輪真的有重繪(沒東西要畫時不會送),REFR_READY 收尾計時。
 inline uint32_t g_t0 = 0;
 inline bool g_rendered = false;
+#ifdef PERF_SLOW_LOG
+// DIAG:每 10 秒印一次平均。render = 一幀總耗時(含 flush),load = 佔牆上時間的比例,areas = 每幀 flush 幾次。
+// 加 -DPERF_FX_AB=1 時每印一次就切換「直接混色 / LVGL 三角形與線」,同一塊板輪流比
+inline uint32_t g_dpx = 0, g_dn = 0, g_dfl = 0;
+inline int64_t g_dt0 = 0;
+inline void diag_frame(uint32_t t) {
+  static uint32_t t0 = 0, n = 0, ms = 0, mx = 0, fx = 0, pt[4] = {0, 0, 0, 0};
+  n++; ms += t; mx = LV_MAX(mx, t);
+  fx += coastfx::g_diag_fx_us;
+  coastfx::g_diag_fx_us = 0;
+  for (int k = 0; k < 4; k++) { pt[k] += coastfx::g_diag_part[k]; coastfx::g_diag_part[k] = 0; }
+  const uint32_t now = millis();
+  if (!t0) t0 = now;
+  if (now - t0 < 10000) return;
+  const char *mode = "";
+#ifdef PERF_FX_AB
+  mode = fxr_off() ? "[lvgl] " : "[direct] ";
+#endif
+  ESP_LOGI("perf", "%savg %u frames/%us, load %u%%, render %u us/frame, %u px, fx %u us "
+           "(fan %u coast %u ring %u beam %u), flush %u us, %u.%u areas, max %u ms", mode,
+           (unsigned) n, (unsigned) ((now - t0) / 1000), (unsigned) (ms * 100 / (now - t0)),
+           (unsigned) (ms * 1000 / n), (unsigned) (g_dpx / n), (unsigned) (fx / n), (unsigned) (pt[0] / n),
+           (unsigned) (pt[1] / n), (unsigned) (pt[2] / n), (unsigned) (pt[3] / n), (unsigned) (g_dfl / n),
+           (unsigned) (g_dn / n), (unsigned) (g_dn * 10 / n % 10), (unsigned) mx);
+#ifdef PERF_FX_AB
+  fxr_off() = !fxr_off();
+#endif
+  t0 = now; n = ms = mx = fx = g_dpx = g_dn = g_dfl = 0;
+  for (auto &v : pt) v = 0;
+}
+#endif
 inline void hook() {
   if (g_hooked) return;
   lv_display_t *d = lv_display_get_default();
@@ -2940,11 +2974,20 @@ inline void hook() {
           g_elaps += t;
           g_frames++;
 #ifdef PERF_SLOW_LOG
-          if (t > 40) ESP_LOGW("perf", "slow frame %u ms", (unsigned) t);   // DIAG
+          if (t > 60) ESP_LOGW("perf", "slow frame %u ms", (unsigned) t);   // DIAG
+          diag_frame(t);
 #endif
         }
         break;
 #ifdef PERF_SLOW_LOG
+      case LV_EVENT_FLUSH_START: {
+        const lv_area_t *ar = (const lv_area_t *) lv_event_get_param(e);
+        if (ar) g_dpx += lv_area_get_size(ar);
+        g_dn++;
+        g_dt0 = esp_timer_get_time();
+        break;
+      }
+      case LV_EVENT_FLUSH_FINISH: g_dfl += (uint32_t) (esp_timer_get_time() - g_dt0); break;
       case LV_EVENT_INVALIDATE_AREA: {   // DIAG:超過 1.5 萬像素的失效區印座標
         const lv_area_t *ar = (const lv_area_t *) lv_event_get_param(e);
         uint32_t sz = ar ? lv_area_get_size(ar) : 0;
