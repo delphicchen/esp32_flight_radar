@@ -76,6 +76,9 @@ esp32:
       # malloc 超過 256 bytes 就優先放 PSRAM(IDF 預設 16384 = 幾乎全放內部 RAM)。5B 內部 RAM 原本只剩約 15KB,
       # 硬體 AES 偶爾要不到 DMA 記憶體而抓資料失敗。指定要內部 / DMA 記憶體的配置(任務堆疊、面板緩衝)不受影響
       CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "256"
+      # Wi-Fi 收發的加速程式不常駐內部 RAM:只差在高速傳輸,我們一次只抓幾十 KB
+      CONFIG_ESP_WIFI_IRAM_OPT: "n"
+      CONFIG_ESP_WIFI_RX_IRAM_OPT: "n"
       # 不要開 CONFIG_LCD_RGB_RESTART_IN_VSYNC:實測於本板無效——位移沒有消失,
       # 反而因為每個 VBlank 重置 GDMA 通道而造成畫面嚴重抖動。
       # 註:CONFIG_LCD_RGB_ISR_IRAM_SAFE 以前單獨開會 crash loop(Cache disabled but

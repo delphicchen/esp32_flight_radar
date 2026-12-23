@@ -2316,16 +2316,21 @@ inline esp_err_t shot_http_get(httpd_req_t *req) {
   struct Busy { Busy() { g_shot_busy = true; } ~Busy() { g_shot_busy = false; } } busy;
   if (!g_shot_valid || (!g_shot_buf && !g_shot_rle)) { httpd_resp_send_404(req); return ESP_OK; }
   const int H = SCREEN_H;
+  const size_t ROW = SCREEN_W * 3;
+  uint8_t *row = (uint8_t *) heap_caps_malloc(ROW, MALLOC_CAP_SPIRAM);
+  if (!row) { httpd_resp_send_500(req); return ESP_OK; }
   uint8_t hdr[SHOT_HDR_BYTES];
   shot_bmp_header(hdr);
   httpd_resp_set_type(req, "image/bmp");
   httpd_resp_send_chunk(req, (const char *) hdr, SHOT_HDR_BYTES);
-  static uint8_t row[SCREEN_W * 3];
   for (int y = H - 1; y >= 0; y--) {         // BMP 由下往上
     shot_bmp_row(y, row);
-    if (httpd_resp_send_chunk(req, (const char *) row, sizeof(row)) != ESP_OK)
+    if (httpd_resp_send_chunk(req, (const char *) row, ROW) != ESP_OK) {
+      heap_caps_free(row);
       return ESP_FAIL;
+    }
   }
+  heap_caps_free(row);
   httpd_resp_send_chunk(req, nullptr, 0);
   return ESP_OK;
 }
@@ -2447,9 +2452,10 @@ inline int radar_sil_px(uint16_t span_dm) {
 // 因為同一時間只顯示一台飛機;但 LVGL 的 image cache 以來源指標為 key,內容換了
 // 指標沒換 → 必須先把快取丟掉,否則會畫到上一個機型。
 inline void radar_sil_set(lv_obj_t *img, int idx, uint16_t span_dm) {
-  static uint8_t buf[AC_SIL_W * AC_SIL_H];
+  static uint8_t *buf = nullptr;                 // 9KB,放 PSRAM:大螢幕 S3 的內部 RAM 很緊
   static lv_img_dsc_t dsc;
-  if (idx < 0 || idx >= AC_SIL_N) {
+  if (!buf) buf = (uint8_t *) heap_caps_malloc((size_t) AC_SIL_W * AC_SIL_H, MALLOC_CAP_SPIRAM);
+  if (!buf || idx < 0 || idx >= AC_SIL_N) {
     lv_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
     return;
   }
