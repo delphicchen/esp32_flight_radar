@@ -1,7 +1,7 @@
 #pragma once
 // 掃描線的 CRT 效果(仿 P7 螢光粉:電子束打到時先閃一下,再是長餘暉,先快後慢地暗下去)
 //  - 掃描線:亮白綠的細芯 + 寬而淡的綠色光暈
-//  - 扇形:掃描線後面 10° 的階梯漸層(5 片 × 2°)
+//  - 扇形:掃描線後面的餘暉,S3 是顆粒消融、P4 是階梯漸層(設定見 sweepfx 開頭)
 //  - 海岸線與距離環:被掃到時亮起,在扇形範圍內暗回底色
 //  - 飛機:被掃到時閃白,之後 ~ 1/(1+t/τ) 漸回原色,約一圈的 92%(τ = 一圈的 5%)
 //
@@ -145,8 +145,38 @@ inline void show(bool on) {
 // ---------------- 飛機餘暉與轉速 ----------------
 namespace sweepfx {
 
-static const int FAN_N = 5;             // 扇片數
-static const float FAN_STEP = 2.0f;     // 每片角度(度);總長 10°。各階交界都要重畫,見 coastfx::step
+// ======== 掃描扇形的設定:要調大小 / 亮度只改這裡 ========
+// 海岸線、距離環的亮度階用「第幾片」表示,交界一定落在扇片邊上,要重畫的範圍也自動跟著算。
+// 一般模式與 PPI 模式共用(飛機 / 光點的餘暉照轉一圈的時間算,跟扇形大小無關)。
+// 加大 FAN_DEG 只多一點重畫面積;加大 FAN_N 漸層較細,但每多一片就多一條要重畫的交界
+static constexpr int FAN_N = 5;                     // 扇片數
+static constexpr int GLOW_N = 4;                    // 線條亮度階的交界數(含 0)
+#if LVGL_VERSION_MAJOR >= 9                         // P4:扇形由 LVGL 畫,較慢 → 維持小一點
+static constexpr float FAN_DEG = 10.0f;             // 扇形總長(度)
+static constexpr float FAN_TAIL = 0.5f;             // 越大暗得越慢、尾端越亮
+static constexpr int GLOW_AT[GLOW_N] = {0, 1, 2, 3};  // 線條:第幾片之後降一階,最後一個 = 回到底色
+#else                                               // S3:整數光柵(fxr)
+static constexpr float FAN_DEG = 15.0f;
+// 顆粒消融:扇形不分片,亮度連續變暗,同時螢光顆粒一顆一顆在原地熄滅。0 = 階梯漸層(FAN_N 片)。
+// 扇形裡每幀都在變,重畫面積跟 FAN_DEG 成正比
+#ifndef SWEEP_GRAIN
+#define SWEEP_GRAIN 1
+#endif
+#if SWEEP_GRAIN
+static constexpr float GRAIN_KEEP = 0.12f;          // 掃過後多久(佔扇形的比例)才開始有顆粒熄滅
+static constexpr float GRAIN_SOFT = 0.10f;          // 一顆從亮到滅要多久(佔扇形的比例),越小越像雜訊
+static constexpr float GRAIN_OPA = 0.42f;           // 緊貼掃描線處的不透明度
+static constexpr int GRAIN_PX = RADAR_CANVAS > 512 ? 2 : 1;   // 一顆幾個像素見方
+#ifndef SWEEP_GRAIN_ECHO
+#define SWEEP_GRAIN_ECHO 1                          // 回波被掃到時用自己的顏色提亮(0 = 一律蓋綠色)
+#endif
+#endif
+static constexpr float FAN_TAIL = 0.6f;
+static constexpr int GLOW_AT[GLOW_N] = {0, 1, 3, 5};
+#endif
+static constexpr float FAN_STEP = FAN_DEG / FAN_N;  // 以下由上面推算
+static_assert(GLOW_AT[0] == 0 && GLOW_AT[GLOW_N - 1] <= FAN_N, "GLOW_AT 要從 0 開始、不超過 FAN_N");
+// ==========================================================
 inline float g_ang = 0;                 // 掃描線角度(度,北 = 0,順時針)
 
 inline uint32_t g_hit[AC_SLOTS] = {0};       // 最近一次被掃到的時間(0 = 沒被掃過)
@@ -330,8 +360,10 @@ inline void apply(int s, uint32_t now) {
 // 國界 / 省界 / 縣市界不亮(台灣圖磚的縣市界在圖資版次 1 改標成種類 3,見 map_tiles.h 的 MAPS_REV)。
 namespace coastfx {
 
-static const int NB = 4;
-static const int16_t BOUND[NB] = {0, 20, 40, 60};   // 0.1° 單位:扇形 6° 內分 3 階,之後是底色
+static constexpr int NB = sweepfx::GLOW_N;
+// 海岸線 / 距離環亮度階的交界(0.1°),由 GLOW_AT 換算
+constexpr int16_t bound_of(int k) { return (int16_t) (sweepfx::GLOW_AT[k] * sweepfx::FAN_STEP * 10.0f + 0.5f); }
+static constexpr int16_t BOUND[NB] = {bound_of(0), bound_of(1), bound_of(2), bound_of(3)};
 static const float BRIGHT[NB - 1] = {1.0f, 0.60f, 0.30f};
 inline lv_obj_t *g_obj = nullptr;
 inline bool g_static = false;      // 掃描線關掉:不畫掃描線 / 扇形,海岸線全部畫原色
@@ -353,7 +385,7 @@ inline lv_color_t color_of(int lv) {
 // 扇形第 k 片(0 = 緊貼掃描線)的顏色與透明度
 inline void fan_style(int k, lv_color_t &c, lv_opa_t &o) {
   float d = (k + 0.5f) * sweepfx::FAN_STEP;
-  float a = 0.32f / (1.0f + d / 5.0f);            // 很淡:CRT 空白處只有雜訊微光
+  float a = 0.32f / (1.0f + d / (sweepfx::FAN_DEG * sweepfx::FAN_TAIL));            // 很淡:CRT 空白處只有雜訊微光
   o = (lv_opa_t) lroundf(a * 255.0f);
   float t = sweepfx::FAN_N > 1 ? (float) k / (sweepfx::FAN_N - 1) : 0.0f;   // 亮綠 → 深綠
   c = lv_color_make((uint8_t) (0x40 * (1 - t)), (uint8_t) (0xFF - 0x7F * t), (uint8_t) (0xA0 - 0x60 * t));
@@ -387,6 +419,303 @@ inline void fx_line(FX_CTX, int x1, int y1, int x2, int y2, lv_color_t c, int w,
   lv_draw_line(ctx, &d, &p1, &p2);
 #endif
 }
+
+// ---------------- 扇形 / 掃描線直接混進繪圖緩衝(LVGL 8)----------------
+// 不走 LVGL 的多邊形 / 線(每列要套好幾層遮罩)。2026-12-23 白牌 A/B(每 10 秒輪換):掃描效果每幀
+// 9.4 → 4.8ms。S3 的向量指令(PIE)試過沒有幫助:完整覆蓋的橫段平均只有幾個像素,湊不滿一組。
+#if LVGL_VERSION_MAJOR < 9 && LV_COLOR_DEPTH == 16 && LV_COLOR_16_SWAP
+#define FX_RASTER 1
+namespace fxr {
+// 半平面 d = a·x + b·y + c,d ≥ 0 為內側;(a, b) 是單位法向量,(x, y) 是相對圓心的像素座標。
+// 像素的覆蓋率取 clamp(d + 0.5, 0, 1),多個半平面相乘
+// hard = 1 / 2:不柔化,d ≥ 0 / d > 0 才畫(扇片之間的接縫:兩側各用一種,每個像素剛好屬於一片)
+struct HP { float a, b, c; uint8_t hard; };
+
+inline uint16_t rd(const lv_color_t &p) {
+  return __builtin_bswap16(p.full);
+}
+inline void wr(lv_color_t &p, uint16_t v) {
+  p.full = __builtin_bswap16(v);
+}
+
+// RGB565 混色,alpha 0~256。R / B 展開到同一個 32 位元(R 在 16~20、B 在 0~4,中間留 8 位元給乘積),
+// G 另一個;前景先乘好 alpha,每像素只剩兩個乘法。精度同 LVGL 的 8-bit 混色(含四捨五入)
+inline uint32_t rb_of(uint16_t c) { return ((c & 0xF800u) << 5) | (c & 0x001Fu); }
+inline uint16_t mix(uint32_t frb_a, uint32_t fg_a, uint32_t ia, uint16_t bg) {
+  const uint32_t rb = (frb_a + rb_of(bg) * ia + 0x00800080u) >> 8;
+  const uint32_t g = (fg_a + (bg & 0x07E0u) * ia + 0x1000u) >> 8;
+  return (uint16_t) (((rb >> 5) & 0xF800u) | (rb & 0x001Fu) | (g & 0x07E0u));
+}
+
+// 整段同一個透明度時用:直接在對調過的排列上混 R、B,每像素少一次位元組對調
+struct Flat {
+  uint32_t ia, g, b, r;
+  Flat(uint16_t c, uint32_t a) {
+    const uint32_t s = (uint16_t) ((c >> 8) | (c << 8));
+    ia = 256 - a;
+    g = (c & 0x07E0u) * a + 0x1000u;
+    b = (s & 0x1F00u) * a + 0x8000u;
+    r = (s & 0x00F8u) * a + 0x0400u;
+  }
+  uint16_t mix1(uint16_t w) const {
+    const uint32_t v = __builtin_bswap16(w);
+    const uint32_t gg = (((v & 0x07E0u) * ia + g) >> 8) & 0x07E0u;
+    return (uint16_t) (__builtin_bswap16((uint16_t) gg) | ((((w & 0x1F00u) * ia + b) >> 8) & 0x1F00u) |
+                       ((((w & 0x00F8u) * ia + r) >> 8) & 0x00F8u));
+  }
+};
+
+// n 個半平面的交集(凸多邊形)以定值色 / 不透明度混進畫圖緩衝。
+// box = 形狀的外接矩形(螢幕座標),(ox, oy) = 半平面原點(圓心)的螢幕座標。
+// 全部用 16.16 定點、逐列遞增:每幀約 1000 列、一半像素在邊緣,浮點版的時間都花在每列的
+// floorf / fmaxf 呼叫。結果只跟像素座標有關、跟 clip 無關,局部重畫才不會有接縫
+struct Edge {
+  int32_t a, b, c;     // d = a·x + b·y + c(16.16)
+  int32_t x0, x1, sx;  // 這條邊覆蓋率 0 / 1 的 x(y = 0)與每列的變化;flat 時不用
+  uint8_t hard;
+  bool flat;           // 幾乎水平(|a| < 1/50):交點會超出範圍,改看整列兩端
+};
+inline void fill(lv_draw_ctx_t *ctx, const HP *hp, int n, lv_area_t box, int ox, int oy, lv_color_t col,
+                 lv_opa_t opa) {
+  if (n > 4 || !_lv_area_intersect(&box, &box, ctx->clip_area)) return;
+  const lv_area_t *ba = ctx->buf_area;
+  const int stride = lv_area_get_width(ba);
+  const uint16_t fc = rd(col);
+  const uint32_t frb = rb_of(fc), fgg = fc & 0x07E0u;
+  const uint32_t A = opa + (opa >> 7);   // 0~255 → 0~256
+  const Flat B(fc, A);
+  static const int32_t HALF = 32768, ONE = 65536;
+  Edge e[4];
+  for (int i = 0; i < n; i++) {
+    e[i].a = (int32_t) lroundf(hp[i].a * 65536.0f);
+    e[i].b = (int32_t) lroundf(hp[i].b * 65536.0f);
+    e[i].c = (int32_t) lroundf(hp[i].c * 65536.0f);
+    e[i].hard = hp[i].hard;
+    e[i].flat = fabsf(hp[i].a) < 0.02f;
+    if (e[i].flat) continue;
+    const float inv = 65536.0f / hp[i].a;
+    if (hp[i].hard) {                                      // 交點本身算 hard = 1 那一側的
+      e[i].x0 = (int32_t) lroundf(-hp[i].c * inv);
+      if (hp[i].hard == 2) e[i].x0 += hp[i].a > 0 ? 1 : -1;
+      e[i].x1 = e[i].x0;
+    } else {
+      e[i].x0 = (int32_t) lroundf((-0.5f - hp[i].c) * inv);
+      e[i].x1 = (int32_t) lroundf((0.5f - hp[i].c) * inv);
+    }
+    e[i].sx = (int32_t) lroundf(-hp[i].b * inv);
+  }
+  const int bx1 = box.x1 - ox, bx2 = box.x2 - ox;          // 相對圓心
+  lv_color_t *row = (lv_color_t *) ctx->buf + (box.y1 - ba->y1) * stride + (ox - ba->x1);
+  for (int y = box.y1 - oy; y <= box.y2 - oy; y++, row += stride) {
+    int32_t lo = bx1 * ONE, hi = bx2 * ONE, flo = lo, fhi = hi;
+    bool empty = false;
+    for (int i = 0; i < n; i++) {
+      const Edge &q = e[i];
+      if (q.flat) {
+        const int32_t k = q.b * y + q.c, d1 = k + q.a * bx1, d2 = k + q.a * bx2;
+        if (q.hard) {
+          const int32_t z = q.hard == 1 ? 0 : 1;           // d ≥ z 才畫
+          if (LV_MAX(d1, d2) < z) { empty = true; break; }
+          if (LV_MIN(d1, d2) < z) fhi = flo - ONE;
+          continue;
+        }
+        if (LV_MAX(d1, d2) <= -HALF) { empty = true; break; }
+        if (LV_MIN(d1, d2) < HALF) fhi = flo - ONE;        // 這一列有部分覆蓋:整列逐像素算
+        continue;
+      }
+      const int32_t s = q.sx * y, x0 = q.x0 + s, x1 = q.x1 + s;
+      if (q.a > 0) { if (x0 > lo) lo = x0; if (x1 > flo) flo = x1; }
+      else         { if (x0 < hi) hi = x0; if (x1 < fhi) fhi = x1; }
+    }
+    if (empty || lo > hi) continue;
+    // 覆蓋率在 lo / hi 上是 0,所以都往內取整;接縫的交點落在整數上時該像素要算
+    const int xs = (lo + ONE - 1) >> 16, xe = hi >> 16;
+    if (xs > xe) continue;
+    int fs = xe + 1, fe = xe;                              // 預設沒有完全覆蓋段
+    if (flo <= fhi) {
+      const int f1 = LV_MAX(xs, (int) ((flo + ONE - 1) >> 16)), f2 = LV_MIN(xe, (int) (fhi >> 16));
+      if (f1 <= f2) { fs = f1; fe = f2; }
+    }
+    // 這一段像素裡會用到的邊(整段都已完全覆蓋的邊不必逐像素算)
+    auto edges = [&](int p, int pe) {
+      int32_t d[4], da[4];
+      bool hd[4];
+      int m = 0;
+      for (int i = 0; i < n; i++) {
+        int32_t t = e[i].a * p + e[i].b * y + e[i].c + HALF;
+        if (e[i].hard) {
+          if (!e[i].flat) continue;                        // 範圍已經用交點切好
+          t = t - HALF + (e[i].hard == 1 ? 1 : 0);         // > 0 才畫
+          d[m] = t; da[m] = e[i].a; hd[m++] = true;
+          continue;
+        }
+        const int32_t u = t + e[i].a * (pe - p);
+        if (t >= ONE && u >= ONE) continue;
+        d[m] = t; da[m] = e[i].a; hd[m++] = false;
+      }
+      for (; p <= pe; p++) {
+        uint32_t a = A << 8;
+        for (int i = 0; i < m; i++) {
+          const int32_t t = d[i];
+          d[i] = t + da[i];
+          if (t <= 0) a = 0;
+          else if (t < ONE && !hd[i]) a = (a * (uint32_t) (t >> 4)) >> 12;
+        }
+        a = (a + 128) >> 8;
+        if (a) wr(row[p], mix(frb * a, fgg * a, 256 - a, rd(row[p])));
+      }
+    };
+    if (xs < fs) edges(xs, fs - 1);
+    if (fs <= fe) {
+      uint16_t *p = (uint16_t *) &row[fs];
+      const int w = fe - fs + 1;
+      for (int i = 0; i < w; i++) p[i] = B.mix1(p[i]);
+      if (fe < xe) edges(fe + 1, xe);
+    }
+  }
+}
+
+// 外接矩形:np 個相對圓心的點(浮點)各外擴 1px
+inline lv_area_t bbox(const float *xs, const float *ys, int np, int ox, int oy) {
+  float x1 = xs[0], x2 = xs[0], y1 = ys[0], y2 = ys[0];
+  for (int i = 1; i < np; i++) {
+    x1 = fminf(x1, xs[i]); x2 = fmaxf(x2, xs[i]);
+    y1 = fminf(y1, ys[i]); y2 = fmaxf(y2, ys[i]);
+  }
+  lv_area_t a;
+  a.x1 = (lv_coord_t) (ox + (int) floorf(x1) - 1);
+  a.y1 = (lv_coord_t) (oy + (int) floorf(y1) - 1);
+  a.x2 = (lv_coord_t) (ox + (int) ceilf(x2) + 1);
+  a.y2 = (lv_coord_t) (oy + (int) ceilf(y2) + 1);
+  return a;
+}
+
+// 扇片:方位角 t2(尾端)到 t1(靠掃描線)之間、半徑 r 的三角形(外緣是弦,同原本的多邊形)
+// seam1 / seam2:t1 / t2 這條邊接著另一片,不柔化
+inline void wedge(lv_draw_ctx_t *ctx, int cx, int cy, float t1_deg, float t2_deg, float r, lv_color_t col,
+                  lv_opa_t opa, bool seam1, bool seam2) {
+  const float D = 3.14159265f / 180.0f;
+  const float t1 = t1_deg * D, t2 = t2_deg * D, tm = (t1 + t2) * 0.5f;
+  const float s1 = sinf(t1), c1 = cosf(t1), s2 = sinf(t2), c2 = cosf(t2), sm = sinf(tm), cm = cosf(tm);
+  // 方位角 θ 的方向 = (sinθ, -cosθ)(北 = 上、順時針)
+  const HP hp[4] = {
+      {-c1, -s1, 0.0f, (uint8_t) (seam1 ? 2 : 0)},                              // 在 t1 這條邊的逆時針側
+      {c2, s2, 0.0f, (uint8_t) (seam2 ? 1 : 0)},                                // 在 t2 這條邊的順時針側
+      {-sm, cm, r * cosf((t1 - t2) * 0.5f), 0},         // 在外緣弦的內側
+      {sm, -cm, 0.0f, 0},                               // 在圓心前方(兩條邊的直線交集還含圓心對面那一塊)
+  };
+  const float xs[3] = {0.0f, r * s1, r * s2}, ys[3] = {0.0f, -r * c1, -r * c2};
+  fill(ctx, hp, 4, bbox(xs, ys, 3, cx, cy), cx, cy, col, opa);
+}
+
+#if SWEEP_GRAIN
+// 顆粒消融的扇形:掃描線(方位角 ang)後方 FAN_DEG 度。每個像素看「掃過多久」u(0 = 剛掃到、255 = 扇形
+// 尾端):整體亮度隨 u 連續變暗(查表),並且每顆螢光有自己固定的壽命(座標雜湊),到了就熄滅。
+// 顆粒跟著螢幕座標走、不跟掃描線走,所以看起來是停在原地消失,局部重畫也不會有接縫
+struct Tone { uint32_t frb; uint16_t fg, a; };       // 前景色(565 展開)與透明度 0~256
+inline Tone g_tone[64];                              // 索引 = u / 4
+inline uint8_t g_gain[32];                           // 回波提亮的倍數 × 16,索引 = 最亮通道(0~31)
+inline uint32_t speck(int x, int y) {                // 0~255,座標固定就固定
+  uint32_t h = (uint32_t) (x / sweepfx::GRAIN_PX) * 374761393u + (uint32_t) (y / sweepfx::GRAIN_PX) * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return (h ^ (h >> 16)) & 0xFF;
+}
+inline void grain(lv_draw_ctx_t *ctx, int cx, int cy, float ang, float r) {
+  static bool ready = false;
+  if (!ready) {
+    ready = true;
+    for (int i = 0; i < 32; i++)                      // 拉到最亮,最多 3.5 倍(很淡的雨仍比大雨淡),至少 1.3 倍
+      g_gain[i] = (uint8_t) lroundf(16.0f * fmaxf(1.3f, fminf(3.5f, 31.0f / LV_MAX(i, 1))));
+    for (int i = 0; i < 64; i++) {
+      const float u = i / 63.0f, t = u;
+      const float a = sweepfx::GRAIN_OPA / (1.0f + u / 0.5f);   // P7:先快後慢地暗下去;到尾端時顆粒都已熄滅
+      const lv_color_t c = lv_color_make((uint8_t) (0x50 * (1 - t)), (uint8_t) (0xFF - 0x60 * t), (uint8_t) (0xA0 - 0x60 * t));
+      const uint16_t v = rd(c);
+      g_tone[i] = {rb_of(v), (uint16_t) (v & 0x07E0u), (uint16_t) lroundf(a * 256.0f)};
+    }
+  }
+  const float D = 3.14159265f / 180.0f, F = sweepfx::FAN_DEG * D, t1 = ang * D, t2 = t1 - F;
+  const float s1 = sinf(t1), c1 = cosf(t1), s2 = sinf(t2), c2 = cosf(t2);
+  // 外接矩形:圓心、兩端、以及落在扇形裡的正北 / 東 / 南 / 西
+  float xs[7] = {0.0f, r * s1, r * s2}, ys[7] = {0.0f, -r * c1, -r * c2};
+  int np = 3;
+  for (int q = 0; q < 4; q++) {
+    float d = fmodf(ang - q * 90.0f + 720.0f, 360.0f);
+    if (d < sweepfx::FAN_DEG) { xs[np] = r * (q == 1 ? 1 : q == 3 ? -1 : 0); ys[np++] = r * (q == 0 ? -1 : q == 2 ? 1 : 0); }
+  }
+  lv_area_t box = bbox(xs, ys, np, cx, cy);
+  if (!_lv_area_intersect(&box, &box, ctx->clip_area)) return;
+  const lv_area_t *ba = ctx->buf_area;
+  const int stride = lv_area_get_width(ba);
+  // 到掃描線的垂直距離 q = -c1·x - s1·y(後方為正);沿掃描線的距離 p = s1·x - c1·y。tan(角度) = q / p。
+  // 16.16 定點;p 先乘 tan(FAN_DEG),商 × 255 就是 u(FAN_DEG 在 30° 以內 tan 與角度差不到 5%,看不出來)
+  const float tf = tanf(F);
+  const int32_t qa = (int32_t) lroundf(-c1 * 65536.0f), qb = (int32_t) lroundf(-s1 * 65536.0f);
+  const int32_t pa = (int32_t) lroundf(s1 * tf * 65536.0f), pb = (int32_t) lroundf(-c1 * tf * 65536.0f);
+  static constexpr int KEEP = (int) (sweepfx::GRAIN_KEEP * 255.0f), SOFT = (int) (sweepfx::GRAIN_SOFT * 255.0f) + 1;
+  lv_color_t *row = (lv_color_t *) ctx->buf + (box.y1 - ba->y1) * stride + (cx - ba->x1);
+  for (int y = box.y1 - cy; y <= box.y2 - cy; y++, row += stride) {
+    const float w2 = r * r - (float) y * y;
+    if (w2 < 0) continue;
+    const float w = sqrtf(w2);
+    float lo = fmaxf(-w, (float) (box.x1 - cx)), hi = fminf(w, (float) (box.x2 - cx));
+    // 兩條邊:q ≥ 0(掃描線後方)、q ≤ p·tan(尾端前方 = c2·x + s2·y ≥ 0)
+    auto cut = [&](float a, float k) {               // a·x + k ≥ 0
+      if (fabsf(a) < 1e-5f) { if (k < 0) hi = lo - 1; return; }
+      const float x = -k / a;
+      if (a > 0) lo = fmaxf(lo, x); else hi = fminf(hi, x);
+    };
+    cut(-c1, -s1 * y);
+    cut(c2, s2 * y);
+    int x = (int) ceilf(lo);
+    const int xe = (int) floorf(hi);
+    if (x > xe) continue;
+    int32_t q = qa * x + qb * y, p = pa * x + pb * y;
+#if SWEEP_GRAIN_ECHO
+    const uint8_t *rain = radar_bg::g_rain ? radar_bg::g_rain + (size_t) ((y + RADAR_CX) / ECHO_DS) * radar_bg::RAIN_STRIDE
+                                           : nullptr;
+#endif
+    for (; x <= xe; x++, q += qa, p += pa) {
+      if (p < 256 || q < 0) continue;
+      const uint32_t u = (uint32_t) (q >> 8) * 255u / (uint32_t) (p >> 8);
+      if (u > 255) continue;
+      // 這顆的壽命:KEEP + SOFT 到 255 之間;快到壽命時在 SOFT 的時間內暗掉
+      const int left = KEEP + (int) (speck(x + 1024, y + 1024) * (255 - KEEP - SOFT) >> 8) + SOFT - (int) u;
+      if (left <= 0) continue;
+      const Tone &t = g_tone[u >> 2];
+      uint32_t a = left >= SOFT ? t.a : t.a * (uint32_t) left / SOFT;
+      const uint16_t bg = rd(row[x]);
+#if SWEEP_GRAIN_ECHO
+      // 底下有雨:往「同色相、最亮的那一階」混,顆粒熄滅後就是原色。蓋綠色會變濁,往白色混會發灰
+      const int ex = (x + RADAR_CX) / ECHO_DS;
+      if (rain && (rain[ex >> 3] >> (ex & 7) & 1)) {
+        const uint32_t r5 = bg >> 11, g6 = (bg >> 5) & 0x3F, b5 = bg & 0x1F;
+        const uint32_t k = g_gain[LV_MAX(LV_MAX(r5, b5), g6 >> 1)];
+        const uint32_t w = u < 96 ? 2 + ((96 - u) >> 3) : 2;   // 剛掃到的一瞬間偏白(P7 的閃光),很快退回原色
+        const uint32_t R = LV_MIN((r5 * k >> 4) + w, 31u), G = LV_MIN((g6 * k >> 4) + 2 * w, 63u),
+                       B5 = LV_MIN((b5 * k >> 4) + w, 31u);
+        a = LV_MIN(a * 3, 256u);
+        wr(row[x], mix(((R << 16) | B5) * a, (G << 5) * a, 256 - a, bg));
+        continue;
+      }
+#endif
+      if (a) wr(row[x], mix(t.frb * a, t.fg * a, 256 - a, bg));
+    }
+  }
+}
+#endif
+
+// 從圓心沿方位角 deg、長 len、寬 w 的直線(平頭,同 LVGL 的線)
+inline void beam(lv_draw_ctx_t *ctx, int cx, int cy, float deg, float len, float w, lv_color_t col, lv_opa_t opa) {
+  const float t = deg * 3.14159265f / 180.0f, s = sinf(t), c = cosf(t), h = w * 0.5f;
+  // 沿線方向 u = (s, -c);離線的垂直距離 = c·x + s·y
+  const HP hp[4] = {{-c, -s, h, 0}, {c, s, h, 0}, {s, -c, 0.0f, 0}, {-s, c, len, 0}};
+  const float xs[4] = {c * h, -c * h, len * s + c * h, len * s - c * h};
+  const float ys[4] = {s * h, -s * h, -len * c + s * h, -len * c - s * h};
+  fill(ctx, hp, 4, bbox(xs, ys, 4, cx, cy), cx, cy, col, opa);
+}
+}  // namespace fxr
+#endif
 
 // 失效範圍的帶寬(偶數)、一個重畫區域的固定成本折合幾個像素(Bands::invalidate 分組用),
 // 數值是白牌實測(見 Bands 的註解)。模擬器可用環境變數改(sim_host.h 的 SIM_BAND / SIM_AREA_PX)
@@ -495,13 +824,19 @@ inline void draw_cb(lv_event_t *e) {
   // 1) 扇形(最底下)
   if (!g_static) {
     FX_PART_BEGIN
+#if SWEEP_GRAIN
+    fxr::grain(ctx, cx, cy, G.ang, RADAR_R);
+#else
     for (int k = 0; k < sweepfx::FAN_N; k++) {
       const int x0 = G.fx[k], y0 = G.fy[k], x1 = G.fx[k + 1], y1 = G.fy[k + 1];
       // 這片的外接矩形不在 clip 裡就跳過(每幀只失效交界附近,大部分的片都不在)
       if (LV_MAX(LV_MAX(RADAR_CX, x0), x1) < cx1 || LV_MIN(LV_MIN(RADAR_CX, x0), x1) > cx2 ||
           LV_MAX(LV_MAX(RADAR_CX, y0), y1) < cy1 || LV_MIN(LV_MIN(RADAR_CX, y0), y1) > cy2)
         continue;
-#if LVGL_VERSION_MAJOR >= 9
+#ifdef FX_RASTER
+      fxr::wedge(ctx, cx, cy, G.ang - k * sweepfx::FAN_STEP, G.ang - (k + 1) * sweepfx::FAN_STEP, RADAR_R, G.fc[k], G.fo[k],
+                 k > 0, k < sweepfx::FAN_N - 1);
+#elif LVGL_VERSION_MAJOR >= 9
       lv_draw_triangle_dsc_t d;
       lv_draw_triangle_dsc_init(&d);
       d.color = G.fc[k];
@@ -521,6 +856,7 @@ inline void draw_cb(lv_event_t *e) {
       lv_draw_polygon(ctx, &d, p, 3);
 #endif
     }
+#endif
     FX_PART_END(0)
   }
 
@@ -541,7 +877,7 @@ inline void draw_cb(lv_event_t *e) {
   if (g_static) {
     for (const CoastSeg &c : g_coast) seg(c);
   } else {
-    // 只有離掃描線 6° 內的段是亮的:二分搜尋那一段角度(以前每個失效區都把整份掃一遍)。
+    // 只有離掃描線 BOUND[NB-1] 內的段是亮的:二分搜尋那一段角度(以前每個失效區都把整份掃一遍)。
     // 順序跟整份掃一遍相同(角度由小到大),重疊的段誰蓋誰不變
     const int a1 = g_sweep - (BOUND[NB - 1] - 1);
     if (a1 >= 0) {
@@ -578,9 +914,14 @@ inline void draw_cb(lv_event_t *e) {
   // 4) 掃描線:光暈在下、亮芯在上(亮白綠;純白在實機上太白)
   {
   FX_PART_BEGIN
+#ifdef FX_RASTER
+  fxr::beam(ctx, cx, cy, G.ang, RADAR_R, RS(8), lv_color_hex(0x00D070), 56);
+  fxr::beam(ctx, cx, cy, G.ang, RADAR_R, 2, lv_color_hex(0x7CFFAC), 230);
+#else
   const int tx = ox + G.fx[0], ty = oy + G.fy[0];
   fx_line(ctx, cx, cy, tx, ty, lv_color_hex(0x00D070), RS(8), (lv_opa_t) 56);
   fx_line(ctx, cx, cy, tx, ty, lv_color_hex(0x7CFFAC), 2, (lv_opa_t) 230);
+#endif
   FX_PART_END(3)
   }
 }
@@ -608,7 +949,7 @@ inline void set_static(bool st) {
 
 // ---------------- 每幀要重畫的範圍 ----------------
 // 扇形、海岸線、距離環的亮度都只跟「離掃描線幾度」分階有關,一階內部的像素不會變,會變的只有
-// 各階交界(0、2、4…10°,掃描線本身在 0°)上一幀到這一幀掃過的細楔形,外加邊距(掃描線光暈半寬、
+// 各階交界(扇片每 FAN_STEP 一條,掃描線本身在 0°)上一幀到這一幀掃過的細楔形,外加邊距(掃描線光暈半寬、
 // 抗鋸齒、座標取整)。海岸線是整段一起變色,另外把「這一幀換階的那幾段」的外接矩形加進去。
 //
 // 做法:沿扇形的大方向切成寬 g_band 的細帶(扇形偏南北切橫帶、偏東西切直帶),每帶記下它裡面要重畫
@@ -760,8 +1101,20 @@ inline void step(float prev, float cur) {
     const float y[3] = {(float) RADAR_CX, RADAR_CX - RO * cosf(a0), RADAR_CX - RO * cosf(a1)};
     B.poly(x, y, 3, m);
   };
+#if SWEEP_GRAIN
+  {
+    // 扇形裡每個像素每幀都可能變 → 整片都要重畫。外緣兩點推遠到弦剛好切齊圓弧
+    wedge(0, RS(8) / 2 + 2);
+    const float a0 = (prev - sweepfx::FAN_DEG - 0.25f) * DEG, a1 = (prev + d + 0.25f) * DEG;
+    const float re = RO / cosf((a1 - a0) * 0.5f);
+    const float x[3] = {(float) RADAR_CX, RADAR_CX + re * sinf(a0), RADAR_CX + re * sinf(a1)};
+    const float y[3] = {(float) RADAR_CX, RADAR_CX - re * cosf(a0), RADAR_CX - re * cosf(a1)};
+    B.poly(x, y, 3, 2);
+  }
+#else
   for (int b = 0; b <= sweepfx::FAN_N; b++) wedge(b * sweepfx::FAN_STEP, b == 0 ? RS(8) / 2 + 2 : 2);
-  for (int k = 1; k < NB; k++) wedge(BOUND[k] / 10.0f, 2);   // 海岸線 / 距離環的分階(多半跟扇形交界重合)
+#endif
+  // 海岸線 / 距離環的分階一定落在扇片交界上(GLOW_AT),上面已經涵蓋
   // 2) 這一幀換了亮度階的海岸線段:角度在 (上一幀掃描角 − 交界, 這一幀掃描角 − 交界] 的段,
   //    整段一起變色 → 失效它的外接矩形(建表時已含亮線 4px 的範圍)
   int span = g_sweep - ps;

@@ -5,6 +5,10 @@ out first, because that is the part that costs you time.
 
 ## Unreleased
 
+### Fixed
+- **Screenshots work again on the 1024×600 S3 boards (5B, 7B).** A screenshot needed a 1200 KB copy of the
+  screen, more PSRAM than these boards have left. When memory is short the copy is now stored compressed.
+
 ### Added
 - **Square 480×480 layout and an entry for the Guition ESP32-S3-4848S040** (`radar-s3-4848.yaml`, #31): a
   400×400 square for the radar, flight list, clock, sensors, controls, alarms and settings; eight buttons on the
@@ -12,6 +16,27 @@ out first, because that is the part that costs you time.
   INFO). See [the guide](docs/USAGE.md#square-480480-layout). The first beta ran on a real board
   (thanks to mhetrOStaR): picture fine, but touch was reversed and the top few rows were cut off. The panel is now
   driven without mirroring, which should fix both; **not yet confirmed on hardware**.
+- **The sweep now dissolves like old phosphor** (S3 boards). Behind the beam the glow fades smoothly instead of in
+  steps, and single specks go out one by one where they are. Same 15° as before; about 1.7 ms more per frame on the 5B.
+  Rain under the beam lights up in its own colour and then dissolves back, instead of being tinted green.
+
+### Changed
+- **5B / 7B: much more free internal RAM,** about 15 KB → 85 KB on the 5B. Medium-sized allocations moved to PSRAM
+  and the Wi-Fi speed code is no longer kept in internal RAM. This is what made downloads fail now and then.
+- **The PSRAM line in the system info shows free memory against the chip's real size,** plus how much the
+  firmware takes (`FW`): it is copied to PSRAM at boot, so the old total read 4328 KB on an 8 MB board.
+
+## [v1.6.14] — 2026-12-23
+
+All seven S3 boards. The P4 stays at `v1.6.12-p4` for now.
+
+### Changed
+- **The sweep takes about half the drawing time on the S3 boards.** The fan and the sweep line are now blended
+  straight into the draw buffer with integer arithmetic instead of LVGL's masked polygons and lines. Measured on
+  the 800×480 board, alternating every 10 s: 9.4 → 4.8 ms per frame, CPU load about 10 points lower.
+- **The glow behind the sweep is wider on the S3 boards: 15° instead of 10°,** with a slightly brighter tail.
+  Coastlines and range rings now fade over the same 15° (was 6°). With both
+  changes a frame still takes less time than before: 5.9 ms for the sweep effects.
 
 ## [v1.6.13] — 2026-12-22
 
