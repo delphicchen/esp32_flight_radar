@@ -3,6 +3,13 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## Unreleased
+
+### Changed
+- **The sweep takes about half the drawing time on the S3 boards.** The fan and the sweep line are now blended
+  straight into the draw buffer with integer arithmetic instead of LVGL's masked polygons and lines. Measured on
+  the 800×480 board, alternating every 10 s: 9.4 → 4.8 ms per frame, CPU load about 10 points lower.
+
 ## [v1.6.13] — 2026-12-22
 
 All seven S3 boards. The P4 stays at `v1.6.12-p4` for now.

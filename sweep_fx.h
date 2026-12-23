@@ -388,6 +388,206 @@ inline void fx_line(FX_CTX, int x1, int y1, int x2, int y2, lv_color_t c, int w,
 #endif
 }
 
+// ---------------- 扇形 / 掃描線直接混進繪圖緩衝(LVGL 8)----------------
+// 不走 LVGL 的多邊形 / 線(每列要套好幾層遮罩)。2026-12-23 白牌 A/B(每 10 秒輪換):掃描效果每幀
+// 9.4 → 4.8ms。S3 的向量指令(PIE)試過沒有幫助:完整覆蓋的橫段平均只有幾個像素,湊不滿一組。
+#if LVGL_VERSION_MAJOR < 9 && LV_COLOR_DEPTH == 16 && LV_COLOR_16_SWAP
+#define FX_RASTER 1
+namespace fxr {
+// 半平面 d = a·x + b·y + c,d ≥ 0 為內側;(a, b) 是單位法向量,(x, y) 是相對圓心的像素座標。
+// 像素的覆蓋率取 clamp(d + 0.5, 0, 1),多個半平面相乘
+// hard = 1 / 2:不柔化,d ≥ 0 / d > 0 才畫(扇片之間的接縫:兩側各用一種,每個像素剛好屬於一片)
+struct HP { float a, b, c; uint8_t hard; };
+
+inline uint16_t rd(const lv_color_t &p) {
+  return __builtin_bswap16(p.full);
+}
+inline void wr(lv_color_t &p, uint16_t v) {
+  p.full = __builtin_bswap16(v);
+}
+
+// RGB565 混色,alpha 0~256。R / B 展開到同一個 32 位元(R 在 16~20、B 在 0~4,中間留 8 位元給乘積),
+// G 另一個;前景先乘好 alpha,每像素只剩兩個乘法。精度同 LVGL 的 8-bit 混色(含四捨五入)
+inline uint32_t rb_of(uint16_t c) { return ((c & 0xF800u) << 5) | (c & 0x001Fu); }
+inline uint16_t mix(uint32_t frb_a, uint32_t fg_a, uint32_t ia, uint16_t bg) {
+  const uint32_t rb = (frb_a + rb_of(bg) * ia + 0x00800080u) >> 8;
+  const uint32_t g = (fg_a + (bg & 0x07E0u) * ia + 0x1000u) >> 8;
+  return (uint16_t) (((rb >> 5) & 0xF800u) | (rb & 0x001Fu) | (g & 0x07E0u));
+}
+
+// 整段同一個透明度時用:直接在對調過的排列上混 R、B,每像素少一次位元組對調
+struct Flat {
+  uint32_t ia, g, b, r;
+  Flat(uint16_t c, uint32_t a) {
+    const uint32_t s = (uint16_t) ((c >> 8) | (c << 8));
+    ia = 256 - a;
+    g = (c & 0x07E0u) * a + 0x1000u;
+    b = (s & 0x1F00u) * a + 0x8000u;
+    r = (s & 0x00F8u) * a + 0x0400u;
+  }
+  uint16_t mix1(uint16_t w) const {
+    const uint32_t v = __builtin_bswap16(w);
+    const uint32_t gg = (((v & 0x07E0u) * ia + g) >> 8) & 0x07E0u;
+    return (uint16_t) (__builtin_bswap16((uint16_t) gg) | ((((w & 0x1F00u) * ia + b) >> 8) & 0x1F00u) |
+                       ((((w & 0x00F8u) * ia + r) >> 8) & 0x00F8u));
+  }
+};
+
+// n 個半平面的交集(凸多邊形)以定值色 / 不透明度混進畫圖緩衝。
+// box = 形狀的外接矩形(螢幕座標),(ox, oy) = 半平面原點(圓心)的螢幕座標。
+// 全部用 16.16 定點、逐列遞增:每幀約 1000 列、一半像素在邊緣,浮點版的時間都花在每列的
+// floorf / fmaxf 呼叫。結果只跟像素座標有關、跟 clip 無關,局部重畫才不會有接縫
+struct Edge {
+  int32_t a, b, c;     // d = a·x + b·y + c(16.16)
+  int32_t x0, x1, sx;  // 這條邊覆蓋率 0 / 1 的 x(y = 0)與每列的變化;flat 時不用
+  uint8_t hard;
+  bool flat;           // 幾乎水平(|a| < 1/50):交點會超出範圍,改看整列兩端
+};
+inline void fill(lv_draw_ctx_t *ctx, const HP *hp, int n, lv_area_t box, int ox, int oy, lv_color_t col,
+                 lv_opa_t opa) {
+  if (n > 4 || !_lv_area_intersect(&box, &box, ctx->clip_area)) return;
+  const lv_area_t *ba = ctx->buf_area;
+  const int stride = lv_area_get_width(ba);
+  const uint16_t fc = rd(col);
+  const uint32_t frb = rb_of(fc), fgg = fc & 0x07E0u;
+  const uint32_t A = opa + (opa >> 7);   // 0~255 → 0~256
+  const Flat B(fc, A);
+  static const int32_t HALF = 32768, ONE = 65536;
+  Edge e[4];
+  for (int i = 0; i < n; i++) {
+    e[i].a = (int32_t) lroundf(hp[i].a * 65536.0f);
+    e[i].b = (int32_t) lroundf(hp[i].b * 65536.0f);
+    e[i].c = (int32_t) lroundf(hp[i].c * 65536.0f);
+    e[i].hard = hp[i].hard;
+    e[i].flat = fabsf(hp[i].a) < 0.02f;
+    if (e[i].flat) continue;
+    const float inv = 65536.0f / hp[i].a;
+    if (hp[i].hard) {                                      // 交點本身算 hard = 1 那一側的
+      e[i].x0 = (int32_t) lroundf(-hp[i].c * inv);
+      if (hp[i].hard == 2) e[i].x0 += hp[i].a > 0 ? 1 : -1;
+      e[i].x1 = e[i].x0;
+    } else {
+      e[i].x0 = (int32_t) lroundf((-0.5f - hp[i].c) * inv);
+      e[i].x1 = (int32_t) lroundf((0.5f - hp[i].c) * inv);
+    }
+    e[i].sx = (int32_t) lroundf(-hp[i].b * inv);
+  }
+  const int bx1 = box.x1 - ox, bx2 = box.x2 - ox;          // 相對圓心
+  lv_color_t *row = (lv_color_t *) ctx->buf + (box.y1 - ba->y1) * stride + (ox - ba->x1);
+  for (int y = box.y1 - oy; y <= box.y2 - oy; y++, row += stride) {
+    int32_t lo = bx1 * ONE, hi = bx2 * ONE, flo = lo, fhi = hi;
+    bool empty = false;
+    for (int i = 0; i < n; i++) {
+      const Edge &q = e[i];
+      if (q.flat) {
+        const int32_t k = q.b * y + q.c, d1 = k + q.a * bx1, d2 = k + q.a * bx2;
+        if (q.hard) {
+          const int32_t z = q.hard == 1 ? 0 : 1;           // d ≥ z 才畫
+          if (LV_MAX(d1, d2) < z) { empty = true; break; }
+          if (LV_MIN(d1, d2) < z) fhi = flo - ONE;
+          continue;
+        }
+        if (LV_MAX(d1, d2) <= -HALF) { empty = true; break; }
+        if (LV_MIN(d1, d2) < HALF) fhi = flo - ONE;        // 這一列有部分覆蓋:整列逐像素算
+        continue;
+      }
+      const int32_t s = q.sx * y, x0 = q.x0 + s, x1 = q.x1 + s;
+      if (q.a > 0) { if (x0 > lo) lo = x0; if (x1 > flo) flo = x1; }
+      else         { if (x0 < hi) hi = x0; if (x1 < fhi) fhi = x1; }
+    }
+    if (empty || lo > hi) continue;
+    // 覆蓋率在 lo / hi 上是 0,所以都往內取整;接縫的交點落在整數上時該像素要算
+    const int xs = (lo + ONE - 1) >> 16, xe = hi >> 16;
+    if (xs > xe) continue;
+    int fs = xe + 1, fe = xe;                              // 預設沒有完全覆蓋段
+    if (flo <= fhi) {
+      const int f1 = LV_MAX(xs, (int) ((flo + ONE - 1) >> 16)), f2 = LV_MIN(xe, (int) (fhi >> 16));
+      if (f1 <= f2) { fs = f1; fe = f2; }
+    }
+    // 這一段像素裡會用到的邊(整段都已完全覆蓋的邊不必逐像素算)
+    auto edges = [&](int p, int pe) {
+      int32_t d[4], da[4];
+      bool hd[4];
+      int m = 0;
+      for (int i = 0; i < n; i++) {
+        int32_t t = e[i].a * p + e[i].b * y + e[i].c + HALF;
+        if (e[i].hard) {
+          if (!e[i].flat) continue;                        // 範圍已經用交點切好
+          t = t - HALF + (e[i].hard == 1 ? 1 : 0);         // > 0 才畫
+          d[m] = t; da[m] = e[i].a; hd[m++] = true;
+          continue;
+        }
+        const int32_t u = t + e[i].a * (pe - p);
+        if (t >= ONE && u >= ONE) continue;
+        d[m] = t; da[m] = e[i].a; hd[m++] = false;
+      }
+      for (; p <= pe; p++) {
+        uint32_t a = A << 8;
+        for (int i = 0; i < m; i++) {
+          const int32_t t = d[i];
+          d[i] = t + da[i];
+          if (t <= 0) a = 0;
+          else if (t < ONE && !hd[i]) a = (a * (uint32_t) (t >> 4)) >> 12;
+        }
+        a = (a + 128) >> 8;
+        if (a) wr(row[p], mix(frb * a, fgg * a, 256 - a, rd(row[p])));
+      }
+    };
+    if (xs < fs) edges(xs, fs - 1);
+    if (fs <= fe) {
+      uint16_t *p = (uint16_t *) &row[fs];
+      const int w = fe - fs + 1;
+      for (int i = 0; i < w; i++) p[i] = B.mix1(p[i]);
+      if (fe < xe) edges(fe + 1, xe);
+    }
+  }
+}
+
+// 外接矩形:np 個相對圓心的點(浮點)各外擴 1px
+inline lv_area_t bbox(const float *xs, const float *ys, int np, int ox, int oy) {
+  float x1 = xs[0], x2 = xs[0], y1 = ys[0], y2 = ys[0];
+  for (int i = 1; i < np; i++) {
+    x1 = fminf(x1, xs[i]); x2 = fmaxf(x2, xs[i]);
+    y1 = fminf(y1, ys[i]); y2 = fmaxf(y2, ys[i]);
+  }
+  lv_area_t a;
+  a.x1 = (lv_coord_t) (ox + (int) floorf(x1) - 1);
+  a.y1 = (lv_coord_t) (oy + (int) floorf(y1) - 1);
+  a.x2 = (lv_coord_t) (ox + (int) ceilf(x2) + 1);
+  a.y2 = (lv_coord_t) (oy + (int) ceilf(y2) + 1);
+  return a;
+}
+
+// 扇片:方位角 t2(尾端)到 t1(靠掃描線)之間、半徑 r 的三角形(外緣是弦,同原本的多邊形)
+// seam1 / seam2:t1 / t2 這條邊接著另一片,不柔化
+inline void wedge(lv_draw_ctx_t *ctx, int cx, int cy, float t1_deg, float t2_deg, float r, lv_color_t col,
+                  lv_opa_t opa, bool seam1, bool seam2) {
+  const float D = 3.14159265f / 180.0f;
+  const float t1 = t1_deg * D, t2 = t2_deg * D, tm = (t1 + t2) * 0.5f;
+  const float s1 = sinf(t1), c1 = cosf(t1), s2 = sinf(t2), c2 = cosf(t2), sm = sinf(tm), cm = cosf(tm);
+  // 方位角 θ 的方向 = (sinθ, -cosθ)(北 = 上、順時針)
+  const HP hp[4] = {
+      {-c1, -s1, 0.0f, (uint8_t) (seam1 ? 2 : 0)},                              // 在 t1 這條邊的逆時針側
+      {c2, s2, 0.0f, (uint8_t) (seam2 ? 1 : 0)},                                // 在 t2 這條邊的順時針側
+      {-sm, cm, r * cosf((t1 - t2) * 0.5f), 0},         // 在外緣弦的內側
+      {sm, -cm, 0.0f, 0},                               // 在圓心前方(兩條邊的直線交集還含圓心對面那一塊)
+  };
+  const float xs[3] = {0.0f, r * s1, r * s2}, ys[3] = {0.0f, -r * c1, -r * c2};
+  fill(ctx, hp, 4, bbox(xs, ys, 3, cx, cy), cx, cy, col, opa);
+}
+
+// 從圓心沿方位角 deg、長 len、寬 w 的直線(平頭,同 LVGL 的線)
+inline void beam(lv_draw_ctx_t *ctx, int cx, int cy, float deg, float len, float w, lv_color_t col, lv_opa_t opa) {
+  const float t = deg * 3.14159265f / 180.0f, s = sinf(t), c = cosf(t), h = w * 0.5f;
+  // 沿線方向 u = (s, -c);離線的垂直距離 = c·x + s·y
+  const HP hp[4] = {{-c, -s, h, 0}, {c, s, h, 0}, {s, -c, 0.0f, 0}, {-s, c, len, 0}};
+  const float xs[4] = {c * h, -c * h, len * s + c * h, len * s - c * h};
+  const float ys[4] = {s * h, -s * h, -len * c + s * h, -len * c - s * h};
+  fill(ctx, hp, 4, bbox(xs, ys, 4, cx, cy), cx, cy, col, opa);
+}
+}  // namespace fxr
+#endif
+
 // 失效範圍的帶寬(偶數)、一個重畫區域的固定成本折合幾個像素(Bands::invalidate 分組用),
 // 數值是白牌實測(見 Bands 的註解)。模擬器可用環境變數改(sim_host.h 的 SIM_BAND / SIM_AREA_PX)
 #if defined(USE_HOST)
@@ -501,7 +701,10 @@ inline void draw_cb(lv_event_t *e) {
       if (LV_MAX(LV_MAX(RADAR_CX, x0), x1) < cx1 || LV_MIN(LV_MIN(RADAR_CX, x0), x1) > cx2 ||
           LV_MAX(LV_MAX(RADAR_CX, y0), y1) < cy1 || LV_MIN(LV_MIN(RADAR_CX, y0), y1) > cy2)
         continue;
-#if LVGL_VERSION_MAJOR >= 9
+#ifdef FX_RASTER
+      fxr::wedge(ctx, cx, cy, G.ang - k * sweepfx::FAN_STEP, G.ang - (k + 1) * sweepfx::FAN_STEP, RADAR_R, G.fc[k], G.fo[k],
+                 k > 0, k < sweepfx::FAN_N - 1);
+#elif LVGL_VERSION_MAJOR >= 9
       lv_draw_triangle_dsc_t d;
       lv_draw_triangle_dsc_init(&d);
       d.color = G.fc[k];
@@ -578,9 +781,14 @@ inline void draw_cb(lv_event_t *e) {
   // 4) 掃描線:光暈在下、亮芯在上(亮白綠;純白在實機上太白)
   {
   FX_PART_BEGIN
+#ifdef FX_RASTER
+  fxr::beam(ctx, cx, cy, G.ang, RADAR_R, RS(8), lv_color_hex(0x00D070), 56);
+  fxr::beam(ctx, cx, cy, G.ang, RADAR_R, 2, lv_color_hex(0x7CFFAC), 230);
+#else
   const int tx = ox + G.fx[0], ty = oy + G.fy[0];
   fx_line(ctx, cx, cy, tx, ty, lv_color_hex(0x00D070), RS(8), (lv_opa_t) 56);
   fx_line(ctx, cx, cy, tx, ty, lv_color_hex(0x7CFFAC), 2, (lv_opa_t) 230);
+#endif
   FX_PART_END(3)
   }
 }
