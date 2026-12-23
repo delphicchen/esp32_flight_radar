@@ -9,7 +9,7 @@
 # ---- 開機設定(時間 0 = 像已經存好的設定)----
 0 set Home Latitude = 22.6273
 0 set Home Longitude = 120.3014
-0 set Radar Range = 60
+0 set Radar Range = 150              # 60km 內晚上常常只有 1 架,畫面太空
 0 set HA URL = http://127.0.0.1:8123
 0 set HA Token = sim-demo
 0 set HA Sensor 1 = sensor.living_room_temperature
