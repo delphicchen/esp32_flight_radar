@@ -9,7 +9,13 @@ out first, because that is the part that costs you time.
 - **Screenshots work again on the 1024×600 S3 boards (5B, 7B).** A screenshot needed a 1200 KB copy of the
   screen, more PSRAM than these boards have left. When memory is short the copy is now stored compressed.
 
+### Added
+- **The sweep now dissolves like old phosphor** (S3 boards). Behind the beam the glow fades smoothly instead of in
+  steps, and single specks go out one by one where they are. Same 15° as before; about 1.7 ms more per frame on the 5B.
+
 ### Changed
+- **5B / 7B: much more free internal RAM,** about 15 KB → 85 KB on the 5B. Medium-sized allocations moved to PSRAM
+  and the Wi-Fi speed code is no longer kept in internal RAM. This is what made downloads fail now and then.
 - **The PSRAM line in the system info shows free memory against the chip's real size,** plus how much the
   firmware takes (`FW`): it is copied to PSRAM at boot, so the old total read 4328 KB on an 8 MB board.
 
