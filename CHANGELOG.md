@@ -8,8 +8,9 @@ out first, because that is the part that costs you time.
 ### Fixed
 - **P4: Wi-Fi could stay dead after an update over the air until the board was reset by USB or power.** A
   software restart on the ESP32-P4 resets only the CPUs, which could leave the link to the ESP32-C6 Wi-Fi chip
-  stuck. Restarts now reset the whole chip, and the watchdog waits long enough for the driver's own retry. **Not
-  yet confirmed on hardware.** The update that installs this fix still restarts the old way once.
+  stuck. Restarts now reset the whole chip, and the watchdog waits long enough for the driver's own retry. On
+  a 7B the old firmware hung in 3 of 11 restarts, the new one in 1 of 44 (that one is not explained yet). The
+  update that installs this fix still restarts the old way once.
 - **A source picked in SRC that reaches its daily limit, or refuses requests, no longer leaves the radar empty:**
   the board reads from adsb.fi until that source is available again.
 
