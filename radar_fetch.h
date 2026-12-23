@@ -142,6 +142,10 @@ inline volatile bool g_route_ready = false;
 #define ECHO_DS 2
 #define ECHO_N ((RADAR_CANVAS + ECHO_DS - 1) / ECHO_DS)
 inline uint8_t *g_echo_buf = nullptr;    // 離屏合成緩衝 ECHO_N*ECHO_N*3 (PSRAM)
+// 目前底圖上哪些回波格有雨(每格 1 位元,PSRAM):掃描線只提亮雨區(sweep_fx.h),不提亮顏色相近的縣市界。
+// 不能直接看 g_echo_buf:背景下載下一幀時會先把它清空。只有主迴圈(底圖重建 / 繪圖)會碰
+static constexpr int RAIN_STRIDE = (ECHO_N + 7) / 8;
+inline uint8_t *g_rain = nullptr;
 inline volatile bool g_echo_ready = false;   // true=g_echo_buf 有整幀待主迴圈換上
 inline volatile bool g_echo_retry = false;   // true=回波請求被丟掉/失敗,主迴圈稍後重排(換比例尺後常撞到佇列滿)
 inline uint8_t g_echo_opa = 100;           // 回波透明度 20~100%,合成時乘上每格 alpha(#23)
@@ -1910,6 +1914,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
   // ECHO_DS×ECHO_DS 混進底圖。只走 g_echo_x0/x1 記下的逐列範圍——降雨通常只佔
   // 畫面一小塊,沒下雨時整張全空,只碰真的有資料的區段。底圖重建每次都做這一步
   // (不進快取),所以省下的是每次的固定成本。
+  if (!radar_bg::g_rain)
+    radar_bg::g_rain = (uint8_t *) heap_caps_malloc((size_t) radar_bg::RAIN_STRIDE * ECHO_N, MALLOC_CAP_SPIRAM);
+  if (radar_bg::g_rain) memset(radar_bg::g_rain, 0, (size_t) radar_bg::RAIN_STRIDE * ECHO_N);
   if (echo_show && radar_bg::g_echo_buf) {
     const uint16_t eopa = radar_bg::g_echo_opa;   // 使用者設的回波透明度(%)
     lv_color_t *rows = (lv_color_t *) (void *) img->data;
@@ -1922,6 +1929,11 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       const int xa = radar_bg::g_echo_x0[ey], xb = radar_bg::g_echo_x1[ey];
       if (xa > xb) continue;   // 整列無降雨:一次 PSRAM 讀取都不必
       const uint8_t *srow = radar_bg::g_echo_buf + (size_t) ey * ECHO_N * 3;
+      if (radar_bg::g_rain && y % ECHO_DS == 0) {
+        uint8_t *mr = radar_bg::g_rain + (size_t) ey * radar_bg::RAIN_STRIDE;
+        for (int ex = xa; ex <= xb; ex++)
+          if (srow[ex * 3 + 2] >= 8) mr[ex >> 3] |= (uint8_t) (1 << (ex & 7));
+      }
       const int x0 = xa * ECHO_DS;
       const int x1 = std::min(xb * ECHO_DS + ECHO_DS - 1, RADAR_CANVAS - 1);
       lv_color_t *dst = rows + (size_t) y * RADAR_CANVAS + x0;

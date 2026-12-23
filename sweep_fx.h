@@ -614,6 +614,7 @@ inline void wedge(lv_draw_ctx_t *ctx, int cx, int cy, float t1_deg, float t2_deg
 // 顆粒跟著螢幕座標走、不跟掃描線走,所以看起來是停在原地消失,局部重畫也不會有接縫
 struct Tone { uint32_t frb; uint16_t fg, a; };       // 前景色(565 展開)與透明度 0~256
 inline Tone g_tone[64];                              // 索引 = u / 4
+inline uint8_t g_gain[32];                           // 回波提亮的倍數 × 16,索引 = 最亮通道(0~31)
 inline uint32_t speck(int x, int y) {                // 0~255,座標固定就固定
   uint32_t h = (uint32_t) (x / sweepfx::GRAIN_PX) * 374761393u + (uint32_t) (y / sweepfx::GRAIN_PX) * 668265263u;
   h = (h ^ (h >> 13)) * 1274126177u;
@@ -623,6 +624,8 @@ inline void grain(lv_draw_ctx_t *ctx, int cx, int cy, float ang, float r) {
   static bool ready = false;
   if (!ready) {
     ready = true;
+    for (int i = 0; i < 32; i++)                      // 拉到最亮,最多 3.5 倍(很淡的雨仍比大雨淡),至少 1.3 倍
+      g_gain[i] = (uint8_t) lroundf(16.0f * fmaxf(1.3f, fminf(3.5f, 31.0f / LV_MAX(i, 1))));
     for (int i = 0; i < 64; i++) {
       const float u = i / 63.0f, t = u;
       const float a = sweepfx::GRAIN_OPA / (1.0f + u / 0.5f);   // P7:先快後慢地暗下去;到尾端時顆粒都已熄滅
@@ -668,6 +671,10 @@ inline void grain(lv_draw_ctx_t *ctx, int cx, int cy, float ang, float r) {
     const int xe = (int) floorf(hi);
     if (x > xe) continue;
     int32_t q = qa * x + qb * y, p = pa * x + pb * y;
+#if SWEEP_GRAIN_ECHO
+    const uint8_t *rain = radar_bg::g_rain ? radar_bg::g_rain + (size_t) ((y + RADAR_CX) / ECHO_DS) * radar_bg::RAIN_STRIDE
+                                           : nullptr;
+#endif
     for (; x <= xe; x++, q += qa, p += pa) {
       if (p < 256 || q < 0) continue;
       const uint32_t u = (uint32_t) (q >> 8) * 255u / (uint32_t) (p >> 8);
@@ -679,13 +686,15 @@ inline void grain(lv_draw_ctx_t *ctx, int cx, int cy, float ang, float r) {
       uint32_t a = left >= SOFT ? t.a : t.a * (uint32_t) left / SOFT;
       const uint16_t bg = rd(row[x]);
 #if SWEEP_GRAIN_ECHO
-      // 底下是回波(R 或 B 夠亮;空白處、綠色距離環都不到):往「自己的顏色 × 1.75」混,濃度加倍,
-      // 顆粒熄滅後就是原色。蓋綠色會變濁,往白色混會發灰
-      if ((bg >> 11) >= 8 || (bg & 0x1F) >= 8) {
+      // 底下有雨:往「同色相、最亮的那一階」混,顆粒熄滅後就是原色。蓋綠色會變濁,往白色混會發灰
+      const int ex = (x + RADAR_CX) / ECHO_DS;
+      if (rain && (rain[ex >> 3] >> (ex & 7) & 1)) {
         const uint32_t r5 = bg >> 11, g6 = (bg >> 5) & 0x3F, b5 = bg & 0x1F;
-        const uint32_t R = LV_MIN(r5 + (r5 * 3 >> 2) + 2, 31u), G = LV_MIN(g6 + (g6 * 3 >> 2) + 4, 63u),
-                       B5 = LV_MIN(b5 + (b5 * 3 >> 2) + 2, 31u);
-        a = LV_MIN(a * 2, 256u);
+        const uint32_t k = g_gain[LV_MAX(LV_MAX(r5, b5), g6 >> 1)];
+        const uint32_t w = u < 96 ? 2 + ((96 - u) >> 3) : 2;   // 剛掃到的一瞬間偏白(P7 的閃光),很快退回原色
+        const uint32_t R = LV_MIN((r5 * k >> 4) + w, 31u), G = LV_MIN((g6 * k >> 4) + 2 * w, 63u),
+                       B5 = LV_MIN((b5 * k >> 4) + w, 31u);
+        a = LV_MIN(a * 3, 256u);
         wr(row[x], mix(((R << 16) | B5) * a, (G << 5) * a, 256 - a, bg));
         continue;
       }
