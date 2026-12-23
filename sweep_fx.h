@@ -1,7 +1,7 @@
 #pragma once
 // 掃描線的 CRT 效果(仿 P7 螢光粉:電子束打到時先閃一下,再是長餘暉,先快後慢地暗下去)
 //  - 掃描線:亮白綠的細芯 + 寬而淡的綠色光暈
-//  - 扇形:掃描線後面 15°(P4 為 10°)的階梯漸層,5 片
+//  - 扇形:掃描線後面的階梯漸層(大小、片數見 sweepfx 開頭的設定)
 //  - 海岸線與距離環:被掃到時亮起,在扇形範圍內暗回底色
 //  - 飛機:被掃到時閃白,之後 ~ 1/(1+t/τ) 漸回原色,約一圈的 92%(τ = 一圈的 5%)
 //
@@ -145,14 +145,24 @@ inline void show(bool on) {
 // ---------------- 飛機餘暉與轉速 ----------------
 namespace sweepfx {
 
-static const int FAN_N = 5;             // 扇片數
-// 每片角度(度)。各階交界都要重畫,見 coastfx::step;加寬每片不增加交界,只多一點重畫面積。
-// LVGL 8(S3)有整數光柵(fxr),放大到 15°;LVGL 9(P4)還是 LVGL 畫,維持 10°
-#if LVGL_VERSION_MAJOR >= 9
-static const float FAN_STEP = 2.0f, FAN_DECAY = 5.0f;    // 總長 10°
-#else
-static const float FAN_STEP = 3.0f, FAN_DECAY = 9.0f;    // 總長 15°;暗得慢一點,尾端才看得到
+// ======== 掃描扇形的設定:要調大小 / 亮度只改這裡 ========
+// 海岸線、距離環的亮度階用「第幾片」表示,交界一定落在扇片邊上,要重畫的範圍也自動跟著算。
+// 一般模式與 PPI 模式共用(飛機 / 光點的餘暉照轉一圈的時間算,跟扇形大小無關)。
+// 加大 FAN_DEG 只多一點重畫面積;加大 FAN_N 漸層較細,但每多一片就多一條要重畫的交界
+static constexpr int FAN_N = 5;                     // 扇片數
+static constexpr int GLOW_N = 4;                    // 線條亮度階的交界數(含 0)
+#if LVGL_VERSION_MAJOR >= 9                         // P4:扇形由 LVGL 畫,較慢 → 維持小一點
+static constexpr float FAN_DEG = 10.0f;             // 扇形總長(度)
+static constexpr float FAN_TAIL = 0.5f;             // 越大暗得越慢、尾端越亮
+static constexpr int GLOW_AT[GLOW_N] = {0, 1, 2, 3};  // 線條:第幾片之後降一階,最後一個 = 回到底色
+#else                                               // S3:整數光柵(fxr)
+static constexpr float FAN_DEG = 15.0f;
+static constexpr float FAN_TAIL = 0.6f;
+static constexpr int GLOW_AT[GLOW_N] = {0, 1, 3, 5};
 #endif
+static constexpr float FAN_STEP = FAN_DEG / FAN_N;  // 以下由上面推算
+static_assert(GLOW_AT[0] == 0 && GLOW_AT[GLOW_N - 1] <= FAN_N, "GLOW_AT 要從 0 開始、不超過 FAN_N");
+// ==========================================================
 inline float g_ang = 0;                 // 掃描線角度(度,北 = 0,順時針)
 
 inline uint32_t g_hit[AC_SLOTS] = {0};       // 最近一次被掃到的時間(0 = 沒被掃過)
@@ -336,13 +346,10 @@ inline void apply(int s, uint32_t now) {
 // 國界 / 省界 / 縣市界不亮(台灣圖磚的縣市界在圖資版次 1 改標成種類 3,見 map_tiles.h 的 MAPS_REV)。
 namespace coastfx {
 
-static const int NB = 4;
-// 海岸線 / 距離環的亮度階(0.1°):跟扇片的交界對齊,才不必多重畫幾條;最後一階在扇形尾端回到底色
-#if LVGL_VERSION_MAJOR >= 9
-static const int16_t BOUND[NB] = {0, 20, 40, 60};
-#else
-static const int16_t BOUND[NB] = {0, 30, 90, 150};
-#endif
+static constexpr int NB = sweepfx::GLOW_N;
+// 海岸線 / 距離環亮度階的交界(0.1°),由 GLOW_AT 換算
+constexpr int16_t bound_of(int k) { return (int16_t) (sweepfx::GLOW_AT[k] * sweepfx::FAN_STEP * 10.0f + 0.5f); }
+static constexpr int16_t BOUND[NB] = {bound_of(0), bound_of(1), bound_of(2), bound_of(3)};
 static const float BRIGHT[NB - 1] = {1.0f, 0.60f, 0.30f};
 inline lv_obj_t *g_obj = nullptr;
 inline bool g_static = false;      // 掃描線關掉:不畫掃描線 / 扇形,海岸線全部畫原色
@@ -364,7 +371,7 @@ inline lv_color_t color_of(int lv) {
 // 扇形第 k 片(0 = 緊貼掃描線)的顏色與透明度
 inline void fan_style(int k, lv_color_t &c, lv_opa_t &o) {
   float d = (k + 0.5f) * sweepfx::FAN_STEP;
-  float a = 0.32f / (1.0f + d / sweepfx::FAN_DECAY);            // 很淡:CRT 空白處只有雜訊微光
+  float a = 0.32f / (1.0f + d / (sweepfx::FAN_DEG * sweepfx::FAN_TAIL));            // 很淡:CRT 空白處只有雜訊微光
   o = (lv_opa_t) lroundf(a * 255.0f);
   float t = sweepfx::FAN_N > 1 ? (float) k / (sweepfx::FAN_N - 1) : 0.0f;   // 亮綠 → 深綠
   c = lv_color_make((uint8_t) (0x40 * (1 - t)), (uint8_t) (0xFF - 0x7F * t), (uint8_t) (0xA0 - 0x60 * t));
@@ -980,7 +987,7 @@ inline void step(float prev, float cur) {
     B.poly(x, y, 3, m);
   };
   for (int b = 0; b <= sweepfx::FAN_N; b++) wedge(b * sweepfx::FAN_STEP, b == 0 ? RS(8) / 2 + 2 : 2);
-  for (int k = 1; k < NB; k++) wedge(BOUND[k] / 10.0f, 2);   // 海岸線 / 距離環的分階(多半跟扇形交界重合)
+  // 海岸線 / 距離環的分階一定落在扇片交界上(GLOW_AT),上面已經涵蓋
   // 2) 這一幀換了亮度階的海岸線段:角度在 (上一幀掃描角 − 交界, 這一幀掃描角 − 交界] 的段,
   //    整段一起變色 → 失效它的外接矩形(建表時已含亮線 4px 的範圍)
   int span = g_sweep - ps;
