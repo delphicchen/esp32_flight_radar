@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## Unreleased
+## [v1.6.15-p4] — 2026-12-23
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Tested on a 7B; the JC8012P4A1 images are built from the
+same code but have not been run on that board. Each board now also has an `ota.bin` for updates over Wi-Fi.
 
 ### Fixed
 - **P4: Wi-Fi could stay dead after an update over the air until the board was reset by USB or power.** A
