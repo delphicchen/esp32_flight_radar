@@ -1,7 +1,7 @@
 #pragma once
 // 掃描線的 CRT 效果(仿 P7 螢光粉:電子束打到時先閃一下,再是長餘暉,先快後慢地暗下去)
 //  - 掃描線:亮白綠的細芯 + 寬而淡的綠色光暈
-//  - 扇形:掃描線後面 10° 的階梯漸層(5 片 × 2°)
+//  - 扇形:掃描線後面 15°(P4 為 10°)的階梯漸層,5 片
 //  - 海岸線與距離環:被掃到時亮起,在扇形範圍內暗回底色
 //  - 飛機:被掃到時閃白,之後 ~ 1/(1+t/τ) 漸回原色,約一圈的 92%(τ = 一圈的 5%)
 //
@@ -146,7 +146,13 @@ inline void show(bool on) {
 namespace sweepfx {
 
 static const int FAN_N = 5;             // 扇片數
-static const float FAN_STEP = 2.0f;     // 每片角度(度);總長 10°。各階交界都要重畫,見 coastfx::step
+// 每片角度(度)。各階交界都要重畫,見 coastfx::step;加寬每片不增加交界,只多一點重畫面積。
+// LVGL 8(S3)有整數光柵(fxr),放大到 15°;LVGL 9(P4)還是 LVGL 畫,維持 10°
+#if LVGL_VERSION_MAJOR >= 9
+static const float FAN_STEP = 2.0f, FAN_DECAY = 5.0f;    // 總長 10°
+#else
+static const float FAN_STEP = 3.0f, FAN_DECAY = 9.0f;    // 總長 15°;暗得慢一點,尾端才看得到
+#endif
 inline float g_ang = 0;                 // 掃描線角度(度,北 = 0,順時針)
 
 inline uint32_t g_hit[AC_SLOTS] = {0};       // 最近一次被掃到的時間(0 = 沒被掃過)
@@ -353,7 +359,7 @@ inline lv_color_t color_of(int lv) {
 // 扇形第 k 片(0 = 緊貼掃描線)的顏色與透明度
 inline void fan_style(int k, lv_color_t &c, lv_opa_t &o) {
   float d = (k + 0.5f) * sweepfx::FAN_STEP;
-  float a = 0.32f / (1.0f + d / 5.0f);            // 很淡:CRT 空白處只有雜訊微光
+  float a = 0.32f / (1.0f + d / sweepfx::FAN_DECAY);            // 很淡:CRT 空白處只有雜訊微光
   o = (lv_opa_t) lroundf(a * 255.0f);
   float t = sweepfx::FAN_N > 1 ? (float) k / (sweepfx::FAN_N - 1) : 0.0f;   // 亮綠 → 深綠
   c = lv_color_make((uint8_t) (0x40 * (1 - t)), (uint8_t) (0xFF - 0x7F * t), (uint8_t) (0xA0 - 0x60 * t));
