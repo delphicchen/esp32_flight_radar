@@ -22,6 +22,8 @@ radar-panda-touch.yaml entry: BIGTREETECH Panda Touch (800×480 RGB, DE-only)
 radar-s3-5.yaml       entry: Waveshare ESP32-S3-Touch-LCD-5   (800×480 RGB)
 radar-s3-5b.yaml      entry: Waveshare ESP32-S3-Touch-LCD-5B  (1024×600 RGB)
 radar-s3-7.yaml       entry: Waveshare ESP32-S3-Touch-LCD-7   (800×480 RGB)
+radar-s3-7b.yaml      entry: Waveshare ESP32-S3-Touch-LCD-7B  (1024×600 RGB)
+radar-s3-4848.yaml    entry: Guition ESP32-S3-4848S040 (480×480 square RGB, `square-480` branch)
 radar-p4-7b.yaml      entry: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (1024×600 MIPI-DSI)
 radar-p4-jc8012-v*.yaml entry: Guition JC8012P4A1 10.1" V1/V2/V3 (800×1280 MIPI-DSI, shown 1280×800)
 common/core.yaml      shared logic + UI-independent components (fonts, scripts, …)
@@ -42,11 +44,13 @@ dimensions left to chase.
 | Entry | Board | MCU | Panel | Wi-Fi | Status |
 |-------|-------|-----|-------|-------|--------|
 | `radar.yaml` | esp32-s3-5inch-rgb-001 (generic) | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | **verified on hardware** (incl. v1.3.0 downloaded maps) |
-| `radar-jc8048w550.yaml` | Guition JC8048W550**C** (= Sunton ESP32-8048S050) | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | config + build verified, **not yet flashed** |
+| `radar-jc8048w550.yaml` | Guition JC8048W550**C** (= Sunton ESP32-8048S050) | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | user-tested (#7) |
 | `radar-panda-touch.yaml` | BIGTREETECH Panda Touch | ESP32-S3 | 800×480 parallel-RGB (DE-only) | native | user-tested (#23): display and touch work |
-| `radar-s3-5.yaml` | Waveshare ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | config + build verified, **not yet flashed** |
+| `radar-s3-5.yaml` | Waveshare ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | user-tested (#2, #14) |
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | native | **verified on hardware** |
-| `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | native | config + build verified, **not yet flashed** (beta) — reuses the Touch-LCD-5 board file, only the panel model/vsync porches differ |
+| `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | native | user-tested (#17, #26) — reuses the Touch-LCD-5 board file, only the panel model/vsync porches differ |
+| `radar-s3-7b.yaml` | Waveshare ESP32-S3-Touch-LCD-7B | ESP32-S3 | 1024×600 parallel-RGB | native | user-tested (#26) |
+| `radar-s3-4848.yaml` (`square-480` branch) | Guition ESP32-S3-4848S040 (4", square) | ESP32-S3 | 480×480 parallel-RGB (ST7701S) | native | **beta**, user-tested (#31): picture and touch work. Its own [square layout](https://github.com/delphicchen/esp32_flight_radar/blob/square-480/docs/USAGE.md#square-480480-layout). No microSD or speaker yet |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI (EK79007) | ESP32-C6 (esp-hosted/SDIO) | **verified on hardware** (panel, colours, touch, v1.3.0 maps) |
 | `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1 (10.1") | ESP32-P4 | 800×1280 MIPI-DSI (JD9365), rotated to 1280×800 | ESP32-C6 (esp-hosted/SDIO) | **V1 user-tested** (#29: picture, touch, Wi-Fi); V2/V3 config + build verified, **not yet flashed**. V1 = rear case ≤ 2627, V2 = ≥ 2628, V3 = chip revision v3.x whatever the case says. FLIP 180 on the settings page. GSL3680 touch (one finger, so no three-finger screenshot); no microSD or speaker yet |
 
@@ -203,6 +207,8 @@ radar-panda-touch.yaml 入口:BIGTREETECH Panda Touch(800×480 RGB,DE-only)
 radar-s3-5.yaml       入口:微雪 ESP32-S3-Touch-LCD-5(800×480 RGB)
 radar-s3-5b.yaml      入口:微雪 ESP32-S3-Touch-LCD-5B(1024×600 RGB)
 radar-s3-7.yaml       入口:微雪 ESP32-S3-Touch-LCD-7(800×480 RGB)
+radar-s3-7b.yaml      入口:微雪 ESP32-S3-Touch-LCD-7B(1024×600 RGB)
+radar-s3-4848.yaml    入口:Guition ESP32-S3-4848S040(480×480 方形 RGB,在 `square-480` 分支)
 radar-p4-7b.yaml      入口:微雪 ESP32-P4-WIFI6-Touch-LCD-7B(1024×600 MIPI-DSI)
 radar-p4-jc8012-v*.yaml 入口:Guition JC8012P4A1 10.1" V1/V2/V3(800×1280 MIPI-DSI,轉成 1280×800)
 common/core.yaml      共用邏輯 + 與版面無關的元件(字型、腳本…)
@@ -220,11 +226,13 @@ display 驅動與 C++ 巨集(透過 `build_flags` → `radar_fetch.h`),不再有
 | 入口 | 板子 | 主晶片 | 螢幕 | Wi-Fi | 狀態 |
 |------|------|--------|------|-------|------|
 | `radar.yaml` | esp32-s3-5inch-rgb-001(通用) | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | **實機驗證過**(含 v1.3.0 下載式地圖) |
-| `radar-jc8048w550.yaml` | Guition JC8048W550**C**(= Sunton ESP32-8048S050) | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | config + 編譯驗證,**尚未實機燒錄** |
+| `radar-jc8048w550.yaml` | Guition JC8048W550**C**(= Sunton ESP32-8048S050) | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | 使用者實測(#7) |
 | `radar-panda-touch.yaml` | BIGTREETECH Panda Touch | ESP32-S3 | 800×480 parallel-RGB(DE-only) | 原生 | 使用者實測(#23):畫面與觸控正常 |
-| `radar-s3-5.yaml` | 微雪 ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | config + 編譯驗證,**尚未實機燒錄** |
+| `radar-s3-5.yaml` | 微雪 ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | 使用者實測(#2、#14) |
 | `radar-s3-5b.yaml` | 微雪 ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | 原生 | **實機驗證過** |
-| `radar-s3-7.yaml` | 微雪 ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | 原生 | config + 編譯驗證,**尚未實機燒錄**(beta)—— 沿用 Touch-LCD-5 板檔,只換面板 model 與 vsync porch |
+| `radar-s3-7.yaml` | 微雪 ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | 原生 | 使用者實測(#17、#26)—— 沿用 Touch-LCD-5 板檔,只換面板 model 與 vsync porch |
+| `radar-s3-7b.yaml` | 微雪 ESP32-S3-Touch-LCD-7B | ESP32-S3 | 1024×600 parallel-RGB | 原生 | 使用者實測(#26) |
+| `radar-s3-4848.yaml`(`square-480` 分支) | Guition ESP32-S3-4848S040(4 吋方形) | ESP32-S3 | 480×480 parallel-RGB(ST7701S) | 原生 | **beta**,使用者實測(#31):畫面與觸控正常。用自己的[方形版面](https://github.com/delphicchen/esp32_flight_radar/blob/square-480/docs/USAGE.md#方形-480480-版面)。尚無 microSD 與喇叭 |
 | `radar-p4-7b.yaml` | 微雪 ESP32-P4-WIFI6-Touch-LCD-7B | ESP32-P4 | 1024×600 MIPI-DSI(EK79007) | ESP32-C6(esp-hosted/SDIO) | **實機驗證過**(面板、顏色、觸控、v1.3.0 地圖) |
 | `radar-p4-jc8012-v1/-v2/-v3.yaml` | Guition JC8012P4A1(10.1") | ESP32-P4 | 800×1280 MIPI-DSI(JD9365),轉成 1280×800 | ESP32-C6(esp-hosted/SDIO) | **V1 使用者實測可用**(#29:畫面、觸控、Wi-Fi);V2/V3 config + 編譯驗證,**尚未實機燒錄**。V1 = 背殼 ≤ 2627、V2 = ≥ 2628、V3 = 晶片 rev v3.x(不看背殼)。設定頁可 FLIP 180。GSL3680 觸控(單指,三指截圖不能用);尚無 microSD 與喇叭 |
 
