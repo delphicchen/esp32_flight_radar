@@ -3,6 +3,24 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.16-p4] — 2026-12-24
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Tested on a 7B; the JC8012P4A1 images are built from the
+same code but have not been run on that board.
+
+### Changed
+- **Waveshare 7B: about twice as many updates per second.** Measured on a 7B with plane icons: 19 → 9 ms per
+  frame, about 27 → 57 updates per second, at the same CPU load. In ATC mode a frame takes 23 → 10 ms, about 55
+  updates per second.
+  - The program runs from PSRAM instead of flash, with a 256 KB L2 cache instead of 128 KB.
+  - The sweep moves every 16 ms instead of 30 ms.
+- **Less drawing work per frame on all P4 boards**, as in the S3's v1.6.16: plane icons are rotated once when the
+  heading changes, hidden trail dots are skipped as a group, no scrollbars are worked out for labels and icons, and
+  the sweep triggers its own redraw.
+- **The next block is drawn while the last one is still being copied to the screen** (all P4 boards).
+
+The JC8012P4A1 keeps running from flash with a 30 ms sweep until someone can try the faster settings on one.
+
 ## [v1.6.15-p4] — 2026-12-23
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Tested on a 7B; the JC8012P4A1 images are built from the
