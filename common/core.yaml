@@ -2420,10 +2420,10 @@ interval:
               // 軌跡/殘影點壓到所有航班標記之下:UI 檔裡 trN_x 排在 acN 後面,原本會蓋在 PPI 圓點上,
               // 飛機移動不到一個點寬時亮點被啃出缺口、沒動的飛機變成空心環(ATC 歷史點本來也該在方塊後面)
               lv_obj_t *par = lv_obj_get_parent(marks[0]);
+              // 每架一組,全藏時 LVGL 不必逐點檢查(sweep_fx.h 的 lvq::group)
               for (int k = 0; k < AC_SLOTS; k++)
-                for (int j = 0; j < 6; j++)
-                  if (lv_obj_get_parent(trs[k][j]) == par)
-                    lv_obj_move_to_index(trs[k][j], (int32_t) lv_obj_get_index(marks[0]));
+                if (lv_obj_get_parent(trs[k][0]) == par)
+                  lvq::group(par, trs[k], 6, (int32_t) lv_obj_get_index(marks[0]));
               reg = true;
             }
             // paint 位置是螢幕座標:半徑 / 座標一改就全部作廢;PPI 剛打開也從頭來
@@ -2435,7 +2435,7 @@ interval:
             }
             ppi::g_on = ppi_sw;
           }
-          // plane.png 是固定 28x28、不縮放的圖(見下方 lv_img_set_angle 一帶的說明),
+          // plane.png 是固定 28x28、不縮放的圖(見 sweep_fx.h 的 acicon),
           // 但容器錨點和 ATC 方塊都跟著 RADAR_SCALE 走。1024 佈局上照 YAML 的 RS(6)
           // 擺圖示,中心會比方塊中心偏左 4px、偏上 3px。改成從錨點反推圖示位置,
           // 800 佈局結果與原本完全相同。
@@ -2443,6 +2443,7 @@ interval:
           if (!ac_img_anchored) {
             for (int k = 0; k < AC_SLOTS; k++)
               lv_obj_set_pos(imgs[k], RS(14) - 14, RS(20) - 14);
+            no_scrollbars(lv_obj_get_screen(imgs[0]));
             ac_img_anchored = true;
           }
           float earr[AC_SLOTS], noarr[AC_SLOTS];
@@ -2554,7 +2555,7 @@ interval:
               // 以下 setter 一律「值有變才設」(sweep_fx.h 的 lvq):LVGL 8 同值也會失效整個標記容器
               lvq::pos(marks[shown], lside ? px - RS(108) : px - RS(14), py - RS(20));
             }
-            lv_img_set_angle(imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
+            acicon::set(shown, imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
             bool altc = id(alt_color_on);
             uint32_t altrgb = sweepfx::alt_rgb(id(ac_alt)[i]);
             lvq::recolor(imgs[shown], sweepfx::icon_color(selg, sweepfx::g_lvl[shown], altc, id(ac_alt)[i]));
@@ -2610,15 +2611,15 @@ interval:
                   int ty = RS(240) - (int) (tn / rng * (float) RADAR_R);
                   lvq::pos(trs[shown][d], (lx + tx) / 2 - 1, (ly + ty) / 2 - 1);
                   lvq::bg_color(trs[shown][d], tcol);
-                  lvq::show(trs[shown][d], true);
+                  lvq::show_dot(trs[shown][d], true);
                   d++;
                   lvq::pos(trs[shown][d], tx - 1, ty - 1);
                   lvq::bg_color(trs[shown][d], tcol);
-                  lvq::show(trs[shown][d], true);
+                  lvq::show_dot(trs[shown][d], true);
                   d++;
                   lx = tx; ly = ty;
                 }
-                for (; d < 6; d++) lvq::show(trs[shown][d], false);
+                for (; d < 6; d++) lvq::show_dot(trs[shown][d], false);
               }
             } else if (ppi_act) {
               // PPI:飛機圖示換成圓點(ATC 方塊改圓角),殘影用 ATC 軌跡點的前兩顆
@@ -2633,7 +2634,7 @@ interval:
                 lvq::size(trs[shown][k], RS(7), RS(7));
                 lvq::radius(trs[shown][k], LV_RADIUS_CIRCLE);
               }
-              for (int k = 2; k < 6; k++) lvq::show(trs[shown][k], false);
+              for (int k = 2; k < 6; k++) lvq::show_dot(trs[shown][k], false);
               if (ppi_sw) {
                 ppi::g_base[shown] = base;
                 ppi::g_sel[shown] = selg;
@@ -2642,14 +2643,14 @@ interval:
                 lvq::size(sqs[shown], RS(10), RS(10));
                 lvq::pos(sqs[shown], RS(14) - RS(10) / 2, RS(20) - RS(10) / 2);
                 lvq::bg_color(sqs[shown], lv_color_hex(base));
-                for (int k = 0; k < 2; k++) lvq::show(trs[shown][k], false);
+                for (int k = 0; k < 2; k++) lvq::show_dot(trs[shown][k], false);
               }
               lvq::text_color(dbs[shown], lv_color_hex(!altc ? 0x9AE6B4 : (selg ? 0xFFFFFF : altrgb)));
             } else {
               lvq::show(imgs[shown], true);
               lvq::show(sqs[shown], false);
               lvq::show(vecs[shown], false);
-              for (int k = 0; k < 6; k++) lvq::show(trs[shown][k], false);
+              for (int k = 0; k < 6; k++) lvq::show_dot(trs[shown][k], false);
               // 預設標籤色;依高度上色時跟圖示同色(選中 = 白)
               lvq::text_color(dbs[shown], lv_color_hex(!altc ? 0x9AE6B4 : (selg ? 0xFFFFFF : altrgb)));
             }
@@ -2721,7 +2722,7 @@ interval:
             if (used[i]) continue;
             lv_obj_add_flag(marks[i], LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(vecs[i], LV_OBJ_FLAG_HIDDEN);
-            for (int k = 0; k < 6; k++) lv_obj_add_flag(trs[i][k], LV_OBJ_FLAG_HIDDEN);
+            for (int k = 0; k < 6; k++) lvq::show_dot(trs[i][k], false);
             id(slot_map)[i] = -1;
             if (id(slot_angle).size() == AC_SLOTS) id(slot_angle)[i] = -1.0f;
             ppi::g_ent1[i] = 0;
@@ -2808,6 +2809,7 @@ interval:
           // coastfx::step 只把這一幀掃過的楔形沿半徑切段失效(不再失效整個外接矩形)。
           if (!dark && sw) {
             coastfx::step(prev, cur);
+            sweepfx::refresh_now();
           } else {
             coastfx::g_sweep = (int16_t) ((int) (cur * 10.0f) % 3600);   // 暗著:只記角度,不重畫
             sweepfx::g_ang = cur;
