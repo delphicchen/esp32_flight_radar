@@ -3,6 +3,14 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.17-p4] — 2026-12-24
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3).
+
+### Added
+- **The SYS page shows the firmware version** (last line, `v1.6.17-p4`), so you can tell whether an update
+  over Wi-Fi really took. Until now nothing on the board showed it (Discussion #18).
+
 ## [v1.6.16-p4] — 2026-12-24
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Tested on a 7B; the JC8012P4A1 images are built from the
