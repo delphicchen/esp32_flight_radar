@@ -82,6 +82,14 @@ if [ "$CUR_ENV" != "$WANT_ENV" ]; then
   exit 1
 fi
 
+# SYS 頁顯示的版本寫在 common/core.yaml 的 fw_version:忘了改,使用者會看到舊版號
+FW_VER="$(sed -n 's/^  fw_version: "\(.*\)"$/\1/p' common/core.yaml)"
+case "$VERSION" in
+  v*) if [ "$FW_VER" != "$VERSION" ]; then
+        echo "錯誤:common/core.yaml 的 fw_version 是 '$FW_VER',要發的是 '$VERSION'。" >&2; exit 1
+      fi ;;
+esac
+
 command -v esphome >/dev/null || { echo "錯誤:找不到 esphome。" >&2; exit 1; }
 echo "分支 $BRANCH / 環境 $WANT_ENV / 版本 $VERSION"
 esphome version

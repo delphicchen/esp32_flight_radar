@@ -17,6 +17,9 @@ substitutions:
   # 主迴圈多久跑一輪(ms,ESPHome 預設 16)。掃描線也設 16ms 時兩個節拍會互相錯過,常常多等一輪
   loop_ms: "16"
 
+  # 韌體版本,顯示在 SYS 頁最後一行。發版時改這裡(tools/build_release.sh 會核對跟 VERSION 一致)
+  fw_version: "v1.6.17-p4"
+
 esphome:
   name: flight-radar
   friendly_name: Flight Radar
@@ -1385,7 +1388,7 @@ script:
       - lambda: |-
           radar_show_sysinfo(id(sel_cs_l), id(sel_route_l), id(sel_l5), id(sel_l1),
                              id(sel_l2), id(sel_l3), id(sel_l4),
-                             (int) wifi::global_wifi_component->wifi_rssi());
+                             (int) wifi::global_wifi_component->wifi_rssi(), "${fw_version}");
           // sel_l5(SQUAWK 列)由 radar_show_sysinfo 填入 MAP 狀態,不清空
           radar_type_badge(id(sel_type_l), "");   // 隱藏機型徽章(標題列改顯示面板名稱)
 
