@@ -3,6 +3,36 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.17] — 2026-12-24
+
+All seven S3 boards, and beta4 for the Guition ESP32-S3-4848S040 (square, 480×480).
+
+### Added
+- **The SYS page shows the firmware version** (last line, `v1.6.17`), so you can tell whether an update over
+  Wi-Fi really took. Until now nothing on the board showed it (Discussion #18).
+
+### Changed
+- **Square 480×480 (beta4):** the buttons on the right sit 2 pixels lower, because the edge of the panel hid the top
+  line of CLK (#31). It also gets the faster drawing of v1.6.16.
+
+## [v1.6.16] — 2026-12-24
+
+All seven S3 boards. The P4 boards stay at `v1.6.15-p4`.
+
+### Changed
+- **Less drawing work per frame on the S3 boards.** Measured on a generic 800×480 board, alternating every 10 s:
+  19.5 → 15.0 ms per frame with plane icons, 19.5 → 16.8 ms in ATC mode, about 29 → 32 updates per second.
+  - Plane icons are rotated once when the heading changes, not on every redraw.
+  - Hidden trail dots are grouped per aircraft, so LVGL skips them instead of checking all 240 for every redraw.
+  - Labels, icons and lines no longer have their scrollbars worked out on every redraw.
+  - The sweep triggers its own redraw, so the picture follows the beam more evenly.
+- **Touch-LCD-5B: the sweep moves every 30 ms instead of 60 ms.** Measured on a real 5B with BRT at about 60 %:
+  35 → 20 ms per frame, about 13 → 28 updates per second. The 7B gets the same change but has **not been tested on
+  real hardware**.
+- **Dimming no longer slows the picture down on boards whose backlight can only be switched on and off**
+  (Touch-LCD-5, 5B and 7). BRT used to lay a half-transparent black layer over the whole screen, so every redrawn
+  pixel was blended twice. The colours are now scaled as they are sent to the panel, with the S3's vector instructions.
+
 ## [v1.6.15] — 2026-12-23
 
 All seven S3 boards. The P4 boards get the same sweep in `v1.6.15-p4`.

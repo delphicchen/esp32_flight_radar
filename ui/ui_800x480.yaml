@@ -5181,11 +5181,9 @@ lvgl:
                   call.set_transition_length(0);
                   call.perform();
                   #else
-                  // 背光只有開/關(CH422G 無 PWM)→ 滑桿改控全螢幕暗化遮罩
+                  // 背光只有開/關(CH422G 無 PWM)→ 滑桿改成調暗畫面
                   id(night_level) = (int) x;
-                  if (id(night_ov) != nullptr)
-                    lv_obj_set_style_bg_opa(id(night_ov),
-                        (lv_opa_t) ((100.0f - x) / 95.0f * 200.0f), 0);
+                  radar_night_dim(id(night_level));
                   #endif
 
         # ===== 機型規格面板(按機型徽章後蓋住 ROUTE ~ DIST 那幾行;呼號與徽章刻意留在外面,

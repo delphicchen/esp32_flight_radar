@@ -175,7 +175,7 @@ lvgl:
             - button:
                 id: sq_clk
                 x: 6
-                y: 4
+                y: 6
                 width: 68
                 height: 45
                 radius: 4
@@ -192,7 +192,7 @@ lvgl:
             - button:
                 id: info_btn
                 x: 6
-                y: 53
+                y: 55
                 width: 68
                 height: 45
                 radius: 4
@@ -211,7 +211,7 @@ lvgl:
             - button:
                 id: echo_btn
                 x: 6
-                y: 102
+                y: 104
                 width: 68
                 height: 45
                 radius: 4
@@ -246,7 +246,7 @@ lvgl:
             - button:
                 id: map_btn
                 x: 6
-                y: 151
+                y: 153
                 width: 68
                 height: 45
                 radius: 4
@@ -280,7 +280,7 @@ lvgl:
             - button:
                 id: pwr_btn
                 x: 6
-                y: 200
+                y: 202
                 width: 68
                 height: 45
                 radius: 4
@@ -319,7 +319,7 @@ lvgl:
             - button:
                 id: sq_alm
                 x: 6
-                y: 249
+                y: 251
                 width: 68
                 height: 45
                 radius: 4
@@ -336,7 +336,7 @@ lvgl:
             - button:
                 id: sq_ctrl
                 x: 6
-                y: 298
+                y: 300
                 width: 68
                 height: 45
                 radius: 4
@@ -353,7 +353,7 @@ lvgl:
             - button:
                 id: sq_sens
                 x: 6
-                y: 347
+                y: 349
                 width: 68
                 height: 45
                 radius: 4
@@ -533,7 +533,7 @@ lvgl:
             - button:
                 id: sq_tab_setup
                 x: 6
-                y: 4
+                y: 6
                 width: 94
                 height: 34
                 radius: 4
@@ -550,7 +550,7 @@ lvgl:
             - button:
                 id: tab_atc_btn
                 x: 104
-                y: 4
+                y: 6
                 width: 94
                 height: 34
                 radius: 4
@@ -567,7 +567,7 @@ lvgl:
             - button:
                 id: sq_tab_net
                 x: 202
-                y: 4
+                y: 6
                 width: 94
                 height: 34
                 radius: 4
@@ -584,7 +584,7 @@ lvgl:
             - button:
                 id: tab_sys_btn
                 x: 300
-                y: 4
+                y: 6
                 width: 94
                 height: 34
                 radius: 4
@@ -5760,11 +5760,9 @@ lvgl:
                         call.set_transition_length(0);
                         call.perform();
                         #else
-                        // 背光只有開/關(CH422G 無 PWM)→ 滑桿改控全螢幕暗化遮罩
+                        // 背光只有開/關(CH422G 無 PWM)→ 滑桿改成調暗畫面
                         id(night_level) = (int) x;
-                        if (id(night_ov) != nullptr)
-                          lv_obj_set_style_bg_opa(id(night_ov),
-                              (lv_opa_t) ((100.0f - x) / 95.0f * 200.0f), 0);
+                        radar_night_dim(id(night_level));
                         #endif
         - obj:
             id: sq_info

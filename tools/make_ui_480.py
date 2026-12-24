@@ -217,8 +217,12 @@ LEAVE = "                  if (sq::view() != sq::V_RADAR) {   // not on the rada
         "                    id(sq_radar).execute();\n                    return;\n                  }\n"
 
 
+# Top of the rail and of the SYS tabs: the real panel hides about a pixel at the top edge (#31), so leave some room
+RAIL_Y = 6
+
+
 def rail_btn(i, k, guard=False):
-    b = M.get(i, x=6, y=4 + 49 * k, width=68, height=45)
+    b = M.get(i, x=6, y=RAIL_Y + 49 * k, width=68, height=45)
     if guard:
         b = b.replace("              - lambda: |-\n", "              - lambda: |-\n" + LEAVE % (i, i, i), 1)
     return b
@@ -228,12 +232,12 @@ sys_btn = rail_btn("info_btn", 1)
 sys_btn = put(sys_btn, drop=("checkable", "checked", "on_click")) + \
     "            on_click:\n              - script.execute: sq_sys\n"
 rail = box("sq_rail", 400, 0, 80, 400, [
-    btn("sq_clk", "CLK", 6, 4, 68, 45, "sq_view", arg="v: 0"),
+    btn("sq_clk", "CLK", 6, RAIL_Y, 68, 45, "sq_view", arg="v: 0"),
     sys_btn,
     rail_btn("echo_btn", 2, True), rail_btn("map_btn", 3, True), rail_btn("pwr_btn", 4),
-    btn("sq_alm", "ALM", 6, 4 + 49 * 5, 68, 45, "sq_view", "0xE8A020", "0xB07818", "v: 3"),
-    btn("sq_ctrl", "CTRL", 6, 4 + 49 * 6, 68, 45, "sq_view", arg="v: 2"),
-    btn("sq_sens", "SENSOR", 6, 4 + 49 * 7, 68, 45, "sq_view", arg="v: 1"),
+    btn("sq_alm", "ALM", 6, RAIL_Y + 49 * 5, 68, 45, "sq_view", "0xE8A020", "0xB07818", "v: 3"),
+    btn("sq_ctrl", "CTRL", 6, RAIL_Y + 49 * 6, 68, 45, "sq_view", arg="v: 2"),
+    btn("sq_sens", "SENSOR", 6, RAIL_Y + 49 * 7, 68, 45, "sq_view", arg="v: 1"),
 ])
 
 wifi = M.get("wifi_icon", x=448, y=8, drop=("on_click",)) + \
@@ -259,7 +263,7 @@ bar = box("sq_bar", 0, 400, 480, 80, [
            "            bg_opa: COVER\n            border_width: 1\n            border_side: TOP\n            border_color: 0x006030\n", 1)
 
 tabs = box("sys_tabbar", 0, 0, 400, 42, [
-    btn(i, t, 6 + 98 * k, 4, 94, 34, "sq_tab", "0xE8A020", "0xB07818", f"t: {k}")
+    btn(i, t, 6 + 98 * k, RAIL_Y, 94, 34, "sq_tab", "0xE8A020", "0xB07818", f"t: {k}")
     for k, (i, t) in enumerate((("sq_tab_setup", "SETUP"), ("tab_atc_btn", "ATC"),
                                 ("sq_tab_net", "NET"), ("tab_sys_btn", "INFO")))
 ], "            hidden: true\n")

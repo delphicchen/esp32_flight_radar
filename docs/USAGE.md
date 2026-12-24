@@ -263,7 +263,7 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 - **Stale data (yellow):** if the data source hasn't updated an aircraft in over 60 s, its label turns yellow and gets a trailing `*` (with **FL COLOR** on: half brightness instead of yellow).
 - Selected aircraft (no conflict) stay white.
 - **Static video map:** airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. From v1.5.2 these layers show in **every mode**, not only ATC mode; choose them under **ATC CONF** (below).
-- **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (hardware info + remaining OpenSky API quota, or the active free source when on adsb.lol / adsb.fi / airplanes.live) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
+- **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (firmware version, hardware info + remaining OpenSky API quota, or the active free source when on adsb.lol / adsb.fi / airplanes.live) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
 - **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
 - **Colour by altitude (FL COLOR):** the sixth toggle in **ATC CONF**, beside ROUTE. Colours every aircraft and its flight strip by altitude; see [Colour by altitude](#colour-by-altitude). Saved to NVS.
 - **Label toggle (FLT LABEL):** the seventh toggle in **ATC CONF**, the left half of the row under ROUTE / FL COLOR (PPI is on the right). On (the default) every aircraft shows its data label; off, only the aircraft you tap keeps one (aircraft in a conflict alert keep theirs too), which declutters a busy sky. Saved to NVS.
@@ -347,7 +347,7 @@ Each [release](https://github.com/delphicchen/esp32_flight_radar/releases) has t
 
 | File | Use it for |
 |------|------------|
-| `…ota.bin` | Updating a board that already runs this firmware: open `http://<board IP>/`, choose the file under **OTA Update** and press **Update**. Settings are kept |
+| `…ota.bin` | Updating a board that already runs this firmware: open `http://<board IP>/`, choose the file under **OTA Update** and press **Update**. Settings are kept. **SYS** shows the version afterwards |
 | `…factory.bin` | First installation, or recovery, over USB (the [web installer](https://delphicchen.github.io/esp32_flight_radar/install.html) uses this one). The OTA page rejects it |
 
 Pick the file for your own board: another board's image starts, but leaves the screen black.
@@ -649,7 +649,7 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 - **資料延遲(黃色)**:資料來源超過 60 秒沒更新該機資料,標籤變黃並在呼號後加 `*`(開了 **FL COLOR** 時改成同色降一半亮度)。
 - 選取中且無衝突的飛機維持白色。
 - **靜態航圖(video map)**:管制空域邊界(CTR 類亮藍、TMA/CTA 暗藍)、跑道與**虛線延伸中線**、機場方塊+ICAO 代碼、導航點三角+名稱。v1.5.2 起這些圖層**所有模式都會顯示**,不只 ATC 模式;要哪幾層在 **ATC CONF** 設定(見下)。
-- **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
+- **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(韌體版本、硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
 - **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`),逐架在背景向 [adsbdb.com](https://www.adsbdb.com/) 查詢並快取,同一呼號只查一次;查詢完成後幾秒內陸續浮現,adsbdb 查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
 - **依高度上色(FL COLOR)**:**ATC CONF** 的第六個開關,在 ROUTE 旁邊。依高度替飛機與 flight strip 上色,見[依高度上色](#依高度上色)。存 NVS。
 - **標籤開關(FLT LABEL)**:**ATC CONF** 的第七個開關,在 ROUTE / FL COLOR 下面那一列的左半邊(右半邊是 PPI)。亮著(預設)時每架飛機都顯示資料標籤;關掉後只有你點選的那架顯示標籤,進入衝突警告的飛機照樣保留標籤,航班一多畫面就清爽許多。存 NVS。
@@ -723,7 +723,7 @@ automation:
 
 | 檔案 | 用途 |
 |------|------|
-| `…ota.bin` | 更新已經裝了這個韌體的板子:打開 `http://<板子的 IP>/`,在 **OTA Update** 選檔案後按 **Update**。設定會保留 |
+| `…ota.bin` | 更新已經裝了這個韌體的板子:打開 `http://<板子的 IP>/`,在 **OTA Update** 選檔案後按 **Update**。設定會保留,更新後可在 **SYS** 看版本 |
 | `…factory.bin` | 第一次安裝或救援,用 USB 燒錄([網頁安裝](https://delphicchen.github.io/esp32_flight_radar/install.html)用的就是這個)。OTA 頁面不收 |
 
 請選自己那塊板子的檔案:別塊板的映像會啟動,但畫面全黑。

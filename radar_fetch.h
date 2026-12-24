@@ -108,6 +108,15 @@ extern "C" {
 #endif
 #include "map_tiles.h"   // 地圖改為執行期從 maps 分割區載入(原 map_data.h)
 
+#if !RADAR_BL_PWM
+// 夜間模式(背光只有開/關的板子):night_level 100 = 不調暗、5 = 最暗(約兩成亮度)
+namespace esphome { namespace lvgl { void set_pixel_dim(int level); } }   // components/lvgl,0~32
+inline void radar_night_dim(int pct) {
+  pct = pct < 5 ? 5 : pct > 100 ? 100 : pct;
+  esphome::lvgl::set_pixel_dim((int) (32.5f - (100 - pct) * 25.1f / 95.0f));
+}
+#endif
+
 namespace radar_bg {
 
 struct AcInfo {
@@ -2764,7 +2773,7 @@ inline void read(uint32_t &fps, uint32_t &cpu) {
 // 拆成兩行後各 ≤ 24 字都放得下,且 MAP 提到第二列更醒目。
 inline void radar_show_sysinfo(lv_obj_t *cs, lv_obj_t *route, lv_obj_t *sq,
                                lv_obj_t *l1, lv_obj_t *l2, lv_obj_t *l3,
-                               lv_obj_t *l4, int rssi) {
+                               lv_obj_t *l4, int rssi, const char *ver) {
   char b[48];
   lv_label_set_text(cs, "SYSTEM");
   snprintf(b, sizeof(b), "ESP32-S3 %uMHz   RSSI %d",
@@ -2813,6 +2822,8 @@ inline void radar_show_sysinfo(lv_obj_t *cs, lv_obj_t *route, lv_obj_t *sq,
   lv_label_set_text(l3, b);
   uint32_t fps, cpu;
   perf::read(fps, cpu);
-  snprintf(b, sizeof(b), "FPS %3u   CPU %3u%%", (unsigned) fps, (unsigned) cpu);
+  // 韌體版本接在最後一行(標題列被分頁按鈕蓋住):OTA 沒更新成功時看這裡就知道(Discussion #18)。
+  // 800x480 這一行最多約 26 字、P4 的版面約 28 字
+  snprintf(b, sizeof(b), "FPS %2u CPU %2u%%  %s", (unsigned) fps, (unsigned) cpu, ver);
   lv_label_set_text(l4, b);
 }

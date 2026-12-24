@@ -42,7 +42,7 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
     SDL 視窗)。錄影改用**虛擬時間**:時間凍結,每畫完一格寫給 ffmpeg 再推進 1/fps 秒,
     格與格的間隔永遠精準(用真實時間取樣約一成的格會重複,掃描線一頓一頓);預設跟真實
     時間同步,背景抓的航班資料節奏才對(`--fast` 關掉)。母帶是 libx264rgb 無損 .mkv。
-  - sim 的 `sweep_ms` 是 16ms(實機 30 / 60ms):虛擬時間下每格都要有一次掃描線更新,
+  - sim 的 `sweep_ms` 是 16ms(實機 30ms):虛擬時間下每格都要有一次掃描線更新,
     60 fps 也夠;扇形與餘暉由時間決定,外觀跟實機相同。
 
 - **腳本**(`SIM_SCRIPT`,格式在 sim_host.h 的 simscript):`tap / hold / drag` 由另一個 LVGL 指標
