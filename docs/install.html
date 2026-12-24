@@ -72,24 +72,24 @@
 <select id="board">
   <option value="" selected disabled>— choose your board —</option>
   <option value="flight-radar-s3-800x480-generic">ESP32-S3 800×480 parallel-RGB (generic, esp32-s3-5inch-rgb-001)</option>
-  <option value="flight-radar-s3-jc8048w550">Guition JC8048W550C / Sunton ESP32-8048S050 (800×480) — alpha-test</option>
+  <option value="flight-radar-s3-jc8048w550">Guition JC8048W550C / Sunton ESP32-8048S050 (800×480)</option>
   <option value="flight-radar-s3-4848s040">Guition ESP32-S3-4848S040 4" square (480×480) — beta test</option>
   <option value="flight-radar-s3-panda-touch">BIGTREETECH Panda Touch (800×480)</option>
   <option value="flight-radar-s3-touch-lcd-5">Waveshare ESP32-S3-Touch-LCD-5 (800×480)</option>
   <option value="flight-radar-s3-touch-lcd-5b">Waveshare ESP32-S3-Touch-LCD-5B (1024×600)</option>
-  <option value="flight-radar-s3-touch-lcd-7">Waveshare ESP32-S3-Touch-LCD-7 (800×480) — beta</option>
-  <option value="flight-radar-s3-touch-lcd-7b">Waveshare ESP32-S3-Touch-LCD-7B (1024×600) — beta</option>
+  <option value="flight-radar-s3-touch-lcd-7">Waveshare ESP32-S3-Touch-LCD-7 (800×480)</option>
+  <option value="flight-radar-s3-touch-lcd-7b">Waveshare ESP32-S3-Touch-LCD-7B (1024×600)</option>
   <option value="flight-radar-p4-touch-lcd-7b">Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (1024×600)</option>
   <option value="flight-radar-p4-jc8012p4a1-v3">Guition JC8012P4A1 10.1" V3 — chip revision v3.x, any case date (1280×800) — pre-release</option>
   <option value="flight-radar-p4-jc8012p4a1-v2">Guition JC8012P4A1 10.1" V2 — rear case 2628 or higher (1280×800) — pre-release</option>
   <option value="flight-radar-p4-jc8012p4a1-v1">Guition JC8012P4A1 10.1" V1 — rear case 2627 or lower (1280×800)</option>
 </select>
 
-<p class="note"><strong>alpha-test</strong> = built and pin-checked against the vendor
-datasheet, but never flashed on that board here. It should work; if the colours look
+<p class="note"><strong>pre-release</strong> = built and pin-checked against the vendor
+datasheet, but not yet confirmed on a real board. It should work; if the colours look
 inverted, the touch is offset or the image is shifted sideways, please
 <a href="https://github.com/delphicchen/esp32_flight_radar/issues">open an issue</a> —
-that is exactly the feedback needed to promote it out of alpha.</p>
+that is exactly the feedback needed to drop the label.</p>
 
 <p class="note warn"><strong>beta test: Guition ESP32-S3-4848S040</strong> — the first build with the new
 square layout (<a href="https://github.com/delphicchen/esp32_flight_radar/blob/square-480/docs/USAGE.md#square-480480-layout">how it works</a>).
@@ -130,12 +130,12 @@ entered on your own device and stored there.</p>
 <h2>Which firmware is which</h2>
 <table>
   <tr><th>Board</th><th>Branch</th><th>microSD / screenshots</th></tr>
-  <tr><td>the three ESP32-S3 boards</td><td><code>main</code> (LVGL 8)</td><td>screenshots only</td></tr>
   <tr><td>Guition ESP32-S3-4848S040 (beta test)</td><td><code>square-480</code> (LVGL 8)</td><td>screenshots only (Home Assistant button)</td></tr>
+  <tr><td>the other ESP32-S3 boards</td><td><code>main</code> (LVGL 8)</td><td>screenshots only</td></tr>
   <tr><td>ESP32-P4 Touch-LCD-7B</td><td><code>lvgl9</code> (LVGL 9)</td><td>both</td></tr>
   <tr><td>Guition JC8012P4A1 (V1/V2/V3)</td><td><code>lvgl9</code> (LVGL 9)</td><td>screenshots only (Home Assistant button)</td></tr>
 </table>
-<p class="sub">The two branches serve different boards rather than superseding
+<p class="sub">The branches serve different boards rather than superseding
 one another — see the README for why.</p>
 
 <hr>
