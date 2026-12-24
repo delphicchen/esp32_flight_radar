@@ -11,8 +11,7 @@
 # =============================================================
 
 substitutions:
-  # 掃描線動畫的更新間隔。1024x600 的 S3 板(5B、7B)在入口檔改成 60ms:面板像素時脈 30MHz,
-  # 光面板掃描就吃掉約 60MB/s 的 PSRAM 頻寬,雷達畫布又大 1.56 倍,30ms 一幀時 CPU 頂滿、只剩 16–23 FPS
+  # 掃描線動畫的更新間隔(要跟 LVGL 的 30ms 刷新節拍一致)
   sweep_ms: 30ms
 
 esphome:
@@ -325,23 +324,9 @@ esphome:
       - script.execute: list_apply   # #22:list_on 自 NVS 還原,開機就回到上次的右欄模式
       - lambda: |-
           #if !RADAR_BL_PWM
-          // 背光無 PWM(CH422G 擴充腳,只能開/關)→ 用 LVGL top layer 的全螢幕
-          // 黑色遮罩做「夜間模式」:蓋在所有頁面之上,清掉 CLICKABLE 才不吃觸控。
+          // 背光無 PWM(CH422G 擴充腳,只能開/關)→ 像素送上面板前先調暗做「夜間模式」。
           // 注意這不是真的降背光(耗電不變),只降感知亮度。
-          {
-            lv_obj_t *ov = lv_obj_create(lv_layer_top());
-            lv_obj_remove_style_all(ov);
-            lv_obj_set_pos(ov, 0, 0);
-            lv_obj_set_size(ov, SCREEN_W, SCREEN_H);
-            lv_obj_set_style_bg_color(ov, lv_color_hex(0x000000), 0);
-            lv_obj_clear_flag(ov, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_clear_flag(ov, LV_OBJ_FLAG_SCROLLABLE);
-            int nl = id(night_level);
-            if (nl < 5) nl = 5;
-            if (nl > 100) nl = 100;
-            lv_obj_set_style_bg_opa(ov, (lv_opa_t) ((100 - nl) / 95.0f * 200.0f), 0);
-            id(night_ov) = ov;
-          }
+          radar_night_dim(id(night_level));
           #endif
       - lvgl.slider.update:
           id: bl_slider
@@ -1024,9 +1009,8 @@ globals:
   - { id: echo_opa, type: int, restore_value: true, initial_value: '100' }       # 回波透明度 20~100%(ATC CONF 滑桿,#23)
   - { id: tz_sel, type: int, restore_value: true, initial_value: '0' }             # 時區下拉選擇(index，對齊 tz_posix)
   - { id: tz_auto, type: std::string, restore_value: true, max_restore_data_length: 48 }   # AUTO 上次查到的 POSIX TZ(開機不必等網路)
-  # 夜間模式(背光無 PWM 的板子用):100=不暗化 5=最暗;night_ov 為 LVGL top layer 遮罩
+  # 夜間模式(背光無 PWM 的板子用):100=不暗化 5=最暗,見 radar_night_dim
   - { id: night_level, type: int, restore_value: true, initial_value: '100' }
-  - { id: night_ov, type: 'lv_obj_t *', initial_value: 'nullptr' }
   - { id: units_imperial, type: bool, restore_value: true, initial_value: 'false' } # 顯示單位:false=公制(°C/km/h/km/m)，true=英制(°F/mph/mi/ft)
   # ATC 模式:方塊+向量線+軌跡尾跡+STCA 衝突告警用的狀態
   - { id: trail_lat, type: 'std::vector<float>' }   # 10 槽 x 3 筆歷史,索引 slot*3+k

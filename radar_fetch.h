@@ -99,6 +99,15 @@ extern "C" {
 #endif
 #include "map_tiles.h"   // 地圖改為執行期從 maps 分割區載入(原 map_data.h)
 
+#if !RADAR_BL_PWM
+// 夜間模式(背光只有開/關的板子):night_level 100 = 不調暗、5 = 最暗(約兩成亮度)
+namespace esphome { namespace lvgl { void set_pixel_dim(int level); } }   // components/lvgl,0~32
+inline void radar_night_dim(int pct) {
+  pct = pct < 5 ? 5 : pct > 100 ? 100 : pct;
+  esphome::lvgl::set_pixel_dim((int) (32.5f - (100 - pct) * 25.1f / 95.0f));
+}
+#endif
+
 namespace radar_bg {
 
 struct AcInfo {

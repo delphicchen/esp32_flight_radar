@@ -188,7 +188,105 @@ void LvglComponent::show_prev_page(lv_scr_load_anim_t anim, uint32_t time) {
 size_t LvglComponent::get_current_page() const { return this->current_page_; }
 bool LvPageType::is_showing() const { return this->parent_->get_current_page() == this->index; }
 
+#if LV_COLOR_DEPTH == 16
+// 夜間模式:以前是 top layer 上一塊全螢幕半透明黑,每個重畫的像素都要多混色一次
+// (5B 實測每幀約 10ms)。改成像素送上面板前就地乘上 level/32。
+static int pixel_dim = 32;
+
+void set_pixel_dim(int level) {
+  level = level < 0 ? 0 : level > 32 ? 32 : level;
+  if (level == pixel_dim)
+    return;
+  pixel_dim = level;
+  lv_obj_invalidate(lv_scr_act());
+}
+
+#if LV_COLOR_16_SWAP
+#define DIM_SWAP(x) __builtin_bswap16(x)
+#else
+#define DIM_SWAP(x) (x)
+#endif
+
+static void dim_scalar(uint16_t *p, int n, uint32_t level) {
+  for (int i = 0; i < n; i++) {
+    uint32_t c = DIM_SWAP(p[i]);
+    c = (c | (c << 16)) & 0x07E0F81Fu;   // G 搬到高半字,一次乘法算三個分量
+    c = ((c * level) >> 5) & 0x07E0F81Fu;
+    p[i] = DIM_SWAP((uint16_t) (c | (c >> 16)));
+  }
+}
+
+#if defined(USE_ESP32_VARIANT_ESP32S3) && LV_COLOR_16_SWAP
+// S3 向量指令,一次 16 個像素;p 必須對齊 16 bytes。結果與 dim_scalar 完全相同。
+// 編譯器不會自己用 q0~q7,FreeRTOS 切換 task 時會保存,所以不必列在 clobber。
+static void dim_simd(uint16_t *p, int blocks, uint32_t level) {
+  const uint16_t k[4] = {0xF800, 0x07E0, 0x001F, (uint16_t) level};
+  const uint16_t *kp = k;
+  asm volatile(
+      "ee.vldbc.16.ip q4, %[k], 2\n"   // R 遮罩
+      "ee.vldbc.16.ip q5, %[k], 2\n"   // G 遮罩
+      "ee.vldbc.16.ip q6, %[k], 2\n"   // B 遮罩
+      "ee.vldbc.16.ip q7, %[k], 2\n"   // level
+      "ssai 5\n"                       // ee.vmul.u16 的結果右移 5
+      "1:\n"
+      "ee.vld.128.ip q0, %[p], 16\n"
+      "ee.vld.128.ip q1, %[p], -16\n"
+      "ee.vunzip.8 q0, q1\n"           // 高低位元組對調:q1 = 前 8 個像素,q0 = 後 8 個
+      "ee.vzip.8 q1, q0\n"
+      "ee.andq q2, q1, q4\n"
+      "ee.vmul.u16 q2, q2, q7\n"
+      "ee.andq q3, q1, q5\n"
+      "ee.vmul.u16 q3, q3, q7\n"
+      "ee.andq q1, q1, q6\n"
+      "ee.vmul.u16 q1, q1, q7\n"
+      "ee.andq q2, q2, q4\n"
+      "ee.andq q3, q3, q5\n"
+      "ee.orq q1, q1, q2\n"
+      "ee.orq q1, q1, q3\n"
+      "ee.andq q2, q0, q4\n"
+      "ee.vmul.u16 q2, q2, q7\n"
+      "ee.andq q3, q0, q5\n"
+      "ee.vmul.u16 q3, q3, q7\n"
+      "ee.andq q0, q0, q6\n"
+      "ee.vmul.u16 q0, q0, q7\n"
+      "ee.andq q2, q2, q4\n"
+      "ee.andq q3, q3, q5\n"
+      "ee.orq q0, q0, q2\n"
+      "ee.orq q0, q0, q3\n"
+      "ee.vunzip.8 q1, q0\n"           // 再對調回去
+      "ee.vzip.8 q0, q1\n"
+      "ee.vst.128.ip q0, %[p], 16\n"
+      "ee.vst.128.ip q1, %[p], 16\n"
+      "addi %[n], %[n], -1\n"
+      "bnez %[n], 1b\n"
+      : [p] "+r"(p), [n] "+r"(blocks), [k] "+r"(kp)
+      :
+      : "memory");   // 也會改 SAR;編譯器每次移位前都自己重設,不會跨過這段使用
+}
+#endif
+
+static void dim_pixels(uint16_t *p, int n, uint32_t level) {
+#if defined(USE_ESP32_VARIANT_ESP32S3) && LV_COLOR_16_SWAP
+  int head = (int) ((16 - ((uintptr_t) p & 15)) & 15) / 2;
+  if (head > n)
+    head = n;
+  dim_scalar(p, head, level);
+  p += head;
+  n -= head;
+  if (n >= 16)
+    dim_simd(p, n / 16, level);
+  p += n & ~15;
+  n &= 15;
+#endif
+  dim_scalar(p, n, level);
+}
+#endif  // LV_COLOR_DEPTH == 16
+
 void LvglComponent::draw_buffer_(const lv_area_t *area, lv_color_t *ptr) {
+#if LV_COLOR_DEPTH == 16
+  if (pixel_dim < 32)
+    dim_pixels((uint16_t *) ptr, lv_area_get_width(area) * lv_area_get_height(area), pixel_dim);
+#endif
   auto width = lv_area_get_width(area);
   auto height = lv_area_get_height(area);
   auto height_rounded = (height + this->draw_rounding - 1) / this->draw_rounding * this->draw_rounding;

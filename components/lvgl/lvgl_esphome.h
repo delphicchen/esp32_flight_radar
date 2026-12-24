@@ -43,6 +43,10 @@ extern lv_event_code_t lv_api_event;     // NOLINT
 extern lv_event_code_t lv_update_event;  // NOLINT
 extern std::string lv_event_code_name_for(uint8_t event_code);
 #if LV_COLOR_DEPTH == 16
+// 夜間模式(背光只有開/關的板子):像素送上面板前乘上 level/32。32 = 不調暗。改變時整屏重畫一次
+void set_pixel_dim(int level);
+#endif
+#if LV_COLOR_DEPTH == 16
 static const display::ColorBitness LV_BITNESS = display::ColorBitness::COLOR_BITNESS_565;
 #elif LV_COLOR_DEPTH == 32
 static const display::ColorBitness LV_BITNESS = display::ColorBitness::COLOR_BITNESS_888;
