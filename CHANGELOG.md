@@ -3,6 +3,18 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.17] — 2026-12-24
+
+All seven S3 boards, and beta4 for the Guition ESP32-S3-4848S040 (square, 480×480).
+
+### Added
+- **The SYS page shows the firmware version** (last line, `v1.6.17`), so you can tell whether an update over
+  Wi-Fi really took. Until now nothing on the board showed it (Discussion #18).
+
+### Changed
+- **Square 480×480 (beta4):** the buttons on the right sit 2 pixels lower, because the edge of the panel hid the top
+  line of CLK (#31). It also gets the faster drawing of v1.6.16.
+
 ## [v1.6.16] — 2026-12-24
 
 All seven S3 boards. The P4 boards stay at `v1.6.15-p4`.
