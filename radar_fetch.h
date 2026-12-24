@@ -2764,7 +2764,7 @@ inline void read(uint32_t &fps, uint32_t &cpu) {
 // 拆成兩行後各 ≤ 24 字都放得下,且 MAP 提到第二列更醒目。
 inline void radar_show_sysinfo(lv_obj_t *cs, lv_obj_t *route, lv_obj_t *sq,
                                lv_obj_t *l1, lv_obj_t *l2, lv_obj_t *l3,
-                               lv_obj_t *l4, int rssi) {
+                               lv_obj_t *l4, int rssi, const char *ver) {
   char b[48];
   lv_label_set_text(cs, "SYSTEM");
   snprintf(b, sizeof(b), "ESP32-S3 %uMHz   RSSI %d",
@@ -2813,6 +2813,8 @@ inline void radar_show_sysinfo(lv_obj_t *cs, lv_obj_t *route, lv_obj_t *sq,
   lv_label_set_text(l3, b);
   uint32_t fps, cpu;
   perf::read(fps, cpu);
-  snprintf(b, sizeof(b), "FPS %3u   CPU %3u%%", (unsigned) fps, (unsigned) cpu);
+  // 韌體版本接在最後一行(標題列被分頁按鈕蓋住):OTA 沒更新成功時看這裡就知道(Discussion #18)。
+  // 800x480 這一行最多約 26 字、P4 的版面約 28 字
+  snprintf(b, sizeof(b), "FPS %2u CPU %2u%%  %s", (unsigned) fps, (unsigned) cpu, ver);
   lv_label_set_text(l4, b);
 }
