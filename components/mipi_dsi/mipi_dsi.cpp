@@ -229,11 +229,13 @@ void MipiDsi::write_to_display_(int x_start, int y_start, int w, int h, const ui
   ptr += y_offset * stride + x_offset * bytes_per_pixel;  // skip to the first pixel
   // x_ and y_offset are offsets into the source buffer, unrelated to our own offsets into the display.
   if (x_offset == 0 && x_pad == 0) {
+    // 本地修改:不在這裡等 DMA2D 搬完,留到下一次搬移之前才等,CPU 可以先去畫下一塊
+    this->wait_transfer();
     err = esp_lcd_panel_draw_bitmap(this->handle_, x_start, y_start, x_start + w, y_start + h, ptr);
-    xSemaphoreTake(this->io_lock_, portMAX_DELAY);
-
+    this->pending_ = err == ESP_OK;
   } else {
     // draw line by line
+    this->wait_transfer();
     for (int y = 0; y != h; y++) {
       err = esp_lcd_panel_draw_bitmap(this->handle_, x_start, y + y_start, x_start + w, y + y_start + 1, ptr);
       if (err != ESP_OK)

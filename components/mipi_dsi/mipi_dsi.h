@@ -80,6 +80,17 @@ class MipiDsi : public display::Display {
   void write_to_display_(int x_start, int y_start, int w, int h, const uint8_t *ptr, int x_offset, int y_offset,
                          int x_pad);
   bool check_buffer_();
+ public:
+  // 本地修改:等上一次搬移(DMA2D)做完。來源緩衝要重用之前必須先呼叫(LVGL 的旋轉緩衝,見 lvgl_esphome.cpp)
+  void wait_transfer() {
+    if (this->pending_) {
+      xSemaphoreTake(this->io_lock_, portMAX_DELAY);
+      this->pending_ = false;
+    }
+  }
+
+ protected:
+  bool pending_{false};      // 有一次搬移還沒確認完成
   GPIOPin *reset_pin_{nullptr};
   std::vector<GPIOPin *> enable_pins_{};
   size_t width_{};

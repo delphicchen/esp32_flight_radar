@@ -10,6 +10,10 @@
 # =============================================================
 
 substitutions:
+  # 7B 實測(2026-12-24):程式從 PSRAM 執行 + 256KB L2 快取(見板檔)後一幀約 9ms,
+  # 16ms 動一次配 8ms 主迴圈 = 每秒約 57 次;主迴圈維持 16ms 時只有約 38 次
+  sweep_ms: 16ms
+  loop_ms: "8"
   disp_w: "1024"         # panel width  (px)
   disp_h: "600"          # panel height (px)
   radar_canvas: "570"    # radar canvas side (456 * 1.25) — matches ui/ui_1024x600.yaml

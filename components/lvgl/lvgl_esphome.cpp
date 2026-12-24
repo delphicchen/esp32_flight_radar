@@ -4,6 +4,10 @@
 #include "esphome/core/log.h"
 #include "lvgl_esphome.h"
 
+#if defined(USE_ESP32_VARIANT_ESP32P4) && __has_include("esphome/components/mipi_dsi/mipi_dsi.h")
+#include "esphome/components/mipi_dsi/mipi_dsi.h"
+#endif
+
 #include "core/lv_global.h"
 #include "core/lv_obj_class_private.h"
 
@@ -330,7 +334,19 @@ bool LvglComponent::ppa_rotate_(const lv_color_data *src, lv_color_data *dst, ui
 }
 #endif  // USE_ESP32_VARIANT_ESP32P4
 
+#if defined(USE_ESP32_VARIANT_ESP32P4) && __has_include("esphome/components/mipi_dsi/mipi_dsi.h")
+// 本地修改:P4 各板的顯示器都是 mipi_dsi。它的 draw_pixels_at 不等 DMA2D 搬完就返回,
+// 來源緩衝要重用(旋轉下一塊 / 還給 LVGL)之前在這裡等
+static void wait_transfer(const std::vector<display::Display *> &displays) {
+  for (auto *d : displays)
+    static_cast<mipi_dsi::MipiDsi *>(d)->wait_transfer();
+}
+#else
+static void wait_transfer(const std::vector<display::Display *> &displays) {}
+#endif
+
 void LvglComponent::draw_buffer_(const lv_area_t *area, lv_color_data *ptr) {
+  const lv_color_data *lv_buf = ptr;
   auto width = lv_area_get_width(area);
   auto height = lv_area_get_height(area);
   auto height_rounded = (height + this->draw_rounding - 1) / this->draw_rounding * this->draw_rounding;
@@ -338,6 +354,7 @@ void LvglComponent::draw_buffer_(const lv_area_t *area, lv_color_data *ptr) {
   auto y1 = area->y1;
   if (this->rotation_type_ == ROTATION_SOFTWARE) {
     lv_color_data *dst = reinterpret_cast<lv_color_data *>(this->rotate_buf_);
+    wait_transfer(this->displays_);      // 上一塊可能還在從 rotate_buf_ 搬
 #ifdef USE_ESP32_VARIANT_ESP32P4
     bool ppa_done = this->ppa_client_ != nullptr && this->ppa_rotate_(ptr, dst, width, height, height_rounded);
     if (!ppa_done)
@@ -403,6 +420,7 @@ void LvglComponent::draw_buffer_(const lv_area_t *area, lv_color_data *ptr) {
     display->draw_pixels_at(x1, y1, width, height, (const uint8_t *) ptr, display::COLOR_ORDER_RGB, LV_BITNESS,
                             this->big_endian_);
   }
+  if (ptr == lv_buf) wait_transfer(this->displays_);   // 沒旋轉:直接從 LVGL 的繪圖緩衝搬,搬完才能還它
 }
 
 void LvglComponent::flush_cb_(lv_display_t *disp_drv, const lv_area_t *area, uint8_t *color_p) {
@@ -778,7 +796,10 @@ void LvglComponent::setup() {
   lv_display_set_buffers(this->disp_, this->draw_buf_, nullptr, buf_bytes,
                          this->full_refresh_ ? LV_DISPLAY_RENDER_MODE_FULL : LV_DISPLAY_RENDER_MODE_PARTIAL);
   if (this->rotation_type_ == RotationType::ROTATION_SOFTWARE) {
-    this->rotate_buf_ = static_cast<lv_color_t *>(lv_alloc_draw_buf(buf_bytes, false));  // NOLINT
+    // 本地修改:旋轉緩衝也先要內部 SRAM。上游固定放 PSRAM,每塊重畫區要多寫、多讀一次 PSRAM
+    this->rotate_buf_ = static_cast<lv_color_t *>(lv_alloc_draw_buf(buf_bytes, true));  // NOLINT
+    if (this->rotate_buf_ == nullptr)
+      this->rotate_buf_ = static_cast<lv_color_t *>(lv_alloc_draw_buf(buf_bytes, false));  // NOLINT
     if (this->rotate_buf_ == nullptr) {
       this->status_set_error(LOG_STR("Memory allocation failure"));
       this->mark_failed();

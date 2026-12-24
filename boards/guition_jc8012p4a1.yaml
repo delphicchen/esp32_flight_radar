@@ -44,7 +44,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [gsl3680, mipi_dsi]
+    components: [gsl3680, mipi_dsi, lvgl]
 
 esp32:
   variant: esp32p4

@@ -114,6 +114,12 @@ allocate its internal DMA bounce buffer (`esp-aes: Failed to allocate memory`). 
 override survives, reduced to one change: halve the buffer once more (1/16 = 77 KB) and
 insist on `MALLOC_CAP_INTERNAL`.
 
+The P4 boards use the `components/lvgl` copy too, together with `components/mipi_dsi`: the copy to
+the screen no longer blocks, so the next block is drawn while the last one is still on its way. On
+the Waveshare 7B the program also runs from PSRAM (`execute_from_psram`) with a 256 KB L2 cache,
+which takes a frame from about 17 to 9–10 ms. The JC8012P4A1 does not have those two settings yet,
+because they have not been tried on that board.
+
 The psram override can go once upstream ESPHome handles that case: delete the directory
 and the matching `external_components` block to fall back to the built-in component.
 
@@ -259,6 +265,10 @@ ESPHome 2026.4+ 已內建這個行為(先要內部記憶體、失敗才退回 PS
 把 TLS 改配 PSRAM 只是把問題往下推——換成 AES 加速器配不到內部 DMA 跳板緩衝
 (`esp-aes: Failed to allocate memory`)。所以覆寫仍在,只精簡成一件事:再減半一次
 (1/16 = 77KB)並明確要求 `MALLOC_CAP_INTERNAL`。
+
+P4 各板也用這份 `components/lvgl`,搭配 `components/mipi_dsi`:搬到螢幕時不等搬完,CPU 先去畫
+下一塊。微雪 7B 另外把程式放在 PSRAM 執行(`execute_from_psram`)並把 L2 快取加到 256KB,
+一幀從約 17ms 降到 9–10ms。JC8012P4A1 還沒有這兩項設定,因為沒有在那塊板上試過。
 
 psram 覆寫則要等上游修好才能刪:移除該目錄與對應的 `external_components` 區塊即可回到
 內建元件。

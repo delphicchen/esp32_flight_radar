@@ -60,6 +60,54 @@ inline void show(lv_obj_t *o, bool on) {
   if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
+// 航跡 / 殘影點:40 架 × 6 點大多時候都藏著,但 LVGL 每個重畫區仍會逐一檢查(S3 約佔每幀一成)。
+// 每架的 6 點放進一個 1×1 的群組,全藏時把群組也藏起來,LVGL 就不會往下走。
+// 群組靠 OVERFLOW_VISIBLE 畫出範圍外的點;切換群組本身不失效(點自己會)
+inline void group_hidden(lv_obj_t *g, bool hide) {
+  if (lv_obj_has_flag(g, LV_OBJ_FLAG_HIDDEN) == hide) return;
+#if LVGL_VERSION_MAJOR >= 9
+  lv_display_t *d = lv_obj_get_display(g);
+  lv_display_enable_invalidation(d, false);
+#else
+  lv_disp_t *d = lv_obj_get_disp(g);
+  lv_disp_enable_invalidation(d, false);
+#endif
+  if (hide) lv_obj_add_flag(g, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_clear_flag(g, LV_OBJ_FLAG_HIDDEN);
+#if LVGL_VERSION_MAJOR >= 9
+  lv_display_enable_invalidation(d, true);
+#else
+  lv_disp_enable_invalidation(d, true);
+#endif
+}
+// 把 n 個點收進新群組,放在 par 的第 index 層
+inline void group(lv_obj_t *par, lv_obj_t **o, int n, int32_t index) {
+  lv_obj_t *g = lv_obj_create(par);
+  lv_obj_remove_style_all(g);
+  lv_obj_set_pos(g, 0, 0);
+  lv_obj_set_size(g, 1, 1);
+  lv_obj_clear_flag(g, (lv_obj_flag_t) (LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+  lv_obj_add_flag(g, (lv_obj_flag_t) (LV_OBJ_FLAG_OVERFLOW_VISIBLE | LV_OBJ_FLAG_USER_1));
+  lv_obj_move_to_index(g, index);
+  bool any = false;
+  for (int i = 0; i < n; i++) {
+    lv_obj_set_parent(o[i], g);
+    any |= !lv_obj_has_flag(o[i], LV_OBJ_FLAG_HIDDEN);
+  }
+  group_hidden(g, !any);
+}
+// 群組裡的點用這個顯示 / 隱藏:先開群組再顯示點、點全藏了才關群組,失效區才會算對
+inline void show_dot(lv_obj_t *o, bool on) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) == !on) return;
+  lv_obj_t *g = lv_obj_get_parent(o);
+  const bool grouped = lv_obj_has_flag(g, LV_OBJ_FLAG_USER_1);
+  if (on && grouped) group_hidden(g, false);
+  show(o, on);
+  if (on || !grouped) return;
+  for (uint32_t i = 0, n = lv_obj_get_child_cnt(g); i < n; i++)
+    if (!lv_obj_has_flag(lv_obj_get_child(g, i), LV_OBJ_FLAG_HIDDEN)) return;
+  group_hidden(g, true);
+}
 inline void text_color(lv_obj_t *o, lv_color_t c) {
   if (!ceq(lv_obj_get_style_text_color(o, LV_PART_MAIN), c)) lv_obj_set_style_text_color(o, c, 0);
 }
@@ -99,6 +147,77 @@ inline void text(lv_obj_t *l, const char *t) {
   if (!o || strcmp(o, t) != 0) lv_label_set_text(l, t);
 }
 }  // namespace lvq
+
+// ---------------- 飛機圖示:角度變了才轉 ----------------
+// lv_img_set_angle 是每次重畫都逐像素反鋸齒旋轉 + 換色,掃描線每幀都會經過好幾架,約佔 LVGL 繪圖三成。
+// 改成轉一次存成只有透明度的圖(A8,28x28,每架 784 bytes,放 PSRAM),重畫時直接用圖示顏色貼上。
+// 取樣方式(以第 14 個像素為軸心、雙線性)與 LVGL 相同。沒有記憶體時退回 lv_img_set_angle
+namespace acicon {
+struct Ico { uint8_t *px; int16_t ang; lv_img_dsc_t dsc; };
+inline Ico g_ico[AC_SLOTS];
+inline const lv_img_dsc_t *g_src = nullptr;      // 原圖(朝北)
+inline void set(int k, lv_obj_t *img, int16_t ang) {   // ang:0.1 度
+  Ico &I = g_ico[k];
+  if (!I.px) {
+    const lv_img_dsc_t *src = (const lv_img_dsc_t *) lv_img_get_src(img);
+#if LVGL_VERSION_MAJOR >= 9
+    const bool ok = src && src->header.cf == LV_COLOR_FORMAT_RGB565A8;
+#else
+    const bool ok = src && src->header.cf == LV_IMG_CF_TRUE_COLOR_ALPHA;
+#endif
+    if (ok) I.px = (uint8_t *) heap_caps_malloc((size_t) src->header.w * src->header.h, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!I.px) { lv_img_set_angle(img, ang); return; }
+    g_src = src;
+    I.ang = -1;
+    I.dsc = *src;
+#if LVGL_VERSION_MAJOR >= 9
+    I.dsc.header.cf = LV_COLOR_FORMAT_A8;
+    I.dsc.header.stride = src->header.w;
+#else
+    I.dsc.header.cf = LV_IMG_CF_ALPHA_8BIT;
+#endif
+    I.dsc.data_size = (uint32_t) src->header.w * src->header.h;
+    I.dsc.data = I.px;
+  }
+  if (I.ang == ang) return;
+  const bool first = I.ang < 0;
+  I.ang = ang;
+  const int w = g_src->header.w, h = g_src->header.h, mx = w / 2, my = h / 2;
+  const uint8_t *d = g_src->data;
+  auto A = [&](int x, int y) -> int {
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+#if LVGL_VERSION_MAJOR >= 9
+    return d[w * h * 2 + y * w + x];              // RGB565A8:透明度排在顏色後面
+#else
+    return d[(y * w + x) * LV_IMG_PX_SIZE_ALPHA_BYTE + LV_IMG_PX_SIZE_ALPHA_BYTE - 1];
+#endif
+  };
+  const float t = ang * 0.1f * 3.14159265f / 180.0f;
+  const int32_t s = (int32_t) lroundf(sinf(t) * 65536.0f), c = (int32_t) lroundf(cosf(t) * 65536.0f);
+  uint8_t *o = I.px;
+  for (int y = 0; y < h; y++) {
+    int32_t sx = -mx * c + (y - my) * s + mx * 65536, sy = mx * s + (y - my) * c + my * 65536;
+    for (int x = 0; x < w; x++, sx += c, sy -= s) {
+      const int ix = sx >> 16, iy = sy >> 16, fx = (sx >> 8) & 0xFF, fy = (sy >> 8) & 0xFF;
+      const int a = A(ix, iy) * (256 - fx) + A(ix + 1, iy) * fx, b = A(ix, iy + 1) * (256 - fx) + A(ix + 1, iy + 1) * fx;
+      *o++ = (uint8_t) ((a * (256 - fy) + b * fy) >> 16);
+    }
+  }
+  if (first) lv_img_set_src(img, &I.dsc);
+  else lv_obj_invalidate(img);
+}
+}  // namespace acicon
+
+// ---------------- 不會捲動的物件不要算捲軸 ----------------
+// LVGL 的物件預設都可捲動,每次重畫都要算捲軸位置(文字標籤還要重新量一次字寬),但標籤 / 圖片 / 線 /
+// 沒有子物件的方塊根本不會有捲軸。約佔 LVGL 繪圖 8~10%
+inline void no_scrollbars(lv_obj_t *o) {
+  const uint32_t n = lv_obj_get_child_cnt(o);
+  if (lv_obj_check_type(o, &lv_label_class) || lv_obj_check_type(o, &lv_image_class) ||
+      lv_obj_check_type(o, &lv_line_class) || (n == 0 && lv_obj_check_type(o, &lv_obj_class)))
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  for (uint32_t i = 0; i < n; i++) no_scrollbars(lv_obj_get_child(o, i));
+}
 
 // ---------------- 雷達頁大時鐘拆成「時:分」+「:秒」----------------
 // 整串 HH:MM:SS 一個標籤時,每秒換秒數就重畫整個標籤(5B 上 340×142 = 4.8 萬像素)。
@@ -175,6 +294,19 @@ static constexpr float FAN_STEP = FAN_DEG / FAN_N;  // 以下由上面推算
 static_assert(GLOW_AT[0] == 0 && GLOW_AT[GLOW_N - 1] <= FAN_N, "GLOW_AT 要從 0 開始、不超過 FAN_N");
 // ==========================================================
 inline float g_ang = 0;                 // 掃描線角度(度,北 = 0,順時針)
+
+// 掃描線一前進就畫,不等 LVGL 自己的刷新計時器:兩個計時器各走各的,間隔會忽長忽短
+inline void refresh_now() {
+  lv_disp_t *d = lv_disp_get_default();
+  if (!d) return;
+#if LVGL_VERSION_MAJOR >= 9
+  lv_timer_t *t = lv_display_get_refr_timer(d);
+#else
+  lv_timer_t *t = _lv_disp_get_refr_timer(d);
+#endif
+  if (t) lv_timer_ready(t);
+}
+
 
 inline uint32_t g_hit[AC_SLOTS] = {0};       // 最近一次被掃到的時間(0 = 沒被掃過)
 inline uint8_t g_lvl[AC_SLOTS] = {0};        // 目前套用的亮度階(0~20),階有變才 recolor
@@ -328,7 +460,7 @@ inline void apply(int s, uint32_t now) {
   const Tgt &e = g_tab[i];
   if (!e.n) {                                     // 還沒被掃到:真雷達上看不到
     lvq::show(g_mark[s], false);
-    for (auto *g : g_gh[s]) lvq::show(g, false);
+    for (auto *g : g_gh[s]) lvq::show_dot(g, false);
     return;
   }
   lvq::pos(g_mark[s], e.x[0] - g_offx, e.y[0] - g_offy);
@@ -345,9 +477,9 @@ inline void apply(int s, uint32_t now) {
       lv_coord_t hw = lv_obj_get_width(g) / 2;
       lvq::pos(g, e.x[j + 1] - hw, e.y[j + 1] - hw);
       lvq::bg_color(g, scaled(g_base[s], GHOST[j]));
-      lvq::show(g, true);
+      lvq::show_dot(g, true);
     } else {
-      lvq::show(g, false);
+      lvq::show_dot(g, false);
     }
   }
 }
@@ -694,37 +826,81 @@ inline void grain(const Target &T, int cx, int cy, float ang, float r) {
   const int32_t qa = (int32_t) lroundf(-c1 * 65536.0f), qb = (int32_t) lroundf(-s1 * 65536.0f);
   const int32_t pa = (int32_t) lroundf(s1 * tf * 65536.0f), pb = (int32_t) lroundf(-c1 * tf * 65536.0f);
   static constexpr int KEEP = (int) (sweepfx::GRAIN_KEEP * 255.0f), SOFT = (int) (sweepfx::GRAIN_SOFT * 255.0f) + 1;
+  static constexpr int GP = sweepfx::GRAIN_PX;
+  // 一個點的「掃過多久」→ 不透明度(0 = 熄滅)與色調索引;gx / gy 是相對圓心的座標
+  auto life = [&](int32_t q, int32_t p, int gx, int gy, uint32_t &tone) -> uint32_t {
+    if (p < 256 || (GP == 1 && q < 0)) return 0;
+    const uint32_t u = q < 0 ? 0 : (uint32_t) (q >> 8) * 255u / (uint32_t) (p >> 8);
+    if (u > 255) return 0;
+    // 這顆的壽命:KEEP + SOFT 到 255 之間;快到壽命時在 SOFT 的時間內暗掉
+    const int left = KEEP + (int) (speck(gx + 1024, gy + 1024) * (255 - KEEP - SOFT) >> 8) + SOFT - (int) u;
+    if (left <= 0) return 0;
+    tone = u;
+    return left >= SOFT ? g_tone[u >> 2].a : g_tone[u >> 2].a * (uint32_t) left / SOFT;
+  };
+#if RADAR_CANVAS > 512
+  // 一顆 GP×GP 像素只算一次(取左上角),同一列顆粒的各列像素共用;ga[] 的索引 = 顆粒的 x 編號
+  static uint16_t ga[(RADAR_CANVAS + 8) / sweepfx::GRAIN_PX + 2];
+  static uint8_t gu[(RADAR_CANVAS + 8) / sweepfx::GRAIN_PX + 2];
+  const int G0 = (1024 - RADAR_CANVAS / 2 - 2) / GP;   // 最左邊那顆的編號
+  int gy_cur = INT32_MIN, g1 = 0, g2 = -1;            // 目前這列已算好的範圍
+#endif
   uint16_t *row = T.px + (box.y1 - T.area.y1) * stride + (cx - T.area.x1);
   for (int y = box.y1 - cy; y <= box.y2 - cy; y++, row += stride) {
     const float w2 = r * r - (float) y * y;
     if (w2 < 0) continue;
     const float w = sqrtf(w2);
-    float lo = fmaxf(-w, (float) (box.x1 - cx)), hi = fminf(w, (float) (box.x2 - cx));
+    // 每列都要算,不用 fminf / fmaxf / floorf / ceilf(在 S3 上是函式呼叫,約佔繪圖時間 4%)
+    float lo = (float) (box.x1 - cx), hi = (float) (box.x2 - cx);
+    if (-w > lo) lo = -w;
+    if (w < hi) hi = w;
     // 兩條邊:q ≥ 0(掃描線後方)、q ≤ p·tan(尾端前方 = c2·x + s2·y ≥ 0)
     auto cut = [&](float a, float k) {               // a·x + k ≥ 0
       if (fabsf(a) < 1e-5f) { if (k < 0) hi = lo - 1; return; }
       const float x = -k / a;
-      if (a > 0) lo = fmaxf(lo, x); else hi = fminf(hi, x);
+      if (a > 0) { if (x > lo) lo = x; } else if (x < hi) hi = x;
     };
     cut(-c1, -s1 * y);
     cut(c2, s2 * y);
-    int x = (int) ceilf(lo);
-    const int xe = (int) floorf(hi);
+    int x = (int) lo, xe = (int) hi;
+    if ((float) x < lo) x++;                          // 往內取整
+    if ((float) xe > hi) xe--;
     if (x > xe) continue;
+#if RADAR_CANVAS > 512
+    const int gy = (y + 1024) / GP, a1 = (x + 1024) / GP - G0, a2 = (xe + 1024) / GP - G0;
+    auto calc = [&](int from, int to) {
+      const int yy = gy * GP - 1024;
+      int xx = (from + G0) * GP - 1024;
+      int32_t q = qa * xx + qb * yy, p = pa * xx + pb * yy;
+      for (int k = from; k <= to; k++, xx += GP, q += qa * GP, p += pa * GP) {
+        uint32_t u = 0;
+        ga[k] = (uint16_t) life(q, p, xx, yy, u);
+        gu[k] = (uint8_t) u;
+      }
+    };
+    if (gy != gy_cur || a1 > g2 + 1 || a2 < g1 - 1) { gy_cur = gy; g1 = a1; g2 = a2; calc(a1, a2); }
+    else {
+      if (a1 < g1) { calc(a1, g1 - 1); g1 = a1; }
+      if (a2 > g2) { calc(g2 + 1, a2); g2 = a2; }
+    }
+#else
     int32_t q = qa * x + qb * y, p = pa * x + pb * y;
+#endif
 #if SWEEP_GRAIN_ECHO
     const uint8_t *rain = radar_bg::g_rain ? radar_bg::g_rain + (size_t) ((y + RADAR_CX) / ECHO_DS) * radar_bg::RAIN_STRIDE
                                            : nullptr;
 #endif
-    for (; x <= xe; x++, q += qa, p += pa) {
-      if (p < 256 || q < 0) continue;
-      const uint32_t u = (uint32_t) (q >> 8) * 255u / (uint32_t) (p >> 8);
-      if (u > 255) continue;
-      // 這顆的壽命:KEEP + SOFT 到 255 之間;快到壽命時在 SOFT 的時間內暗掉
-      const int left = KEEP + (int) (speck(x + 1024, y + 1024) * (255 - KEEP - SOFT) >> 8) + SOFT - (int) u;
-      if (left <= 0) continue;
+    for (; x <= xe; x++) {
+#if RADAR_CANVAS > 512
+      const int k = (x + 1024) / GP - G0;
+      uint32_t a = ga[k];
+      const uint32_t u = gu[k];
+#else
+      uint32_t u = 0, a = life(q, p, x, y, u);
+      q += qa; p += pa;
+#endif
+      if (!a) continue;
       const Tone &t = g_tone[u >> 2];
-      uint32_t a = left >= SOFT ? t.a : t.a * (uint32_t) left / SOFT;
       const uint16_t bg = rd(row[x]);
 #if SWEEP_GRAIN_ECHO
       // 底下有雨:往「同色相、最亮的那一階」混,顆粒熄滅後就是原色。蓋綠色會變濁,往白色混會發灰
@@ -740,7 +916,7 @@ inline void grain(const Target &T, int cx, int cy, float ang, float r) {
         continue;
       }
 #endif
-      if (a) wr(row[x], mix(t.frb * a, t.fg * a, 256 - a, bg));
+      wr(row[x], mix(t.frb * a, t.fg * a, 256 - a, bg));
     }
   }
 }
