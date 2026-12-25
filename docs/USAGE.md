@@ -1,11 +1,11 @@
 # Usage guide / 使用指南
 
 The features that need more than a sentence: alarms (including Google Nest
-speakers), the clock & sensor page, Home Assistant control, ATC mode, screenshots
-to Home Assistant, and using the radar outside Taiwan.
+speakers), the clock & sensor page, Home Assistant control, ATC mode, screenshots,
+and using the radar outside Taiwan.
 
 需要多講幾句的功能:鬧鐘(含 Google Nest 喇叭)、時鐘/感測器頁、Home Assistant
-裝置控制、ATC 模式、截圖存到 Home Assistant,以及在台灣以外地區使用。
+裝置控制、ATC 模式、截圖,以及在台灣以外地區使用。
 
 [English](#english) · [中文](#中文)
 
@@ -272,9 +272,21 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 
 - **Echo opacity (ECHO slider):** at the bottom of **ATC CONF**. Sets how strongly the rain echo covers the map, from 20% to 100% (default 100%, the original look). The map redraws when you let go of the slider. Saved to NVS.
 
-## Screenshots to Home Assistant
+## Screenshots
 
-Swipe **three fingers downward** anywhere on the screen to take a screenshot. The device snapshots the framebuffer, serves it at `http://flight-radar.local:8081/screenshot.bmp` (800×480 BMP) and fires the HA event `esphome.flight_radar_screenshot`. To save it automatically, add the **Downloader** integration in HA (set its directory, e.g. `/config/downloads`) and an automation:
+**Take one:** swipe **three fingers downward** anywhere on the screen, or press the **Screenshot** button on the board's web page (`http://<board IP>/`) or in Home Assistant. On the Guition JC8012P4A1 only the button works.
+
+**Get the picture:** open `http://<board IP>:8081/screenshot.bmp` in a browser and save it from there. It is the same IP as the board's web page. The picture is a BMP the size of the screen.
+
+- It is kept in the board's memory, not as a file. The next screenshot replaces it, and a restart clears it.
+  The ESP32-P4 Touch-LCD-7B also saves a copy on its microSD card, if one is inserted.
+- The address only works after the first screenshot since the board started.
+- While the screen is off the sweep is not redrawn, so the sweep line in the picture may be out of date; aircraft and the map are current.
+- If the colors come out wrong (red/blue swapped), set `SHOT_SWAP_BYTES` to `1` in `radar_fetch.h` and re-flash.
+
+### Save them automatically with Home Assistant
+
+Every screenshot also fires the HA event `esphome.flight_radar_screenshot`. Add the **Downloader** integration in HA (set its directory, e.g. `/config/downloads`) and an automation:
 
 ```yaml
 automation:
@@ -289,13 +301,8 @@ automation:
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
 
-**From Home Assistant:** the device's **Screenshot** button (also in the web UI) takes the same
-screenshot without touching the screen, so you can take one from your phone or from an automation,
-for example every morning or when a flight you are watching shows up. The automation above saves it
-the same way. While the screen is off the sweep is not redrawn, so the sweep line in the picture may
-be out of date; aircraft and the map are current.
-
-You can also just open the URL in a browser. If the colors come out wrong (red/blue swapped), set `SHOT_SWAP_BYTES` to `1` in `radar_fetch.h` and re-flash.
+If `flight-radar.local` does not work on your network, use the board's IP instead. An automation can also
+press the **Screenshot** button, for example every morning or when a flight you are watching shows up.
 
 ## Location presets
 
@@ -630,9 +637,21 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 
 - **回波透明度(ECHO 滑桿)**:在 **ATC CONF** 最下方。調整雨區回波蓋在地圖上的濃淡,20%~100%(預設 100%,與原本相同)。放開滑桿時重畫底圖。存 NVS。
 
-## 截圖存到 Home Assistant
+## 截圖
 
-在螢幕任意處**三指下滑**即截圖。裝置會快照 framebuffer、在 `http://flight-radar.local:8081/screenshot.bmp` 提供 800×480 BMP,並發出 HA 事件 `esphome.flight_radar_screenshot`。要自動存檔的話,在 HA 加入 **Downloader** 整合(設定下載目錄,例如 `/config/downloads`)並建立自動化:
+**截圖:** 在螢幕任意處**三指下滑**,或按板子網頁(`http://板子IP/`)或 Home Assistant 裡的 **Screenshot** 按鈕。Guition JC8012P4A1 只能用按鈕。
+
+**看圖與存檔:** 用瀏覽器打開 `http://板子IP:8081/screenshot.bmp`,再從瀏覽器另存。IP 跟板子網頁的一樣。圖是 BMP,大小與螢幕相同。
+
+- 圖只暫存在板子的記憶體裡,不是檔案。截下一張會蓋掉上一張,重開機就清掉。
+  ESP32-P4 Touch-LCD-7B 有插 microSD 卡時,會另存一份到卡裡。
+- 開機後要先截過一次圖,這個網址才打得開。
+- 螢幕關著時掃描線不會重畫,截到的掃描線位置可能不是最新的;飛機和地圖仍是最新的。
+- 若截圖顏色不對(紅藍對調),把 `radar_fetch.h` 的 `SHOT_SWAP_BYTES` 改成 `1` 重新燒錄。
+
+### 用 Home Assistant 自動存檔
+
+每次截圖也會發出 HA 事件 `esphome.flight_radar_screenshot`。在 HA 加入 **Downloader** 整合(設定下載目錄,例如 `/config/downloads`)並建立自動化:
 
 ```yaml
 automation:
@@ -647,11 +666,8 @@ automation:
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
 
-**從 Home Assistant 截圖:** 裝置的 **Screenshot** 按鈕(網頁介面也有)不用碰螢幕就能截一樣的圖,
-可以用手機按,也可以寫進自動化,例如每天早上截一張、或你關注的航班出現時截圖。上面那段自動化照樣會把圖存下來。
-螢幕關著時掃描線不會重畫,截到的掃描線位置可能不是最新的;飛機和地圖仍是最新的。
-
-也可以直接用瀏覽器開那個網址。若截圖顏色不對(紅藍對調),把 `radar_fetch.h` 的 `SHOT_SWAP_BYTES` 改成 `1` 重新燒錄。
+如果你的網路開不了 `flight-radar.local`,改用板子的 IP。自動化也可以去按 **Screenshot** 按鈕,
+例如每天早上截一張、或你關注的航班出現時截圖。
 
 ## 預設地點
 
