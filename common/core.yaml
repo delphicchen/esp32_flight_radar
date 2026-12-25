@@ -18,7 +18,7 @@ substitutions:
   loop_ms: "16"
 
   # 韌體版本,顯示在 SYS 頁最後一行。發版時改這裡(tools/build_release.sh 會核對跟 VERSION 一致)
-  fw_version: "v1.6.17-p4"
+  fw_version: "v1.6.18-p4"
 
 esphome:
   name: flight-radar

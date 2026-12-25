@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.18-p4] — 2026-12-25
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). The fix was seen working on an S3 board; these images have
+not been run on a P4 board yet.
 
 ### Fixed
 - **The coastline stays visible under rain with RADAR SWEEP on (#18).** The sweep draws the coast at
