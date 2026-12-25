@@ -15,7 +15,7 @@ substitutions:
   sweep_ms: 30ms
 
   # 韌體版本,顯示在 SYS 頁最後一行。發版時改這裡(tools/build_release.sh 會核對跟 VERSION 一致)
-  fw_version: "v1.6.17"
+  fw_version: "v1.6.18"
 
 esphome:
   name: flight-radar
