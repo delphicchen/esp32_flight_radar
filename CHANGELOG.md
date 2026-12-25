@@ -3,6 +3,13 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Fixed
+- **The coastline stays visible under rain with RADAR SWEEP on (#18).** The sweep draws the coast at
+  about half brightness so it can light up when the beam passes, and heavy rain hid it. Where rain
+  covers it, the coast is now drawn in its full colour with a dark edge.
+
 ## [v1.6.17-p4] — 2026-12-24
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3).
