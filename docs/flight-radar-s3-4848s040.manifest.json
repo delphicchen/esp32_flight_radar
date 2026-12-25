@@ -1,12 +1,12 @@
 {
   "name": "ESP32 Flight Radar (s3-4848s040)",
-  "version": "v1.6.17-sq480-beta4",
+  "version": "v1.6.18-sq480-beta5",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
-        { "path": "firmware/flight-radar-s3-4848s040-v1.6.17-sq480-beta4.factory.bin", "offset": 0 }
+        { "path": "firmware/flight-radar-s3-4848s040-v1.6.18-sq480-beta5.factory.bin", "offset": 0 }
       ]
     }
   ]
