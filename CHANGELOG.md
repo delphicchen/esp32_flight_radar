@@ -3,6 +3,15 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.18] — 2026-12-25
+
+All seven S3 boards, and beta5 for the Guition ESP32-S3-4848S040 (square, 480×480).
+
+### Fixed
+- **The coastline stays visible under rain with RADAR SWEEP on (#18).** The sweep draws the coast at
+  about half brightness so it can light up when the beam passes, and heavy rain hid it. Where rain
+  covers it, the coast is now drawn in its full colour with a dark edge.
+
 ## [v1.6.17] — 2026-12-24
 
 All seven S3 boards, and beta4 for the Guition ESP32-S3-4848S040 (square, 480×480).

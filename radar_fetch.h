@@ -1809,7 +1809,29 @@ static const uint32_t COAST_FLOOR = 0x7A7248;   // 原色 0xD8C878 的約 55%
 // 圖資精簡時一段可達幾十像素,不切的話中點進了掃描扇形就整段一起亮,看起來像一長條同時亮起。
 // 切細後亮起範圍緊貼扇形;實際要畫的像素量不變,只是多一些範圍檢查(線段在 PSRAM)。
 static const int COAST_STEP = RS(8);
+
+// 海岸線(2px)連同兩側各約 1px 的像素位置,每像素 1 位元(PSRAM,跟底圖快取一起更新)。
+// 底圖的海岸線只有 55% 亮度,大雨一蓋就看不出陸地形狀(#18);混回波時靠它認出海岸線,改畫原色加暗邊。
+// 不能看顏色認:國界 / 縣市界的顏色跟它的反鋸齒邊緣重疊
+static constexpr int COAST_PX_STRIDE = (RADAR_CANVAS + 7) / 8;
+inline uint8_t *g_coast_px = nullptr;
+inline void coast_mark(int x0, int y0, int x1, int y1) {
+  if (!g_coast_px) return;
+  const int dx = x1 - x0, dy = y1 - y0;
+  const bool flat = abs(dx) >= abs(dy);
+  const int n = LV_MAX(LV_MAX(abs(dx), abs(dy)), 1);
+  for (int k = 0; k <= n; k++) {
+    const int cx = x0 + dx * k / n, cy = y0 + dy * k / n;
+    for (int w = -2; w <= 1; w++) {   // LVGL 的 2px 線佔中心和它的前一個像素,兩側各再多 1
+      const int x = flat ? cx : cx + w, y = flat ? cy + w : cy;
+      if (x < 0 || y < 0 || x >= RADAR_CANVAS || y >= RADAR_CANVAS) continue;
+      g_coast_px[(size_t) y * COAST_PX_STRIDE + (x >> 3)] |= (uint8_t) (1 << (x & 7));
+    }
+  }
+}
+
 inline void coast_add(int x0, int y0, int x1, int y1) {
+  coast_mark(x0, y0, x1, y1);
   int dx = x1 - x0, dy = y1 - y0;
   int n = (int) ceilf(sqrtf((float) (dx * dx + dy * dy)) / COAST_STEP);
   if (n < 1) n = 1;
@@ -1865,6 +1887,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
   } else {
     if (!map_show) g_map_near = -1;   // MAP 關掉就別讓 SYS 頁顯示舊的點數
     g_coast.clear();
+    if (!g_coast_px)
+      g_coast_px = (uint8_t *) heap_caps_malloc((size_t) COAST_PX_STRIDE * RADAR_CANVAS, MALLOC_CAP_SPIRAM);
+    if (g_coast_px) memset(g_coast_px, 0, (size_t) COAST_PX_STRIDE * RADAR_CANVAS);
     // 不要用 lv_canvas_fill_bg:它逐像素呼叫 set_px_color + set_px_alpha
     // (570x570 = 324,900 次 x2),每次都重算 offset 再走 lv_memcpy_small。
     // 1024x600 的 RGB 面板 GDMA 同時在吃 PSRAM 頻寬,兩者相撞會慢到每像素
@@ -1942,6 +1967,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     // 逐通道取亮者。暗底色幾乎不影響回波,亮黃輪廓則穿透出來;反鋸齒邊緣較暗,
     // 取亮者不會在雨區留下黑邊。快取配置失敗就維持舊行為。
     const lv_color_t *outl = (map_show && cache) ? (const lv_color_t *) (const void *) cache : nullptr;
+    // 海岸線例外:原色蓋上去、兩側壓暗(像地圖的描邊),淺色大雨或深藍小雨上都看得到
+    const lv_color_t coast_c = lv_color_hex(0xD8C878), base_c = lv_color_hex(0x040C08);
+    const int floor_g = LV_COLOR_GET_G(lv_color_hex(COAST_FLOOR)), base_g = LV_COLOR_GET_G(base_c);
     for (int y = 0; y < RADAR_CANVAS; y++) {
       const int ey = y / ECHO_DS;
       const int xa = radar_bg::g_echo_x0[ey], xb = radar_bg::g_echo_x1[ey];
@@ -1963,6 +1991,11 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
         lv_color_t m = lv_color_mix(fg, *dst, (lv_opa_t) (sp[2] * eopa / 100));
         if (outl) {
           const lv_color_t o = outl[(size_t) y * RADAR_CANVAS + x];
+          if (g_coast_px && (g_coast_px[(size_t) y * COAST_PX_STRIDE + (x >> 3)] >> (x & 7) & 1)) {
+            const int cov = (LV_COLOR_GET_G(o) - base_g) * 255 / (floor_g - base_g);   // 線在這一點的覆蓋率(反鋸齒)
+            *dst = lv_color_mix(coast_c, lv_color_mix(base_c, m, 150), (lv_opa_t) LV_CLAMP(0, cov, 255));
+            continue;
+          }
           if (LV_COLOR_GET_R(o) > LV_COLOR_GET_R(m)) LV_COLOR_SET_R(m, LV_COLOR_GET_R(o));
           if (LV_COLOR_GET_G(o) > LV_COLOR_GET_G(m)) LV_COLOR_SET_G(m, LV_COLOR_GET_G(o));
           if (LV_COLOR_GET_B(o) > LV_COLOR_GET_B(m)) LV_COLOR_SET_B(m, LV_COLOR_GET_B(o));
