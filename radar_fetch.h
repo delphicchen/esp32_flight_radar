@@ -111,8 +111,17 @@ inline void radar_night_dim(int pct) {
 // ---- 金鑰欄位(HA Token、OpenSky Client Secret)----
 // web_server 對 mode: password 的實體只遮 state,JSON 的 value 仍是原文,而網頁沒有認證 → 區網上誰都讀得到。
 // 所以 on_value 時把真值收進這裡,實體上只留 ********(未設定 = 空白);快閃裡存的仍是真值,舊設定照用
+//
+// HA Token 只送到「存它的時候」的 HA URL:網頁沒有密碼,區網上誰都能把 HA URL 改成自己的位址,板子就會帶著
+// 真的 token 連過去。網址不符時 ha_token 是空的(等於沒設定)、網頁欄位變空白,重新貼上 token 才綁到新網址;
+// 改回原網址則自動恢復。比對用整串網址,不用雜湊(雜湊可以湊出相同值)
 namespace secrets {
-inline std::string ha_token, os_secret;
+inline std::string ha_token, os_secret;      // ha_token = 現在可以送出去的;其他程式只用它
+inline std::string ha_saved, ha_bound;       // 存著的真值、它綁定的網址
+inline bool g_boot_ok = false;               // ha_boot() 跑過才放行:開機還原的順序不保證網址先到
+inline bool g_own = false;                   // 自己寫回真值 / 更新欄位顯示,不是使用者輸入
+inline bool g_changed = false;               // ha_token 變了,等主迴圈更新畫面上的提示
+inline bool g_bind_save = false;             // 等主迴圈把綁定寫進快閃(排在 token 後面,中途斷電也不會放行)
 inline bool g_resave = false;   // 快閃裡被存進遮罩字元,等主迴圈把真值寫回去(control() 是先發布才存檔)
 template<typename T> inline void take(T *t, std::string &dst) {
   const std::string raw = t->state;
@@ -122,7 +131,64 @@ template<typename T> inline void take(T *t, std::string &dst) {
   if (raw != dst) g_resave = true;
   t->state = dst.empty() ? "" : "********";
 }
-template<typename T> inline void save(T *t, const std::string &v) { auto c = t->make_call(); c.set_value(v); c.perform(); }
+template<typename T> inline void save(T *t, const std::string &v) {
+  auto c = t->make_call();
+  c.set_value(v);
+  g_own = true;
+  c.perform();
+  g_own = false;
+}
+
+inline std::string norm_url(std::string u) {
+  while (!u.empty() && (u.back() == '/' || isspace((unsigned char) u.back()))) u.pop_back();
+  while (!u.empty() && isspace((unsigned char) u.front())) u.erase(0, 1);
+  return u.empty() ? "http://homeassistant.local:8123" : u;
+}
+struct BindRec { char url[256]; };
+inline esphome::ESPPreferenceObject &bind_pref() {
+  static esphome::ESPPreferenceObject p =
+      esphome::global_preferences->make_preference<BindRec>(esphome::fnv1_hash("ha_token_bound_url"));
+  return p;
+}
+inline void bind_store() {
+  g_bind_save = false;
+  BindRec b{};
+  strncpy(b.url, ha_bound.c_str(), sizeof(b.url) - 1);
+  bind_pref().save(&b);
+}
+// 網址或 token 有變動就重算能不能送;欄位跟著顯示空白 / ********
+template<typename T> inline void ha_gate(T *t, const std::string &url) {
+  if (!g_boot_ok) return;
+  const bool ok = !ha_saved.empty() && norm_url(url) == ha_bound;
+  if (!ok && !ha_token.empty() && !ha_saved.empty())
+    ESP_LOGW("secrets", "HA URL changed: HA Token is on hold until it is entered again");
+  if (ha_token != (ok ? ha_saved : "")) g_changed = true;
+  ha_token = ok ? ha_saved : "";
+  const char *show = ok ? "********" : "";
+  if (t->state != show) { g_own = true; t->publish_state(show); g_own = false; }
+}
+// HA Token 的 on_value
+template<typename T> inline void ha_take(T *t, const std::string &url) {
+  if (g_own && t->state.find_first_not_of('*') == std::string::npos) return;   // ha_gate() 更新顯示
+  const bool typed = !g_own && t->state.find_first_not_of('*') != std::string::npos;
+  take(t, ha_saved);
+  if (!g_boot_ok) return;             // 開機還原:等 ha_boot()
+  if (typed) { ha_bound = norm_url(url); g_bind_save = true; }   // 只有真的輸入新值才綁定;整串 * 不算
+  ha_gate(t, url);
+}
+// 開機、所有設定都還原之後:讀綁定。沒有紀錄 = 從 v1.6.20 以前升級上來,綁到目前的網址
+template<typename T> inline void ha_boot(T *t, const std::string &url) {
+  BindRec b{};
+  if (bind_pref().load(&b)) {
+    b.url[sizeof(b.url) - 1] = 0;
+    ha_bound = b.url;
+  } else if (!ha_saved.empty()) {
+    ha_bound = norm_url(url);
+    g_bind_save = true;
+  }
+  g_boot_ok = true;
+  ha_gate(t, url);
+}
 }  // namespace secrets
 
 namespace radar_bg {
@@ -850,6 +916,13 @@ inline std::string json_q(const std::string &v) {
   return o + "\"";
 }
 
+// 要放進 HA 模板的名稱只收 entity_id 的字元:json_q() 不處理單引號,別的字元能夾帶模板指令
+inline bool ent_ok(const std::string &id) {
+  if (id.empty() || id.size() > 255 || id.find('.') == std::string::npos) return false;
+  for (unsigned char c : id) if (!(isalnum(c) || c == '_' || c == '.')) return false;
+  return true;
+}
+
 // 從 s[p](開頭的引號)讀一個 JSON 字串值,p 移到結尾引號之後;不完整回 false
 inline bool json_read_str(const std::string &s, size_t &p, std::string &out) {
   if (p >= s.size() || s[p] != '"') return false;
@@ -1000,7 +1073,8 @@ inline void do_spk_state(const Job &j) {
   url += "/api/template";
   std::string body = "{\"template\":" + json_q("{{ states('" + j.callsign + "') }}") + "}";
   int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st, 1024);
+  std::string r;
+  if (ent_ok(j.callsign)) r = http_req(url, true, body, "application/json", j.sec, st, 1024);
   while (!r.empty() && (r.back() == '\n' || r.back() == ' ')) r.pop_back();
   xSemaphoreTake(mtx(), portMAX_DELAY);
   g_spk_state = (st == 200) ? r : "";
@@ -1040,7 +1114,8 @@ inline void do_ha_vals(const Job &j) {
   while (p <= j.callsign.size()) {
     size_t q = j.callsign.find(',', p);
     if (q == std::string::npos) q = j.callsign.size();
-    if (q > p) { if (!ids.empty()) ids += ","; ids += "'" + j.callsign.substr(p, q - p) + "'"; }
+    const std::string e = j.callsign.substr(p, q - p);
+    if (ent_ok(e)) { if (!ids.empty()) ids += ","; ids += "'" + e + "'"; }
     p = q + 1;
   }
   if (ids.empty()) return;
@@ -1094,7 +1169,8 @@ inline void do_ctl_states(const Job &j) {
   while (p <= j.callsign.size()) {
     size_t q = j.callsign.find(',', p);
     if (q == std::string::npos) q = j.callsign.size();
-    if (q > p) { if (!ids.empty()) ids += ","; ids += "'" + j.callsign.substr(p, q - p) + "'"; }
+    const std::string e = j.callsign.substr(p, q - p);
+    if (ent_ok(e)) { if (!ids.empty()) ids += ","; ids += "'" + e + "'"; }
     p = q + 1;
   }
   if (ids.empty()) return;

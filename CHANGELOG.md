@@ -3,6 +3,21 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.21] — 2026-12-28
+
+All seven S3 boards, and beta8 for the Guition ESP32-S3-4848S040 (square, 480×480).
+
+### Security
+- **The Home Assistant token is only sent to the address it was saved for.** v1.6.20 hid the token, but the
+  web page has no password, so anyone on the same network could change *HA URL* to their own computer and the
+  board would send them the real token. Now a changed *HA URL* puts the token on hold until you enter it again;
+  changing the URL back releases it. Nothing to do when you update.
+- **Names put into a Home Assistant template are checked first.** A crafted *Alarm Speaker* could add its own
+  template code to the request and read other data from Home Assistant.
+- Both were described in a public review of the source by [@zhangsheng5w](https://x.com/zhangsheng5w/status/2137156738155532319).
+- **The web installer no longer loads its flashing tool from a third-party server.** It uses a fixed copy of
+  esp-web-tools 10.5.2, checked against npm's checksum. Releases now come with a `SHA256SUMS` file.
+
 ## [v1.6.20] — 2026-12-27
 
 All seven S3 boards, and beta7 for the Guition ESP32-S3-4848S040 (square, 480×480).

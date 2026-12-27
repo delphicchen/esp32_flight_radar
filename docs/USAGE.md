@@ -98,6 +98,10 @@ Troubleshooting: `SET HA URL / TOKEN IN WEB UI` = step 2 not done yet; `TOKEN IN
 > **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the alarm only uses it for read-only queries (speaker list, media library, TTS engines, speaker state).
 >
 > From v1.6.20 the web page and Home Assistant only get `********` for **HA Token** and **OpenSky Client Secret**, never the saved value. To change one, type or paste the new value; to remove it, clear the field. Up to v1.6.19 anyone on your LAN could read both from `http://<device>/events`. If people you don't trust use your network, revoke the old token in Home Assistant after updating and create a new one. The web page itself still has no password.
+>
+> From v1.6.21 the board only sends the token to the **HA URL** it was saved with. If you change **HA URL**, the **HA Token** field goes blank and the screen asks for it again: paste the token once more, *after* changing the URL. Changing the URL back also works. Up to v1.6.20 anyone on your LAN could point **HA URL** at their own computer and receive the token.
+>
+> This does not make the board safe on a network you don't trust: without a password, anyone on it can still change settings or install other firmware.
 
 ## Clock & sensor page
 
@@ -491,6 +495,10 @@ SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `medi
 > **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;鬧鐘只會用它做唯讀的查詢(喇叭清單、媒體庫、TTS 引擎、喇叭狀態)。
 >
 > 從 v1.6.20 起,網頁和 Home Assistant 只會拿到 **HA Token** 與 **OpenSky Client Secret** 的 `********`,拿不到已存的內容。要換就直接輸入或貼上新值,要刪除就把欄位清空。v1.6.19 以前,同一區網上的任何人都能從 `http://<裝置>/events` 讀到這兩項;如果你的網路有不信任的人在用,更新後請到 Home Assistant 撤銷舊權杖、另建一個。網頁本身仍然沒有密碼。
+>
+> 從 v1.6.21 起,權杖只會送到儲存它時的那個 **HA URL**。改了 **HA URL** 之後,**HA Token** 欄位會變成空白,畫面也會要你重新設定:請在改完網址**之後**再貼一次權杖。把網址改回原本的也可以。v1.6.20 以前,同一區網上的任何人都能把 **HA URL** 改成自己的電腦,收到你的權杖。
+>
+> 這不代表可以放在不信任的網路上:網頁沒有密碼,同一個網路裡的人仍然能改設定或安裝別的韌體。
 
 ## 時鐘/感測器頁
 
