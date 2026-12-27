@@ -3,7 +3,9 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.19] — 2026-12-27
+
+All seven S3 boards, and beta6 for the Guition ESP32-S3-4848S040 (square, 480×480).
 
 ### Added
 - **CTRL cards for switches, scripts and automations.** Tap a switch to toggle it, tap a script or an
