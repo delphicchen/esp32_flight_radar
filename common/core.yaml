@@ -15,7 +15,7 @@ substitutions:
   sweep_ms: 30ms
 
   # 韌體版本,顯示在 SYS 頁最後一行。發版時改這裡(tools/build_release.sh 會核對跟 VERSION 一致)
-  fw_version: "v1.6.21"
+  fw_version: "v1.6.22"
 
 esphome:
   name: flight-radar
@@ -27,7 +27,6 @@ esphome:
     # (各板的 build_flags 會跟這裡合併)
     build_flags:
       - "-DLV_USE_ROLLER=1"
-      - "-DUSE_OTA_PASSWORD="          # 無線更新可以在執行期設密碼(web_pw.h)
   includes:
     - map_tiles.h          # 取代 map_data.h:地圖改成執行期從 maps 分割區載入
     - presets.h            # discussion #18 預設地點(PLAN_PRESETS.md)
