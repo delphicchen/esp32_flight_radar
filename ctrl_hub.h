@@ -323,7 +323,7 @@ inline void render(int i) {
   b[0] = 0;
   bool on = false, na = !e.valid || e.state == "unavailable" || e.state == "unknown";
   char st[32];
-  upper_state(e.valid ? e.state : std::string("..."), st, sizeof(st));
+  upper_state(e.valid ? e.state : std::string(g_ha_ok ? "..." : "SET HA TOKEN"), st, sizeof(st));
   switch (e.dom) {
     case D_LIGHT:
       on = e.state == "on";
@@ -499,6 +499,16 @@ inline void apply(const std::string &raw) {
       x.valid = true;
       render(i);
     }
+  }
+}
+
+// HA token 能不能用變了(填好、清掉、或網址改了被停用):卡片跟著換提示,停用時不留舊狀態
+inline void set_ha(bool ok) {
+  if (ok == g_ha_ok) return;
+  g_ha_ok = ok;
+  for (int i = 0; i < shub::SLOT_MAX; i++) {
+    if (!ok) g_ent[i].valid = false;
+    render(i);
   }
 }
 
