@@ -3,12 +3,12 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.22-p4] — 2026-12-28
 
 ### Security
-- **Optional password for the board's web page.** Set **Web Password** and the web page, updates over Wi-Fi and
-  the screenshot address all ask for a login (user name `admin`). Leave it empty and nothing changes. Forgot
-  it? Hold the **SYSTEM** tab on the board for 5 seconds. See
+- **Optional password for the board's web page.** Set **Web Password** and the web page, its **OTA Update** and
+  the screenshot address all ask for a login (user name `admin`). Updating with `esphome run` is switched off
+  while a password is set. Leave the field empty and nothing changes. Forgot it? Hold the **SYSTEM** tab on the board for 5 seconds. See
   [the guide](https://github.com/delphicchen/esp32_flight_radar/blob/main/docs/USAGE.md#web-password-optional) before you set it, especially if the board is not in Home
   Assistant yet.
 
