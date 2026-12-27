@@ -565,7 +565,7 @@ text:
           if (r.hist) for (int i = 0; i < shub::HIST_N; i++) r.hist[i] = NAN; r.count = 0;
       - script.execute: shub_ha_poll
   - platform: template
-    name: Control 1               # 時鐘頁 CTRL 第 1 格的 entity_id(light/cover/climate/fan;也可在卡片上挑)
+    name: Control 1               # 時鐘頁 CTRL 第 1 格的 entity_id(light/cover/climate/fan/switch/script/automation;可加「|短名稱」;也可在卡片上挑)
     id: ctl_ent0
     mode: text
     optimistic: true
@@ -575,7 +575,7 @@ text:
       - lambda: 'ctrl::set_ent(0, x);'
       - script.execute: ctl_poll
   - platform: template
-    name: Control 2               # 時鐘頁 CTRL 第 2 格的 entity_id(light/cover/climate/fan;也可在卡片上挑)
+    name: Control 2               # 時鐘頁 CTRL 第 2 格的 entity_id(light/cover/climate/fan/switch/script/automation;可加「|短名稱」;也可在卡片上挑)
     id: ctl_ent1
     mode: text
     optimistic: true
@@ -585,7 +585,7 @@ text:
       - lambda: 'ctrl::set_ent(1, x);'
       - script.execute: ctl_poll
   - platform: template
-    name: Control 3               # 時鐘頁 CTRL 第 3 格的 entity_id(light/cover/climate/fan;也可在卡片上挑)
+    name: Control 3               # 時鐘頁 CTRL 第 3 格的 entity_id(light/cover/climate/fan/switch/script/automation;可加「|短名稱」;也可在卡片上挑)
     id: ctl_ent2
     mode: text
     optimistic: true
@@ -595,7 +595,7 @@ text:
       - lambda: 'ctrl::set_ent(2, x);'
       - script.execute: ctl_poll
   - platform: template
-    name: Control 4               # 時鐘頁 CTRL 第 4 格的 entity_id(light/cover/climate/fan;也可在卡片上挑)
+    name: Control 4               # 時鐘頁 CTRL 第 4 格的 entity_id(light/cover/climate/fan/switch/script/automation;可加「|短名稱」;也可在卡片上挑)
     id: ctl_ent3
     mode: text
     optimistic: true
@@ -605,7 +605,7 @@ text:
       - lambda: 'ctrl::set_ent(3, x);'
       - script.execute: ctl_poll
   - platform: template
-    name: Control 5               # 時鐘頁 CTRL 第 5 格的 entity_id(light/cover/climate/fan;也可在卡片上挑)
+    name: Control 5               # 時鐘頁 CTRL 第 5 格的 entity_id(light/cover/climate/fan/switch/script/automation;可加「|短名稱」;也可在卡片上挑)
     id: ctl_ent4
     mode: text
     optimistic: true
@@ -615,7 +615,7 @@ text:
       - lambda: 'ctrl::set_ent(4, x);'
       - script.execute: ctl_poll
   - platform: template
-    name: Control 6               # 時鐘頁 CTRL 第 6 格的 entity_id(light/cover/climate/fan;也可在卡片上挑)
+    name: Control 6               # 時鐘頁 CTRL 第 6 格的 entity_id(light/cover/climate/fan/switch/script/automation;可加「|短名稱」;也可在卡片上挑)
     id: ctl_ent5
     mode: text
     optimistic: true
@@ -1053,7 +1053,7 @@ globals:
   - { id: atc_rwy_on, type: bool, restore_value: true, initial_value: 'true' }   # 跑道+延伸線
   - { id: atc_apt_on, type: bool, restore_value: true, initial_value: 'true' }   # 機場
   - { id: atc_fix_on, type: bool, restore_value: true, initial_value: 'true' }   # 導航點
-  - { id: atc_route_on, type: bool, restore_value: true, initial_value: 'false' }  # 標籤起訖站行(逐架查 adsbdb)
+  - { id: atc_route_on, type: bool, restore_value: true, initial_value: 'false' }  # 標籤起訖站行(逐架查 lookup_route)
   - { id: echo_opa, type: int, restore_value: true, initial_value: '100' }       # 回波透明度 20~100%(ATC CONF 滑桿,#23)
   - { id: tz_sel, type: int, restore_value: true, initial_value: '0' }             # 時區下拉選擇(index，對齊 tz_posix)
   - { id: tz_auto, type: std::string, restore_value: true, max_restore_data_length: 48 }   # AUTO 上次查到的 POSIX TZ(開機不必等網路)
@@ -1502,7 +1502,7 @@ script:
           lv_label_set_text(id(sel_l5), "");   // 這面板只用 4 行,清掉航班的 SQUAWK
           radar_type_badge(id(sel_type_l), "");   // 也隱藏機型徽章(標題列改顯示面板名稱)
 
-  - id: fetch_route            # adsbdb.com 查起訖機場(背景執行)
+  - id: fetch_route            # 查起訖機場(背景執行,見 radar_fetch.h lookup_route)
     mode: single
     then:
       - lambda: 'radar_bg::request_route(id(sel_cs_g));'
@@ -2081,6 +2081,7 @@ interval:
             maptiles::load_from_partition();
             id(rebuild_base).execute();   // generation 已變,快取自然失效
           }
+          if (!radar_bg::g_route_want.empty()) radar_bg::request_route(id(sel_cs_g));   // 上次佇列滿沒排進去
           if (radar_bg::g_route_ready) {
             xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
             radar_bg::g_route_ready = false;

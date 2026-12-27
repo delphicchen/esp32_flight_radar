@@ -700,39 +700,36 @@ inline void do_states(const Job &j) {
     do_states_v2(j, 1);
 }
 
-inline void do_route(const Job &j) {
+// ---- 起訖站查詢 ----
+// 先查 VRS standing data(每天更新的靜態檔,CC0),沒有這班才問 adsbdb:adsbdb 的航線有些是舊的
+//(#31 回報;2026-12-26 比對 31 架,4 架不同,其中至少 2 架是 adsbdb 錯)。
+// rt = "KHH-KIX",有中停時列到三站 "ORD-ANC-TPE"。回傳 1 = 查到,0 = 查無資料,-1 = 網路 / 限流,之後再試
+inline int lookup_route(const std::string &cs, std::string &rt) {
+  bool plain = cs.size() > 2;                       // 呼號要放進網址:只收英數字
+  for (char c : cs) if (!isalnum((unsigned char) c)) plain = false;
+  if (!plain) return 0;
   int st = 0;
-  std::string r = http_req("https://api.adsbdb.com/v0/callsign/" + j.callsign,
+  std::string r = http_req("https://vrs-standing-data.adsb.lol/routes/" + cs.substr(0, 2) + "/" + cs + ".json",
                            false, "", nullptr, "", st);
-  std::string rt = "ROUTE N/A";
   if (st == 200 && !r.empty()) {
     esphome::json::parse_json(r, [&](JsonObject root) -> bool {
-      JsonObject fr = root["response"]["flightroute"];
-      if (!fr.isNull()) {
-        const char *o = fr["origin"]["iata_code"] | "";
-        const char *d = fr["destination"]["iata_code"] | "";
-        if (o[0] != 0 && d[0] != 0)
-          rt = std::string("ROUTE  ") + o + " - " + d;
+      JsonArray ap = root["_airports"];
+      const size_t n = ap.size();
+      if (n < 2) return true;
+      std::string s;
+      for (size_t i = 0; i < n; i++) {
+        if (n > 3 && i != 0 && i != n - 1) continue;   // 四站以上只留頭尾,標籤放不下
+        const char *c = ap[i]["iata"] | "";
+        if (c[0] == 0) return true;                    // 有機場沒有 IATA 代碼:交給 adsbdb
+        if (!s.empty()) s += "-";
+        s += c;
       }
+      rt = s;
       return true;
     });
+    if (!rt.empty()) return 1;
   }
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_route = rt;
-  g_route_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// ---- 全機隊起訖站快取(ATC ROUTE 標籤行)----
-// callsign → "KHH-KIX";"" = 查詢中,"-" = 查無資料(不再重查)。
-// 與 g_route 同一把 mtx 保護;背景 task 逐架查 adsbdb,查過即快取。
-inline std::map<std::string, std::string> g_rcache;
-
-inline void do_route_cache(const Job &j) {
-  int st = 0;
-  std::string r = http_req("https://api.adsbdb.com/v0/callsign/" + j.callsign,
-                           false, "", nullptr, "", st);
-  std::string rt = "-";
+  r = http_req("https://api.adsbdb.com/v0/callsign/" + cs, false, "", nullptr, "", st);
   if (st == 200 && !r.empty()) {
     esphome::json::parse_json(r, [&](JsonObject root) -> bool {
       JsonObject fr = root["response"]["flightroute"];
@@ -744,14 +741,40 @@ inline void do_route_cache(const Job &j) {
       return true;
     });
   } else if (st != 200 && st != 404) {
-    // 非 404 的失敗(網路/限流)不寫入快取,之後重試
-    xSemaphoreTake(mtx(), portMAX_DELAY);
-    g_rcache.erase(j.callsign);
-    xSemaphoreGive(mtx());
-    return;
+    return -1;
   }
+  return rt.empty() ? 0 : 1;
+}
+
+// 右欄 / strip 顯示的文字:"KHH-KIX" → "ROUTE  KHH - KIX";空字串或 "-" = 查無資料
+inline std::string route_text(const std::string &r) {
+  if (r.size() < 3) return "ROUTE N/A";
+  std::string t = "ROUTE  ";
+  for (char c : r) { if (c == '-') t += " - "; else t += c; }
+  return t;
+}
+
+// ---- 全機隊起訖站快取(ATC ROUTE 標籤行)----
+// callsign → "KHH-KIX";"" = 查詢中,"-" = 查無資料(不再重查)。
+// 與 g_route 同一把 mtx 保護;背景 task 逐架查 lookup_route(),查過即快取。
+inline std::map<std::string, std::string> g_rcache;
+
+inline void do_route(const Job &j) {                 // 使用者選中的那一架
+  std::string r;
+  const int res = lookup_route(j.callsign, r);
   xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_rcache[j.callsign] = rt;
+  if (res >= 0) g_rcache[j.callsign] = res ? r : std::string("-");
+  g_route = route_text(r);
+  g_route_ready = true;
+  xSemaphoreGive(mtx());
+}
+
+inline void do_route_cache(const Job &j) {
+  std::string rt;
+  const int res = lookup_route(j.callsign, rt);
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  if (res < 0) g_rcache.erase(j.callsign);           // 網路 / 限流:不寫入快取,之後重試
+  else g_rcache[j.callsign] = res ? rt : std::string("-");
   xSemaphoreGive(mtx());
 }
 
@@ -1134,15 +1157,19 @@ inline void do_ha_vals(const Job &j) {
   xSemaphoreGive(mtx());
 }
 
-// 時鐘頁 CTRL:light / cover / climate / fan 全部列出,依名稱排序最多 400 個;每行 id|name|state
+// 時鐘頁 CTRL:可控制的實體全部列出,最多 400 個;每行 id|name|state。開關 / 自動化動輒上百個,
+// 排在後面(各組內依名稱),超過上限時才不會擠掉燈、窗簾、空調、風扇
 inline void do_ctl_list(const Job &j) {
   std::string url = j.cid;
   while (!url.empty() && url.back() == '/') url.pop_back();
   url += "/api/template";
   std::string body =
       "{\"template\":\"{% set ns = namespace(n=0) %}"
-      "{% for e in ((states.light | list) + (states.cover | list) + (states.climate | list) + (states.fan | list))"
-      " | sort(attribute='name') %}"
+      "{% for e in (((states.light | list) + (states.cover | list) + (states.climate | list) + (states.fan | list))"
+      " | sort(attribute='name') | list)"
+      " + ((states.script | list) | sort(attribute='name') | list)"
+      " + ((states.automation | list) | sort(attribute='name') | list)"
+      " + ((states.switch | list) | sort(attribute='name') | list) %}"
       "{% if ns.n < 400 %}{% set ns.n = ns.n + 1 %}"
       "{{ e.entity_id }}|{{ e.name | replace('|','/') }}|{{ e.state }}\\n"
       "{% endif %}{% endfor %}\"}";
@@ -1800,11 +1827,24 @@ inline bool request_ctl_call(const std::string &url, const std::string &token, c
 }
 
 // 使用者點選的那一架:插到最前面,不等排在前面的航班 / 回波 / 底圖下載(所有標籤的起訖站照排)
+// 標籤已經查過這一架就直接用。佇列滿(標籤的起訖站正在一架一架查)→ 記在 g_route_want,主迴圈每秒重排,
+// 不然右欄會一直停在「ROUTE ...」
+inline std::string g_route_want;                     // 只有主迴圈用
 inline void request_route(const std::string &cs) {
+  g_route_want.clear();
   if (cs.empty()) return;
   ensure_task();
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  auto it = g_rcache.find(cs);
+  const bool hit = it != g_rcache.end() && !it->second.empty();
+  if (hit) {
+    g_route = route_text(it->second);
+    g_route_ready = true;
+  }
+  xSemaphoreGive(mtx());
+  if (hit) return;
   Job *j = new Job{2, "", "", cs, 0, 0, 0};
-  if (!q_main(j, true)) delete j;
+  if (!q_main(j, true)) { delete j; g_route_want = cs; }
 }
 
 // 查起訖站快取;未知就排一次背景查詢。回傳 "" = 還不知道,"-" = 查無資料。
