@@ -97,7 +97,7 @@ Troubleshooting: `SET HA URL / TOKEN IN WEB UI` = step 2 not done yet; `TOKEN IN
 
 > **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the alarm only uses it for read-only queries (speaker list, media library, TTS engines, speaker state).
 >
-> Worth knowing: ESPHome's `web_server` returns the raw value of a `mode: password` text entity in the JSON `value` field even though it masks `state`, and the web server has no authentication. Anyone on your LAN can therefore read the token from `http://<device>/events`. This is an upstream ESPHome issue, present in 2026.8.1. If your network is not one you trust, leave the token unset and type the speaker entity ids by hand instead.
+> From v1.6.20 the web page and Home Assistant only get `********` for **HA Token** and **OpenSky Client Secret**, never the saved value. To change one, type or paste the new value; to remove it, clear the field. Up to v1.6.19 anyone on your LAN could read both from `http://<device>/events`. If people you don't trust use your network, revoke the old token in Home Assistant after updating and create a new one. The web page itself still has no password.
 
 ## Clock & sensor page
 
@@ -490,7 +490,7 @@ SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `medi
 
 > **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;鬧鐘只會用它做唯讀的查詢(喇叭清單、媒體庫、TTS 引擎、喇叭狀態)。
 >
-> 另外要知道:ESPHome 的 `web_server` 雖然把 `mode: password` 文字實體的 `state` 遮罩掉,卻仍以原文輸出 JSON 的 `value` 欄位,而網頁伺服器預設沒有認證。因此**同一區網上的任何人都能從 `http://<裝置>/events` 讀到這個權杖**。這是 ESPHome 上游的問題,2026.8.1 仍存在。若你的網路環境不完全可信,請不要設定權杖,改用手動輸入喇叭實體 id。
+> 從 v1.6.20 起,網頁和 Home Assistant 只會拿到 **HA Token** 與 **OpenSky Client Secret** 的 `********`,拿不到已存的內容。要換就直接輸入或貼上新值,要刪除就把欄位清空。v1.6.19 以前,同一區網上的任何人都能從 `http://<裝置>/events` 讀到這兩項;如果你的網路有不信任的人在用,更新後請到 Home Assistant 撤銷舊權杖、另建一個。網頁本身仍然沒有密碼。
 
 ## 時鐘/感測器頁
 

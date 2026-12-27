@@ -217,11 +217,11 @@ interval:
             };
             auto scan = [](const char *cid) {
               const std::string spk = alarmui::g_n > 0 ? alarmui::eff_spk(0) : id(alarm_speaker).state;
-              radar_bg::request_browse(id(ha_url).state, id(ha_token).state, spk, cid, "");
+              radar_bg::request_browse(id(ha_url).state, secrets::ha_token, spk, cid, "");
             };
             simscript::g_hooks["scan_root"] = [scan] { scan(""); };
             simscript::g_hooks["scan_music"] = [scan] { scan("media-source://media_source/local/音樂"); };
-            simscript::g_hooks["scan_tts"] = [] { radar_bg::request_tts_list(id(ha_url).state, id(ha_token).state); };
+            simscript::g_hooks["scan_tts"] = [] { radar_bg::request_tts_list(id(ha_url).state, secrets::ha_token); };
           }
           simcap::tick(id(main_display));
       - lambda: |-
