@@ -269,6 +269,16 @@ inline QueueHandle_t queue() {
   return q;
 }
 
+// 現在要不要得到 n bytes:真的要一次再還回去(跟 std::string 走同一個配置器)。
+// 不可以用 heap_caps_get_largest_free_block():它鎖住 heap 逐塊走完(白牌實測最長 4.6ms),主迴圈剛好
+// 也要配置記憶體時會關著中斷等它,RGB 面板每 0.48ms 要補一次的資料就漏掉 → 畫面瞬間位移一下
+inline bool can_alloc(size_t n) {
+  void *volatile p = malloc(n);   // volatile:不然編譯器會把「要了又還」整個刪掉
+  if (p == nullptr) return false;
+  free(p);
+  return true;
+}
+
 // ---- 簡易 HTTP(直接用 esp_http_client,不經 ESPHome 元件)----
 inline std::string http_req(const std::string &url, bool post, const std::string &body,
                             const char *ctype, const std::string &bearer, int &status,
@@ -297,11 +307,10 @@ inline std::string http_req(const std::string &url, bool post, const std::string
   // 也無法用 try/catch 擋,只能事前確認要得到才動手。
   // (P4 v1.3.0 實機就是這樣無限重開的:回波把記憶體推到尖峰,下一個請求的
   //  128KB reserve 失敗 → abort。)
-  const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
-  if (largest < reserve_hint + 16384) {
-    ESP_LOGW("radar_bg", "http: skipping %.60s -- largest free block %uKB < %uKB needed",
-             url.c_str(), (unsigned) (largest / 1024),
-             (unsigned) ((reserve_hint + 16384) / 1024));
+  if (!can_alloc(reserve_hint + 16384)) {
+    ESP_LOGW("radar_bg", "http: skipping %.60s -- no free block of %uKB (%uKB free in total)",
+             url.c_str(), (unsigned) ((reserve_hint + 16384) / 1024),
+             (unsigned) (heap_caps_get_free_size(MALLOC_CAP_DEFAULT) / 1024));
     esp_http_client_cleanup(c);
     status = -2;              // 呼叫端一律把非 200 視為失敗,會自行退避重試
     return "";
@@ -323,8 +332,7 @@ inline std::string http_req(const std::string &url, bool post, const std::string
         truncated = true;
         break;
       }
-      if (out.size() + n > out.capacity() &&
-          heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) < out.capacity() * 2 + 16384) {
+      if (out.size() + n > out.capacity() && !can_alloc(out.capacity() * 2 + 16384)) {
         ESP_LOGW("radar_bg", "http: truncating at %u bytes -- out of room", (unsigned) out.size());
         truncated = true;
         break;

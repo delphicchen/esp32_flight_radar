@@ -16,6 +16,9 @@ out first, because that is the part that costs you time.
   three airports, for example `ORD - ANC - TPE`. Found by @mhetrOStaR (#31).
 
 ### Fixed
+- **The picture no longer jumps by a few pixels now and then.** Before each download the firmware asked how large
+  the biggest free memory block was, which locks the memory for up to 4.6 ms. If the screen code needed memory
+  at that moment, the panel missed its refill (one is due every 0.48 ms) and one frame came out shifted.
 - **The selected flight's route no longer gets stuck on `ROUTE ...`** when ROUTE labels are on and many other
   flights are still being looked up.
 
