@@ -4,7 +4,7 @@
 只回應韌體實際會發的請求(radar_fetch.h):
   POST /api/template               依模板內容認出是哪一種(感測器清單 / 數值、控制清單 / 狀態、喇叭清單、
                                    TTS 引擎清單),回跟 HA 渲染後一樣格式的純文字(每行 | 分隔)
-  POST /api/services/<domain>/<service>   改這裡的狀態,下一次輪詢就讀得到(燈、窗簾、冷氣、風扇)
+  POST /api/services/<domain>/<service>   改這裡的狀態,下一次輪詢就讀得到(燈、窗簾、冷氣、風扇、開關、腳本、自動化)
   POST /api/services/media_player/browse_media?return_response
                                    假的媒體庫(PLAN_ALARM.md):同 HA media source 的樹狀結構與回傳格式
 不解析 Jinja;實體是一個虛構的高雄住家。只聽 127.0.0.1。
@@ -74,6 +74,11 @@ CTRL = {
     "light.balcony": {
         "friendly_name": "陽台燈", "state": "off", "supported_color_modes": ["onoff"], "supported_features": 0,
     },
+    "switch.coffee_machine": {"friendly_name": "廚房咖啡機插座", "state": "off"},
+    "switch.aquarium_pump": {"friendly_name": "魚缸打氣機", "state": "on"},
+    "script.movie_night": {"friendly_name": "電影模式", "state": "off"},
+    "script.leave_home": {"friendly_name": "出門全關", "state": "off"},
+    "automation.good_night": {"friendly_name": "睡前情境", "state": "on"},
 }
 SPEAKERS = [("media_player.living_room_speaker", "客廳音響"), ("media_player.bedroom_speaker", "主臥 Nest Mini")]
 TTS = [("tts.google_translate_zh_tw", "Google Translate zh-tw"), ("tts.home_assistant_cloud", "Home Assistant Cloud"),
@@ -196,7 +201,8 @@ def render(tpl):
         return "".join(f"{e}|{s[0]}|{s[1]}|{sensor_state(e)}|{s[2]}\n" for e, s in rows)
     if "states.light" in tpl:                                          # do_ctl_list
         with LOCK:
-            rows = sorted(CTRL.items(), key=lambda kv: kv[1]["friendly_name"])
+            late = {"script": 1, "automation": 2, "switch": 3}         # 順序同韌體的模板
+            rows = sorted(CTRL.items(), key=lambda kv: (late.get(kv[0].split(".")[0], 0), kv[1]["friendly_name"]))
             return "".join(f"{e}|{a['friendly_name']}|{a['state']}\n" for e, a in rows)
     if "hvac_modes" in tpl:                                            # do_ctl_states
         with LOCK:
@@ -262,6 +268,11 @@ def call_service(domain, service, body):
                 a["state"] = "on" if p > 0 else "off"
             elif service == "oscillate":
                 a["oscillating"] = bool(body.get("oscillating"))
+        elif domain == "switch" and service == "toggle":
+            a["state"] = "off" if a["state"] == "on" else "on"
+        elif domain == "script" and service == "turn_on":          # 執行 8 秒:卡片看得到 RUNNING
+            a["state"] = "on"
+            threading.Timer(8, lambda: a.update(state="off")).start()
     return True
 
 

@@ -3,6 +3,27 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.19] — 2026-12-27
+
+All seven S3 boards, and beta6 for the Guition ESP32-S3-4848S040 (square, 480×480).
+
+### Added
+- **CTRL cards for switches, scripts and automations.** Tap a switch to toggle it, tap a script or an
+  automation to run it. *Control N* also takes `entity_id|Short name` for a name that fits the card.
+  Contributed by @mhetrOStaR (#31).
+
+### Changed
+- **Routes come from the VRS standing data first, adsbdb only for flights it does not list.** adsbdb had some
+  routes wrong: a flight landing in Taipei showed as Dallas to Anchorage. Routes with a stop now show all
+  three airports, for example `ORD - ANC - TPE`. Found by @mhetrOStaR (#31).
+
+### Fixed
+- **The picture no longer jumps by a few pixels now and then.** Before each download the firmware asked how large
+  the biggest free memory block was, which locks the memory for up to 4.6 ms. If the screen code needed memory
+  at that moment, the panel missed its refill (one is due every 0.48 ms) and one frame came out shifted.
+- **The selected flight's route no longer gets stuck on `ROUTE ...`** when ROUTE labels are on and many other
+  flights are still being looked up.
+
 ## [v1.6.18] — 2026-12-25
 
 All seven S3 boards, and beta5 for the Guition ESP32-S3-4848S040 (square, 480×480).

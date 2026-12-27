@@ -1,11 +1,11 @@
 # Usage guide / 使用指南
 
 The features that need more than a sentence: alarms (including Google Nest
-speakers), the clock & sensor page, Home Assistant control, ATC mode, screenshots
-to Home Assistant, and using the radar outside Taiwan.
+speakers), the clock & sensor page, Home Assistant control, ATC mode, screenshots,
+and using the radar outside Taiwan.
 
 需要多講幾句的功能:鬧鐘(含 Google Nest 喇叭)、時鐘/感測器頁、Home Assistant
-裝置控制、ATC 模式、截圖存到 Home Assistant,以及在台灣以外地區使用。
+裝置控制、ATC 模式、截圖,以及在台灣以外地區使用。
 
 [English](#english) · [中文](#中文)
 
@@ -153,8 +153,10 @@ From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Tok
   the cards left and right to step through them. Web UI: *Clock Cards*. GRID sets the card count for
   SENSOR and CTRL (ALARM is a list; see [Alarm clock](#alarm-clock)).
 - **Add a device:** tap **+ ADD** (or a card's ⚙ → **CHANGE DEVICE**), pick LIGHT / COVER /
-  CLIMATE / FAN, then the entity. Card *N* is stored as *Control N* in the web UI; ⚙ → type menu →
+  CLIMATE / FAN / SWITCH / SCRIPT / AUTOMATION, then the entity. Card *N* is stored as *Control N* in the web UI; ⚙ → type menu →
   **REMOVE** clears it. In AUTO, one empty **+ ADD** card follows the last configured one.
+- **Short name:** *Control N* also takes `entity_id|Short name`, for example `switch.coffee_machine|Coffee`.
+  The card then shows that name instead of the one in Home Assistant.
 
 | Type | On the card | Under ⚙ |
 |---|---|---|
@@ -162,6 +164,9 @@ From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Tok
 | Cover | position slider; **OPEN / STOP / CLOSE** | |
 | Climate | target temperature slider; mode buttons (current one highlighted) | **MODE** (all modes) |
 | Fan | tap to toggle; speed slider (0 = off) | **OSCILLATE** |
+| Switch | tap to toggle | |
+| Script | tap to run; shows **RUNNING** while it runs | |
+| Automation | tap to run its actions now (its conditions are skipped, as with *Run actions* in Home Assistant) | |
 
 - Only what the device supports is shown. Sliders send when you let go.
 - The card changes at once and shows `...` until Home Assistant confirms. If the call fails or
@@ -264,7 +269,7 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 - Selected aircraft (no conflict) stay white.
 - **Static video map:** airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. From v1.5.2 these layers show in **every mode**, not only ATC mode; choose them under **ATC CONF** (below).
 - **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (firmware version, hardware info + remaining OpenSky API quota, or the active free source when on adsb.lol / adsb.fi / airplanes.live) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
-- **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
+- **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`, or `ORD-ANC-TPE` with a stop), looked up per aircraft in the background and cached, so each callsign is fetched only once. The [VRS standing data](https://github.com/vradarserver/standing-data) served by adsb.lol comes first, [adsbdb.com](https://www.adsbdb.com/) only for flights it does not list. Lines appear as lookups complete (a few seconds); flights unknown to both simply show no third line. Saved to NVS like the other layer toggles.
 - **Colour by altitude (FL COLOR):** the sixth toggle in **ATC CONF**, beside ROUTE. Colours every aircraft and its flight strip by altitude; see [Colour by altitude](#colour-by-altitude). Saved to NVS.
 - **Label toggle (FLT LABEL):** the seventh toggle in **ATC CONF**, the left half of the row under ROUTE / FL COLOR (PPI is on the right). On (the default) every aircraft shows its data label; off, only the aircraft you tap keeps one (aircraft in a conflict alert keep theirs too), which declutters a busy sky. Saved to NVS.
 
@@ -275,8 +280,8 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 ## Square 480×480 layout
 
 For the Guition ESP32-S3-4848S040 (`radar-s3-4848.yaml`). It has every function of the wide
-layout, rearranged around a 400×400 square. Built and checked in the simulator; it has not run on a
-real board yet.
+layout, rearranged around a 400×400 square. Beta: users run it on
+real boards since beta3; new versions are checked in the simulator first.
 
 ![Simulated 480×480 screen: tap an aircraft, open its type panel and the flight list, then CLK, SENSOR, CTRL, ALM and the four SYS tabs](square_480.webp)
 
@@ -300,9 +305,21 @@ real board yet.
 | **NET** | Wi-Fi and OpenSky credentials, with a full-width keyboard (the right column hides while it is open) |
 | **INFO** | Chip, signal, map, memory, flash and frame rate |
 
-## Screenshots to Home Assistant
+## Screenshots
 
-Swipe **three fingers downward** anywhere on the screen to take a screenshot. The device snapshots the framebuffer, serves it at `http://flight-radar.local:8081/screenshot.bmp` (800×480 BMP) and fires the HA event `esphome.flight_radar_screenshot`. To save it automatically, add the **Downloader** integration in HA (set its directory, e.g. `/config/downloads`) and an automation:
+**Take one:** swipe **three fingers downward** anywhere on the screen, or press the **Screenshot** button on the board's web page (`http://<board IP>/`) or in Home Assistant. On the Guition JC8012P4A1 only the button works.
+
+**Get the picture:** open `http://<board IP>:8081/screenshot.bmp` in a browser and save it from there. It is the same IP as the board's web page. The picture is a BMP the size of the screen.
+
+- It is kept in the board's memory, not as a file. The next screenshot replaces it, and a restart clears it.
+  The ESP32-P4 Touch-LCD-7B also saves a copy on its microSD card, if one is inserted.
+- The address only works after the first screenshot since the board started.
+- While the screen is off the sweep is not redrawn, so the sweep line in the picture may be out of date; aircraft and the map are current.
+- If the colors come out wrong (red/blue swapped), set `SHOT_SWAP_BYTES` to `1` in `radar_fetch.h` and re-flash.
+
+### Save them automatically with Home Assistant
+
+Every screenshot also fires the HA event `esphome.flight_radar_screenshot`. Add the **Downloader** integration in HA (set its directory, e.g. `/config/downloads`) and an automation:
 
 ```yaml
 automation:
@@ -317,13 +334,8 @@ automation:
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
 
-**From Home Assistant:** the device's **Screenshot** button (also in the web UI) takes the same
-screenshot without touching the screen, so you can take one from your phone or from an automation,
-for example every morning or when a flight you are watching shows up. The automation above saves it
-the same way. While the screen is off the sweep is not redrawn, so the sweep line in the picture may
-be out of date; aircraft and the map are current.
-
-You can also just open the URL in a browser. If the colors come out wrong (red/blue swapped), set `SHOT_SWAP_BYTES` to `1` in `radar_fetch.h` and re-flash.
+If `flight-radar.local` does not work on your network, use the board's IP instead. An automation can also
+press the **Screenshot** button, for example every morning or when a flight you are watching shows up.
 
 ## Location presets
 
@@ -550,9 +562,11 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 
 - **切換:** 時間下方的 **SENSOR** / **CTRL** / **ALARM**(大時鐘模式在左上角),或把卡片區左右滑動
   依序切換。網頁介面是 *Clock Cards*。SENSOR 與 CTRL 共用 GRID 格數(ALARM 是列表,見「[鬧鐘](#鬧鐘)」)。
-- **加裝置:** 點 **+ ADD**(或卡片 ⚙ → **CHANGE DEVICE**),選 LIGHT / COVER / CLIMATE / FAN,
-  再選實體。第 *N* 格存在網頁介面的 *Control N*;⚙ → 類型選單 → **REMOVE** 清掉。AUTO 時,
+- **加裝置:** 點 **+ ADD**(或卡片 ⚙ → **CHANGE DEVICE**),選 LIGHT / COVER / CLIMATE / FAN /
+  SWITCH / SCRIPT / AUTOMATION,再選實體。第 *N* 格存在網頁介面的 *Control N*;⚙ → 類型選單 → **REMOVE** 清掉。AUTO 時,
   最後一張有設定的卡片後面會多一張空的 **+ ADD**。
+- **短名稱:** *Control N* 也可以寫成 `entity_id|短名稱`,例如 `switch.coffee_machine|Coffee`,
+  卡片就顯示這個名稱,不用 Home Assistant 裡的。
 
 | 類型 | 卡片上 | ⚙ 裡 |
 |---|---|---|
@@ -560,6 +574,9 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 | 窗簾 | 位置滑桿;**OPEN / STOP / CLOSE** | |
 | 冷氣 | 設定溫度滑桿;模式按鈕(目前模式反白) | **MODE**(全部模式) |
 | 風扇 | 點卡片開關;風速滑桿(0 = 關) | **OSCILLATE** 擺頭 |
+| 開關 | 點卡片開關 | |
+| 腳本 | 點卡片執行;執行中顯示 **RUNNING** | |
+| 自動化 | 點卡片立刻執行動作(略過條件,同 Home Assistant 的「執行動作」) | |
 
 - 只顯示裝置支援的功能。滑桿放開才送出。
 - 卡片會立刻變化並標 `...`,等 Home Assistant 確認;呼叫失敗或 4 秒沒回應,卡片恢復原狀並以紅字顯示錯誤。
@@ -650,7 +667,7 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 - 選取中且無衝突的飛機維持白色。
 - **靜態航圖(video map)**:管制空域邊界(CTR 類亮藍、TMA/CTA 暗藍)、跑道與**虛線延伸中線**、機場方塊+ICAO 代碼、導航點三角+名稱。v1.5.2 起這些圖層**所有模式都會顯示**,不只 ATC 模式;要哪幾層在 **ATC CONF** 設定(見下)。
 - **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(韌體版本、硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
-- **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`),逐架在背景向 [adsbdb.com](https://www.adsbdb.com/) 查詢並快取,同一呼號只查一次;查詢完成後幾秒內陸續浮現,adsbdb 查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
+- **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`,有中停時是 `ORD-ANC-TPE`),逐架在背景查詢並快取,同一呼號只查一次。先查 adsb.lol 提供的 [VRS standing data](https://github.com/vradarserver/standing-data),沒有的航班才問 [adsbdb.com](https://www.adsbdb.com/);查詢完成後幾秒內陸續浮現,兩邊都查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
 - **依高度上色(FL COLOR)**:**ATC CONF** 的第六個開關,在 ROUTE 旁邊。依高度替飛機與 flight strip 上色,見[依高度上色](#依高度上色)。存 NVS。
 - **標籤開關(FLT LABEL)**:**ATC CONF** 的第七個開關,在 ROUTE / FL COLOR 下面那一列的左半邊(右半邊是 PPI)。亮著(預設)時每架飛機都顯示資料標籤;關掉後只有你點選的那架顯示標籤,進入衝突警告的飛機照樣保留標籤,航班一多畫面就清爽許多。存 NVS。
 
@@ -661,7 +678,7 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 ## 方形 480×480 版面
 
 給 Guition ESP32-S3-4848S040(`radar-s3-4848.yaml`)。功能與橫式版相同,改以 400×400 的方形區為中心重排。
-目前只在模擬器上做過與檢查過,還沒有在實機跑過。
+目前是 beta:beta3 起已有使用者在實機上使用,新版會先在模擬器檢查。
 
 ![模擬的 480×480 畫面:點飛機、開機型面板與航班列表,再依序看 CLK、SENSOR、CTRL、ALM 與 SYS 的四個分頁](square_480.webp)
 
@@ -682,9 +699,21 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 | **NET** | Wi-Fi 與 OpenSky 帳密,全寬鍵盤(開著時右欄會收起) |
 | **INFO** | 晶片、訊號、地圖、記憶體、快閃與幀率 |
 
-## 截圖存到 Home Assistant
+## 截圖
 
-在螢幕任意處**三指下滑**即截圖。裝置會快照 framebuffer、在 `http://flight-radar.local:8081/screenshot.bmp` 提供 800×480 BMP,並發出 HA 事件 `esphome.flight_radar_screenshot`。要自動存檔的話,在 HA 加入 **Downloader** 整合(設定下載目錄,例如 `/config/downloads`)並建立自動化:
+**截圖:** 在螢幕任意處**三指下滑**,或按板子網頁(`http://板子IP/`)或 Home Assistant 裡的 **Screenshot** 按鈕。Guition JC8012P4A1 只能用按鈕。
+
+**看圖與存檔:** 用瀏覽器打開 `http://板子IP:8081/screenshot.bmp`,再從瀏覽器另存。IP 跟板子網頁的一樣。圖是 BMP,大小與螢幕相同。
+
+- 圖只暫存在板子的記憶體裡,不是檔案。截下一張會蓋掉上一張,重開機就清掉。
+  ESP32-P4 Touch-LCD-7B 有插 microSD 卡時,會另存一份到卡裡。
+- 開機後要先截過一次圖,這個網址才打得開。
+- 螢幕關著時掃描線不會重畫,截到的掃描線位置可能不是最新的;飛機和地圖仍是最新的。
+- 若截圖顏色不對(紅藍對調),把 `radar_fetch.h` 的 `SHOT_SWAP_BYTES` 改成 `1` 重新燒錄。
+
+### 用 Home Assistant 自動存檔
+
+每次截圖也會發出 HA 事件 `esphome.flight_radar_screenshot`。在 HA 加入 **Downloader** 整合(設定下載目錄,例如 `/config/downloads`)並建立自動化:
 
 ```yaml
 automation:
@@ -699,11 +728,8 @@ automation:
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
 
-**從 Home Assistant 截圖:** 裝置的 **Screenshot** 按鈕(網頁介面也有)不用碰螢幕就能截一樣的圖,
-可以用手機按,也可以寫進自動化,例如每天早上截一張、或你關注的航班出現時截圖。上面那段自動化照樣會把圖存下來。
-螢幕關著時掃描線不會重畫,截到的掃描線位置可能不是最新的;飛機和地圖仍是最新的。
-
-也可以直接用瀏覽器開那個網址。若截圖顏色不對(紅藍對調),把 `radar_fetch.h` 的 `SHOT_SWAP_BYTES` 改成 `1` 重新燒錄。
+如果你的網路開不了 `flight-radar.local`,改用板子的 IP。自動化也可以去按 **Screenshot** 按鈕,
+例如每天早上截一張、或你關注的航班出現時截圖。
 
 ## 預設地點
 

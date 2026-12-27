@@ -1,9 +1,9 @@
 #pragma once
-// 時鐘頁 CTRL 模式:Home Assistant 裝置控制卡片(燈光 / 窗簾 / 空調 / 風扇),規劃見 PLAN_CTRL.md。
+// 時鐘頁 CTRL 模式:Home Assistant 裝置控制卡片(燈光 / 窗簾 / 空調 / 風扇 / 開關 / 腳本 / 自動化),規劃見 PLAN_CTRL.md。
 // 格子位置由 shub::layout_ctrl() 算好後交給 ctrl::place();卡片全部在 C++ 建立,
 // 字型、縮放 S()、選單外框沿用 sensors_hub.h。兩個分支共用(LVGL 8 / 9)。
 //
-// 第 i 格固定對應網頁的 *Control 1..6*(text,存 entity_id)。網路一律走 radar_bg 背景 task:
+// 第 i 格固定對應網頁的 *Control 1..6*(text,存 entity_id;可寫成「entity_id|短名稱」)。網路一律走 radar_bg 背景 task:
 // 清單 = Job 11,狀態 = Job 12(頁面顯示中每 5 秒);結果由主迴圈交給 show_list() / apply()。
 // 操作 = Job 13(服務呼叫):act() 先改畫面(樂觀更新)、排進 g_pend,tick() 到時間才送(− / + 去抖動),
 // 結果回來 call_done():成功 → 0.7 秒後回讀確認;失敗或送出後 4 秒沒回應 → 恢復原狀並在卡片上顯示錯誤。
@@ -15,9 +15,9 @@ namespace ctrl {
 
 using shub::S;
 
-enum Dom : uint8_t { D_NONE = 0, D_LIGHT, D_COVER, D_CLIMATE, D_FAN, D_N };
-static const char *const DOM_PREFIX[D_N] = {"", "light.", "cover.", "climate.", "fan."};
-static const char *const DOM_NAME[D_N] = {"", "LIGHT", "COVER", "CLIMATE", "FAN"};
+enum Dom : uint8_t { D_NONE = 0, D_LIGHT, D_COVER, D_CLIMATE, D_FAN, D_SWITCH, D_SCRIPT, D_AUTO, D_N };
+static const char *const DOM_PREFIX[D_N] = {"", "light.", "cover.", "climate.", "fan.", "switch.", "script.", "automation."};
+static const char *const DOM_NAME[D_N] = {"", "LIGHT", "COVER", "CLIMATE", "FAN", "SWITCH", "SCRIPT", "AUTOMATION"};
 
 inline Dom dom_of(const std::string &id) {
   for (int d = 1; d < D_N; d++)
@@ -39,6 +39,8 @@ struct Ent {
   std::string effects, effect;               // 燈的模式清單(; 分隔)與目前模式
   std::string err;       // 最近一次操作失敗的訊息(顯示 4 秒)
   uint32_t err_ms = 0;
+  std::string label;     // 使用者取的短名稱(Control N 寫「entity_id|短名稱」);空 = 用 HA 的名稱
+  uint32_t run_ms = 0;   // 腳本 / 自動化:點下去的時間,顯示 SENT 4 秒
 };
 inline Ent g_ent[shub::SLOT_MAX];
 
@@ -176,10 +178,17 @@ inline void tick() {
     } else if (p.active && p.sent_seq == p.seq) {
       // 逾時從背景真的開始送算起(HA 慢或連不上);還在排隊的話最多等 8 秒
       const uint32_t t0 = g_started ? g_started(i * 1000 + (int) (p.seq % 1000)) : 0;
-      if (t0 ? now - t0 > 4000 : now - p.sent_ms > 8000) rollback(i, "NO RESPONSE");
+      if (t0 && now - t0 > 4000 && g_ent[i].dom == D_AUTO) {
+        p.active = false;                // HA 等自動化整個跑完才回應,4 秒沒回是常態:已送達,不算失敗
+        g_poll_due = now;
+        render(i);
+      } else if (t0 ? now - t0 > 4000 : now - p.sent_ms > 8000) {
+        rollback(i, "NO RESPONSE");
+      }
     }
     Ent &e = g_ent[i];
     if (!e.err.empty() && now - e.err_ms > 4000) { e.err.clear(); render(i); }
+    if (e.run_ms && now - e.run_ms > 4000) { e.run_ms = 0; render(i); }
   }
   if (g_poll_due && (int32_t) (now - g_poll_due) >= 0) {
     g_poll_due = 0;
@@ -307,7 +316,7 @@ inline void render(int i) {
   }
   lv_obj_add_flag(t.add, LV_OBJ_FLAG_HIDDEN);
   shub::set_text(t.name, e.name.empty() ? e.id.c_str() : e.name.c_str());
-  shub::set_text(t.tag, DOM_NAME[e.dom]);
+  shub::set_text(t.tag, e.dom == D_AUTO ? "AUTO" : DOM_NAME[e.dom]);   // 卡片右上角放不下 AUTOMATION
   lv_obj_align_to(t.tag, t.gear, LV_ALIGN_OUT_LEFT_MID, -S(8), 0);
 
   char b[32], u[8] = "", sub[32] = "";
@@ -345,6 +354,15 @@ inline void render(int i) {
       on = e.state == "on";
       if (on && !std::isnan(e.pct)) { snprintf(b, sizeof(b), "%.0f", e.pct); strcpy(u, "%"); }
       if (e.osc == 1) strcpy(sub, "OSC");
+      break;
+    case D_SWITCH:
+      on = e.state == "on";
+      break;
+    case D_SCRIPT:
+    case D_AUTO:         // 自動化的 on / off 是「有沒有啟用」,不是正在執行
+      on = e.dom == D_SCRIPT && e.state == "on";
+      if (!na) snprintf(st, sizeof(st), "%s", on ? "RUNNING" : e.run_ms ? "SENT" : "TAP TO RUN");
+      if (!e.err.empty()) st[0] = 0;   // 錯誤訊息在同一行右邊,窄卡片會疊在一起
       break;
     default: break;
   }
@@ -449,7 +467,7 @@ inline void apply(const std::string &raw) {
     for (int i = 0; i < shub::SLOT_MAX; i++) {
       Ent &x = g_ent[i];
       if (x.id != f[0] || g_pend[i].active) continue;   // 操作中:等確認後的回讀
-      x.name = f[1];
+      x.name = x.label.empty() ? f[1] : x.label;
       x.state = f[2];
       float br = fnum(f[3]);
       x.bri = std::isnan(br) ? NAN : br * 100.0f / 255.0f;
@@ -488,11 +506,28 @@ inline void apply(const std::string &raw) {
 inline void set_ent(int slot, const std::string &id) {
   if (slot < 0 || slot >= shub::SLOT_MAX) return;
   Ent &e = g_ent[slot];
-  std::string nid = id_ok(id) && dom_of(id) != D_NONE ? id : std::string();
-  if (e.id == nid) return;
+  auto trim = [](const std::string &v) {
+    size_t a = v.find_first_not_of(' '), b = v.find_last_not_of(' ');
+    return a == std::string::npos ? std::string() : v.substr(a, b - a + 1);
+  };
+  const size_t bar = id.find('|');
+  const std::string eid = trim(id.substr(0, bar));
+  std::string label = bar == std::string::npos ? std::string() : trim(id.substr(bar + 1));
+  std::string nid = id_ok(eid) && dom_of(eid) != D_NONE ? eid : std::string();
+  if (nid.empty()) label.clear();
+  if (e.id == nid) {
+    if (e.label == label) return;
+    e.label = label;                    // 只改短名稱:狀態留著;清掉的話下次讀狀態就換回 HA 的名稱
+    if (!label.empty()) e.name = label;
+    g_pend[slot].snap.label = e.label;
+    g_pend[slot].snap.name = e.name;
+    render(slot);
+    return;
+  }
   e = Ent{};
   g_pend[slot] = Pend{};
   e.id = nid;
+  e.label = e.name = label;
   e.dom = dom_of(nid);
   recount();
   render(slot);
@@ -631,7 +666,7 @@ inline void show_list(const std::string &raw, int status) {
     char b[64];
     if (status == 401) snprintf(b, sizeof(b), "HA TOKEN REJECTED (401)");
     else if (status != 200) snprintf(b, sizeof(b), "HA NOT REACHABLE (%d)", status);
-    else snprintf(b, sizeof(b), "NO LIGHTS / COVERS / CLIMATE / FANS");
+    else snprintf(b, sizeof(b), "NO DEVICES FOUND");
     msg("HOME ASSISTANT", b, 0xFF7800);
     g_pick_slot = -1;
     return;
@@ -642,14 +677,19 @@ inline void show_list(const std::string &raw, int status) {
 // ---------------- 觸控操作 ----------------
 inline bool just_swiped() { return millis() - shub::g_gesture_ms < 600; }   // 滑完放開的那一下不算點
 
-// 點卡片:空格開選單;燈 / 風扇開關(窗簾、空調用下方按鈕)
+// 點卡片:空格開選單;燈 / 風扇 / 開關切換,腳本 / 自動化執行(窗簾、空調用下方按鈕)
 inline void tap(int i) {
   if (just_swiped()) return;
   Ent &e = g_ent[i];
   if (e.id.empty()) { open_slot(i); return; }
   if (!e.valid || e.state == "unavailable") return;
-  if (e.dom == D_LIGHT || e.dom == D_FAN) {
-    act(i, e.dom == D_LIGHT ? "light/toggle" : "fan/toggle", body_id(e));
+  if (e.dom == D_SCRIPT || e.dom == D_AUTO) {
+    if (g_pend[i].active) return;       // 上一次還沒確認:不要連點就跑兩次
+    act(i, e.dom == D_SCRIPT ? "script/turn_on" : "automation/trigger", body_id(e));
+    e.run_ms = millis() | 1;
+    render(i);
+  } else if (e.dom == D_LIGHT || e.dom == D_FAN || e.dom == D_SWITCH) {
+    act(i, e.dom == D_LIGHT ? "light/toggle" : e.dom == D_FAN ? "fan/toggle" : "switch/toggle", body_id(e));
     e.state = e.state == "on" ? "off" : "on";
     if (e.state == "on" && std::isnan(e.bri)) e.bri = e.bri_on;   // HA 開燈沿用上次亮度,滑桿先畫上去
     render(i);
