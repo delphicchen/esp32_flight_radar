@@ -3,6 +3,16 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.20] — 2026-12-27
+
+All seven S3 boards, and beta7 for the Guition ESP32-S3-4848S040 (square, 480×480).
+
+### Security
+- **The web page no longer gives away the Home Assistant token and the OpenSky client secret.** ESPHome's web
+  server masked one field but sent the real value in another, so anyone on the same network could read both
+  from `/events`. The web page and Home Assistant now only get `********`. Saved settings keep working.
+  Reported by @mhetrOStaR (#31).
+
 ## [v1.6.19] — 2026-12-27
 
 All seven S3 boards, and beta6 for the Guition ESP32-S3-4848S040 (square, 480×480).
