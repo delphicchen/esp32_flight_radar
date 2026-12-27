@@ -21,3 +21,8 @@ inline esp_err_t httpd_register_uri_handler(httpd_handle_t, const httpd_uri_t *)
 inline esp_err_t httpd_resp_set_type(httpd_req_t *, const char *) { return ESP_FAIL; }
 inline esp_err_t httpd_resp_send_chunk(httpd_req_t *, const char *, long) { return ESP_FAIL; }
 inline esp_err_t httpd_resp_send_404(httpd_req_t *) { return ESP_FAIL; }
+inline size_t httpd_req_get_hdr_value_len(httpd_req_t *, const char *) { return 0; }
+inline esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *, const char *, char *, size_t) { return ESP_FAIL; }
+inline esp_err_t httpd_resp_set_status(httpd_req_t *, const char *) { return ESP_FAIL; }
+inline esp_err_t httpd_resp_set_hdr(httpd_req_t *, const char *, const char *) { return ESP_FAIL; }
+inline esp_err_t httpd_resp_send(httpd_req_t *, const char *, long) { return ESP_FAIL; }

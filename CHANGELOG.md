@@ -3,6 +3,31 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Security
+- **Optional password for the board's web page.** Set **Web Password** and the web page, updates over Wi-Fi and
+  the screenshot address all ask for a login (user name `admin`). Leave it empty and nothing changes. Forgot
+  it? Hold the **SYSTEM** tab on the board for 5 seconds. See
+  [the guide](docs/USAGE.md#web-password-optional) before you set it, especially if the board is not in Home
+  Assistant yet.
+
+### Fixed
+- **The sweep no longer gets jerky after a few days.** The angle was calculated from the total uptime and lost
+  precision as it grew.
+- **After about 50 days without a restart, an aircraft source could stay paused for weeks.** The pause was
+  counted with a clock that starts again at zero after 49.7 days.
+- **A reply that broke off halfway no longer empties the radar.** The aircraft from the last complete reply stay.
+- **Aircraft without a callsign are told apart.** They were all called `?`, so tapping one selected several and
+  their trails got mixed up. They now show their address, for example `#8990AB`, until a callsign arrives.
+- **Rain that failed to download is no longer shown as "no rain".** The last complete picture stays and the
+  download is repeated. Changing a setting during a download no longer shows half a picture, and rain from the
+  previous range or location is no longer drawn in the wrong place. Near the date line both halves load now.
+- **A route is no longer remembered as unknown because a server was unreachable for a moment.** It is looked up again later.
+- **The stored map is only erased once the new one is arriving.** A failed download used to leave no map at all.
+- **Two one-time alarms set for the same minute:** the second one stayed on and rang the next day. Both are now
+  switched off.
+
 ## [v1.6.21] — 2026-12-27
 
 All seven S3 boards, and beta8 for the Guition ESP32-S3-4848S040 (square, 480×480).

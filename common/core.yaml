@@ -27,11 +27,13 @@ esphome:
     # (各板的 build_flags 會跟這裡合併)
     build_flags:
       - "-DLV_USE_ROLLER=1"
+      - "-DUSE_OTA_PASSWORD="          # 無線更新可以在執行期設密碼(web_pw.h)
   includes:
     - map_tiles.h          # 取代 map_data.h:地圖改成執行期從 maps 分割區載入
     - presets.h            # discussion #18 預設地點(PLAN_PRESETS.md)
     - aircraft_db.h        # 產生器:tools/make_aircraft_db.py(機型輪廓 + 規格表)
     - tz_db.h              # 產生器:tools/make_tz_db.py(時區 AUTO 用的 IANA→POSIX 表)
+    - web_pw.h             # 網頁密碼(選用)
     - radar_fetch.h
     - alarm.h
     - track_hist.h         # #22 選中航班的完整航跡歷史
@@ -45,6 +47,8 @@ esphome:
     priority: -100
     then:
       - lambda: |-
+          webpw::boot();
+          webpw::attach(lv_obj_get_parent(id(tab_sys_l)));   // 按住 SYSTEM 分頁 5 秒 = 清除網頁密碼
           secrets::ha_boot(id(ha_token), id(ha_url).state);   // 設定都還原了,核對 token 綁定的網址
           // 先把地圖從 maps 分割區載進來,再重建底圖 —— 順序不能反,否則第一張
           // 底圖會是空的,要等下一次座標/半徑變動才補上。沒有地圖(還沒下載過、
@@ -364,6 +368,11 @@ esp32:
 
 web_server:
   port: 80
+  # 網頁密碼由使用者在板子的網頁上設(Web Password,見 web_pw.h);沒設就不用登入。
+  # 這裡的值只是佔位:ESPHome 要在編譯時看到 auth 才會把登入檢查編進去。自己在 YAML 改成別的帳密也可以
+  auth:
+    username: admin
+    password: "set-on-the-board"
 
 api:
   reboot_timeout: 0s
@@ -403,16 +412,17 @@ time:
         then:
           - lambda: |-
               auto t = id(rtc_time).now();
-              if (!t.is_valid() || id(alarm_ringing)) return;
-              int iso = alarmpk::iso_today(t.day_of_week);
+              if (!t.is_valid()) return;
+              const int iso = alarmpk::iso_today(t.day_of_week);
+              bool busy = id(alarm_ringing);   // 已經在響:同一時間到點的其他組就併在這一次
               for (int i = 0; i < alarmui::g_n; i++) {
-                if (alarmpk::due(alarmui::g_cfg[i].a, t.hour, t.minute, iso)) {
-                  id(alarm_arm).execute(i, false);   // 解析該組的喇叭與聲音,再開始響
-                  // 只響一次的那組:響了就關掉(貪睡重響照常,用的是響鈴當下解析好的內容)
-                  if (alarmpk::once(alarmui::g_cfg[i].a))
-                    alarmui::commit_alarm(i, alarmpk::set_en(alarmui::g_cfg[i].a, false), true);
-                  break;
-                }
+                if (!alarmpk::due(alarmui::g_cfg[i].a, t.hour, t.minute, iso)) continue;
+                if (!busy) id(alarm_arm).execute(i, false);   // 解析該組的喇叭與聲音,再開始響
+                busy = true;
+                // 只響一次的那組:時間到了就關掉,併在別組一起響的也算,不然明天會再響一次
+                //(貪睡重響照常,用的是響鈴當下解析好的內容)
+                if (alarmpk::once(alarmui::g_cfg[i].a))
+                  alarmui::commit_alarm(i, alarmpk::set_en(alarmui::g_cfg[i].a, false), true);
               }
 
 # ---- 可在網頁(http://flight-radar.local)或 HA 填寫的設定 ----
@@ -445,6 +455,16 @@ text:
     entity_category: config
     on_value:
       - lambda: 'secrets::take(id(opensky_client_secret), secrets::os_secret);'   # 網頁與 HA 只看得到 ********
+  - platform: template
+    name: Web Password          # 選用:設了之後網頁、無線更新、截圖都要登入(帳號 admin);清空 = 不用密碼
+    id: web_password
+    mode: password
+    max_length: 72              # 密碼 64 字 + 貼在 ******** 後面的情況
+    optimistic: true
+    restore_value: true
+    entity_category: config
+    on_value:
+      - lambda: 'webpw::take(id(web_password));'
   - platform: template
     name: HA URL                # HA 位址;空值=http://homeassistant.local:8123,不通請填 IP
     id: ha_url
@@ -1929,7 +1949,7 @@ interval:
             return;
           }
           // OpenSky 失敗冷卻中(bg task 走免費來源)→ 節奏也切到免費來源的間隔
-          bool cooling = (millis() / 1000) < radar_bg::g_os_cooldown_until;
+          bool cooling = radar_bg::up_s() < radar_bg::g_os_cooldown_until;
           int itv = (id(data_src) != 0 || cooling) ? (int) id(poll_interval_alt).state
                                                    : (int) id(poll_interval).state;
           // 手選的免費來源因每日額度用完或 403 而暫停時會改抓 adsb.fi(do_states);
@@ -1938,7 +1958,7 @@ interval:
             static char last_lim[32] = "";
             static const char *const NM[] = {"", "A.LIVE", "ADSB.LOL", "ADSB.FI"};
             const int fs = id(data_src);
-            const bool fi_ok = fs != 3 && millis() / 1000 >= radar_bg::g_v2_cooldown_until[3];
+            const bool fi_ok = fs != 3 && radar_bg::up_s() >= radar_bg::g_v2_cooldown_until[3];
             const uint32_t left = (fs >= 1 && fs <= 3 && !fi_ok) ? radar_bg::v2_hold_left(fs) : 0;
             if (left > 0) {
               char lb[32];
@@ -1979,18 +1999,15 @@ interval:
             echo_init = true;
             id(echo_refresh).execute();
           }
-          // 回波請求被丟掉(佇列滿/中繼資料抓失敗)→ 每 5 秒重排一次,直到排進去為止
+          // 回波請求被丟掉(佇列滿/中繼資料抓失敗)→ 隔 g_echo_wait 重排一次(平常 5 秒),直到成功為止
           static uint32_t echo_retry_ms = 0;
-          if (radar_bg::g_echo_retry && id(echo_on) && millis() - echo_retry_ms > 5000 &&
+          if (radar_bg::g_echo_retry && id(echo_on) && millis() - echo_retry_ms > radar_bg::g_echo_wait &&
               wifi::global_wifi_component->is_connected()) {
             echo_retry_ms = millis();
             radar_bg::g_echo_retry = false;
             id(echo_refresh).execute();
           }
-          if (radar_bg::g_echo_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_echo_ready = false;
-            xSemaphoreGive(radar_bg::mtx());
+          if (radar_bg::echo_take()) {
             if (id(echo_on))
               id(rebuild_base).execute();   // 新幀預混合進底圖,一次算完
           }
@@ -2063,6 +2080,16 @@ interval:
             secrets::save(id(opensky_client_secret), secrets::os_secret);
           }
           if (secrets::g_bind_save) secrets::bind_store();
+          if (webpw::g_resave) {
+            webpw::g_resave = false;
+            secrets::save(id(web_password), webpw::pw);
+          }
+          if (webpw::g_clear) {
+            webpw::g_clear = false;
+            secrets::save(id(web_password), std::string());
+            lv_label_set_text(id(status_label), "WEB PASSWORD CLEARED");
+          }
+          webpw::tick();
           if (secrets::g_changed) {   // token 可用 / 停用:控制卡片、感測器、鬧鐘的提示馬上換
             secrets::g_changed = false;
             id(ctl_poll).execute();
@@ -2244,6 +2271,17 @@ interval:
           radar_bg::g_states_ready = false;
           xSemaphoreGive(radar_bg::mtx());
           id(fetch_ms) = millis();
+          // 選取中的飛機原本沒有呼號(#ICAO24),這次收到了:改跟著新名字,不要變成沒選
+          if (id(sel_cs_g).size() == 7 && id(sel_cs_g)[0] == '#') {
+            const uint32_t sh = (uint32_t) strtoul(id(sel_cs_g).c_str() + 1, nullptr, 16);
+            for (int i = 0; i < (int) id(ac_hex).size(); i++) {
+              if (id(ac_hex)[i] != sh || id(ac_cs)[i] == id(sel_cs_g)) continue;
+              id(sel_cs_g) = id(ac_cs)[i];
+              if (!id(info_on)) lv_label_set_text(id(sel_cs_l), id(sel_cs_g).c_str());
+              radar_bg::request_route(id(sel_cs_g));
+              break;
+            }
+          }
           // 選取中航班的詳情刷新(系統資訊顯示中則不覆蓋)
           if (!id(sel_cs_g).empty() && !id(info_on)) {
             int si = -1;
@@ -2802,7 +2840,8 @@ interval:
           const float PERIOD = (float) sweepfx::g_period;   // 一圈毫秒數(Sweep Period,預設 12 秒)
           uint32_t now = millis();
           float prev = id(sweep_angle);
-          float cur = fmodf((float) now / PERIOD * 360.0f, 360.0f);
+          // 先取餘數再轉浮點:直接把 now 轉 float,開機越久有效位數越不夠,幾天後掃描線會一頓一頓
+          float cur = (float) (now % (uint32_t) sweepfx::g_period) * 360.0f / PERIOD;
           id(sweep_angle) = cur;
           // 背光關著時面板雖然是暗的,LVGL 卻照常重繪(這個專案從來沒有呼叫
           // lvgl.pause)。掃描線每幀 invalidate 的是「圓心到端點」的軸對齊
