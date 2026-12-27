@@ -16,6 +16,9 @@ out first, because that is the part that costs you time.
   three airports, for example `ORD - ANC - TPE`. Found by @mhetrOStaR (#31).
 
 ### Fixed
+- **Downloads no longer lock the memory for several milliseconds.** The check for free memory before each
+  download now tries one allocation instead of walking the whole heap. On the S3 boards that walk made the
+  picture jump.
 - **The selected flight's route no longer gets stuck on `ROUTE ...`** when ROUTE labels are on and many other
   flights are still being looked up.
 
