@@ -3,6 +3,19 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.21-p4] — 2026-12-28
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Not run on a P4 board yet.
+
+### Security
+- **The Home Assistant token is only sent to the address it was saved for.** v1.6.20-p4 hid the token, but the
+  web page has no password, so anyone on the same network could change *HA URL* to their own computer and the
+  board would send them the real token. Now a changed *HA URL* puts the token on hold until you enter it again;
+  changing the URL back releases it. Nothing to do when you update.
+- **Names put into a Home Assistant template are checked first.** A crafted *Alarm Speaker* could add its own
+  template code to the request and read other data from Home Assistant.
+- Both were described in a public review of the source by [@zhangsheng5w](https://x.com/zhangsheng5w/status/2137156738155532319).
+
 ## [v1.6.20-p4] — 2026-12-27
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Not run on a P4 board yet.
