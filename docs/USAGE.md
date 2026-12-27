@@ -153,8 +153,10 @@ From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Tok
   the cards left and right to step through them. Web UI: *Clock Cards*. GRID sets the card count for
   SENSOR and CTRL (ALARM is a list; see [Alarm clock](#alarm-clock)).
 - **Add a device:** tap **+ ADD** (or a card's ⚙ → **CHANGE DEVICE**), pick LIGHT / COVER /
-  CLIMATE / FAN, then the entity. Card *N* is stored as *Control N* in the web UI; ⚙ → type menu →
+  CLIMATE / FAN / SWITCH / SCRIPT / AUTOMATION, then the entity. Card *N* is stored as *Control N* in the web UI; ⚙ → type menu →
   **REMOVE** clears it. In AUTO, one empty **+ ADD** card follows the last configured one.
+- **Short name:** *Control N* also takes `entity_id|Short name`, for example `switch.coffee_machine|Coffee`.
+  The card then shows that name instead of the one in Home Assistant.
 
 | Type | On the card | Under ⚙ |
 |---|---|---|
@@ -162,6 +164,9 @@ From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Tok
 | Cover | position slider; **OPEN / STOP / CLOSE** | |
 | Climate | target temperature slider; mode buttons (current one highlighted) | **MODE** (all modes) |
 | Fan | tap to toggle; speed slider (0 = off) | **OSCILLATE** |
+| Switch | tap to toggle | |
+| Script | tap to run; shows **RUNNING** while it runs | |
+| Automation | tap to run its actions now (its conditions are skipped, as with *Run actions* in Home Assistant) | |
 
 - Only what the device supports is shown. Sliders send when you let go.
 - The card changes at once and shows `...` until Home Assistant confirms. If the call fails or
@@ -264,7 +269,7 @@ Press the **ATC** button (in the top-right button row, between **ECHO** and **PW
 - Selected aircraft (no conflict) stay white.
 - **Static video map:** airspace boundaries (CTR-class zones brighter blue, TMA/CTA dimmer), runways with **dashed extended centerlines**, airport squares with ICAO codes, and navaid/fix triangles with names. From v1.5.2 these layers show in **every mode**, not only ATC mode; choose them under **ATC CONF** (below).
 - **Layer panel:** the **SYS** button has two amber tabs — **SYSTEM** (firmware version, hardware info + remaining OpenSky API quota, or the active free source when on adsb.lol / adsb.fi / airplanes.live) and **ATC CONF**, where four toggles (**AIRSPACE / RUNWAY / AIRPORT / FIXES**) choose which map layers to draw (saved to NVS). The idle bottom-right panel keeps showing the local weather as usual.
-- **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`), looked up per aircraft from [adsbdb.com](https://www.adsbdb.com/) in the background and cached, so each callsign is fetched only once. Lines appear as lookups complete (a few seconds); flights unknown to adsbdb simply show no third line. Saved to NVS like the other layer toggles.
+- **Route line (ROUTE):** a fifth toggle in **ATC CONF**. When on, each label grows a third line with the flight's **origin–destination** (e.g. `KHH-KIX`, or `ORD-ANC-TPE` with a stop), looked up per aircraft in the background and cached, so each callsign is fetched only once. The [VRS standing data](https://github.com/vradarserver/standing-data) served by adsb.lol comes first, [adsbdb.com](https://www.adsbdb.com/) only for flights it does not list. Lines appear as lookups complete (a few seconds); flights unknown to both simply show no third line. Saved to NVS like the other layer toggles.
 - **Colour by altitude (FL COLOR):** the sixth toggle in **ATC CONF**, beside ROUTE. Colours every aircraft and its flight strip by altitude; see [Colour by altitude](#colour-by-altitude). Saved to NVS.
 - **Label toggle (FLT LABEL):** the seventh toggle in **ATC CONF**, the left half of the row under ROUTE / FL COLOR (PPI is on the right). On (the default) every aircraft shows its data label; off, only the aircraft you tap keeps one (aircraft in a conflict alert keep theirs too), which declutters a busy sky. Saved to NVS.
 
@@ -529,9 +534,11 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 
 - **切換:** 時間下方的 **SENSOR** / **CTRL** / **ALARM**(大時鐘模式在左上角),或把卡片區左右滑動
   依序切換。網頁介面是 *Clock Cards*。SENSOR 與 CTRL 共用 GRID 格數(ALARM 是列表,見「[鬧鐘](#鬧鐘)」)。
-- **加裝置:** 點 **+ ADD**(或卡片 ⚙ → **CHANGE DEVICE**),選 LIGHT / COVER / CLIMATE / FAN,
-  再選實體。第 *N* 格存在網頁介面的 *Control N*;⚙ → 類型選單 → **REMOVE** 清掉。AUTO 時,
+- **加裝置:** 點 **+ ADD**(或卡片 ⚙ → **CHANGE DEVICE**),選 LIGHT / COVER / CLIMATE / FAN /
+  SWITCH / SCRIPT / AUTOMATION,再選實體。第 *N* 格存在網頁介面的 *Control N*;⚙ → 類型選單 → **REMOVE** 清掉。AUTO 時,
   最後一張有設定的卡片後面會多一張空的 **+ ADD**。
+- **短名稱:** *Control N* 也可以寫成 `entity_id|短名稱`,例如 `switch.coffee_machine|Coffee`,
+  卡片就顯示這個名稱,不用 Home Assistant 裡的。
 
 | 類型 | 卡片上 | ⚙ 裡 |
 |---|---|---|
@@ -539,6 +546,9 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 | 窗簾 | 位置滑桿;**OPEN / STOP / CLOSE** | |
 | 冷氣 | 設定溫度滑桿;模式按鈕(目前模式反白) | **MODE**(全部模式) |
 | 風扇 | 點卡片開關;風速滑桿(0 = 關) | **OSCILLATE** 擺頭 |
+| 開關 | 點卡片開關 | |
+| 腳本 | 點卡片執行;執行中顯示 **RUNNING** | |
+| 自動化 | 點卡片立刻執行動作(略過條件,同 Home Assistant 的「執行動作」) | |
 
 - 只顯示裝置支援的功能。滑桿放開才送出。
 - 卡片會立刻變化並標 `...`,等 Home Assistant 確認;呼叫失敗或 4 秒沒回應,卡片恢復原狀並以紅字顯示錯誤。
@@ -629,7 +639,7 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 - 選取中且無衝突的飛機維持白色。
 - **靜態航圖(video map)**:管制空域邊界(CTR 類亮藍、TMA/CTA 暗藍)、跑道與**虛線延伸中線**、機場方塊+ICAO 代碼、導航點三角+名稱。v1.5.2 起這些圖層**所有模式都會顯示**,不只 ATC 模式;要哪幾層在 **ATC CONF** 設定(見下)。
 - **圖層面板**:**SYS** 鈕內有兩個 amber 色分頁——**SYSTEM**(韌體版本、硬體資訊+OpenSky API 當日剩餘額度;用免費來源時改顯示目前來源)與 **ATC CONF**,後者的四個開關(**AIRSPACE / RUNWAY / AIRPORT / FIXES**)設定要畫哪些航圖圖層(存 NVS)。右下閒置畫面維持顯示在地天氣,跟原本一樣。
-- **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`),逐架在背景向 [adsbdb.com](https://www.adsbdb.com/) 查詢並快取,同一呼號只查一次;查詢完成後幾秒內陸續浮現,adsbdb 查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
+- **起訖站行(ROUTE)**:**ATC CONF** 的第五個開關。開啟後每個標籤多出第三行**起訖機場**(例 `KHH-KIX`,有中停時是 `ORD-ANC-TPE`),逐架在背景查詢並快取,同一呼號只查一次。先查 adsb.lol 提供的 [VRS standing data](https://github.com/vradarserver/standing-data),沒有的航班才問 [adsbdb.com](https://www.adsbdb.com/);查詢完成後幾秒內陸續浮現,兩邊都查無資料的航班就不顯示第三行。與其他圖層開關一樣存 NVS。
 - **依高度上色(FL COLOR)**:**ATC CONF** 的第六個開關,在 ROUTE 旁邊。依高度替飛機與 flight strip 上色,見[依高度上色](#依高度上色)。存 NVS。
 - **標籤開關(FLT LABEL)**:**ATC CONF** 的第七個開關,在 ROUTE / FL COLOR 下面那一列的左半邊(右半邊是 PPI)。亮著(預設)時每架飛機都顯示資料標籤;關掉後只有你點選的那架顯示標籤,進入衝突警告的飛機照樣保留標籤,航班一多畫面就清爽許多。存 NVS。
 

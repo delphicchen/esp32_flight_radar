@@ -5395,7 +5395,7 @@ lvgl:
                     - label: { id: route_btn_l, align: CENTER, text: "ROUTE", text_font: font_small, text_color: 0xE8A020 }
                   on_click:
                     - lambda: |-
-                        // 標籤起訖站行(逐架背景查 adsbdb 並快取);只動標籤,不需重建底圖
+                        // 標籤起訖站行(逐架背景查詢並快取);只動標籤,不需重建底圖
                         id(atc_route_on) = lv_obj_has_state((lv_obj_t *) id(route_btn), LV_STATE_CHECKED);
                         lv_obj_set_style_text_color(id(route_btn_l),
                             lv_color_hex(id(atc_route_on) ? 0x201200 : 0xE8A020), 0);

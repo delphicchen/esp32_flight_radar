@@ -3,6 +3,22 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+- **CTRL cards for switches, scripts and automations.** Tap a switch to toggle it, tap a script or an
+  automation to run it. *Control N* also takes `entity_id|Short name` for a name that fits the card.
+  Contributed by @mhetrOStaR (#31).
+
+### Changed
+- **Routes come from the VRS standing data first, adsbdb only for flights it does not list.** adsbdb had some
+  routes wrong: a flight landing in Taipei showed as Dallas to Anchorage. Routes with a stop now show all
+  three airports, for example `ORD - ANC - TPE`. Found by @mhetrOStaR (#31).
+
+### Fixed
+- **The selected flight's route no longer gets stuck on `ROUTE ...`** when ROUTE labels are on and many other
+  flights are still being looked up.
+
 ## [v1.6.18] — 2026-12-25
 
 All seven S3 boards, and beta5 for the Guition ESP32-S3-4848S040 (square, 480×480).
