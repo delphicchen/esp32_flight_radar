@@ -215,6 +215,14 @@ struct AcInfo {
   uint32_t hex = 0; // ICAO24 位址,查註冊國籍用(0 = 未知,OpenSky 走這條)
 };
 
+// 沒有呼號的飛機:用 ICAO24 位址當名字("#8990AB")。以前全部叫 "?",點一架會同時選到好幾架、軌跡也互相接錯
+inline std::string no_callsign(uint32_t hex) {
+  if (hex == 0) return "?";
+  char b[12];
+  snprintf(b, sizeof(b), "#%06X", (unsigned) hex);
+  return b;
+}
+
 struct Job {
   int type;  // 1 = states, 2 = route, 3 = echo, 4 = weather, 5 = speakers,
              // 6 = route cache, 7 = 機型查詢(callsign 欄放 ICAO24 十六進位字串),
@@ -242,24 +250,33 @@ inline volatile bool g_route_ready = false;
 // 原本 952KB + 1MB tile 暫存根本配不到,雨雲永遠畫不出來(#17)。
 #define ECHO_DS 2
 #define ECHO_N ((RADAR_CANVAS + ECHO_DS - 1) / ECHO_DS)
-inline uint8_t *g_echo_buf = nullptr;    // 離屏合成緩衝 ECHO_N*ECHO_N*3 (PSRAM)
+// 一整幀回波(PSRAM,像素緊接在結構後面)。背景下載時寫進新的一份,四塊圖都成功才交給主迴圈換上;
+// 下載到一半、或有一塊抓不到,底圖都照舊用上一幀,不會把缺的那塊當成沒下雨
+struct EchoFrame {
+  float lat, lon, range;                 // 這一幀對應的畫面;換了地點或比例尺就不能再用
+  // 非透明格的逐列水平範圍(x0 > x1 = 該列全透明):降雨通常只佔一小塊,底圖混色只走有資料的區段
+  int16_t x0[ECHO_N], x1[ECHO_N];
+  uint8_t *px() { return (uint8_t *) (this + 1); }   // ECHO_N * ECHO_N * 3
+};
+inline EchoFrame *g_echo = nullptr;       // 底圖用的這一幀,只有主迴圈會碰
+inline EchoFrame *g_echo_next = nullptr;  // 剛抓好、等主迴圈換上的(mtx 保護)
+inline EchoFrame *echo_new(float lat, float lon, float range) {
+  const size_t n = (size_t) ECHO_N * ECHO_N * 3;
+  auto *f = (EchoFrame *) heap_caps_malloc(sizeof(EchoFrame) + n, MALLOC_CAP_SPIRAM);
+  if (f == nullptr) return nullptr;
+  f->lat = lat; f->lon = lon; f->range = range;
+  for (int y = 0; y < ECHO_N; y++) { f->x0[y] = ECHO_N; f->x1[y] = -1; }
+  memset(f->px(), 0, n);
+  return f;
+}
 // 目前底圖上哪些回波格有雨(每格 1 位元,PSRAM):掃描線只提亮雨區(sweep_fx.h),不提亮顏色相近的縣市界。
-// 不能直接看 g_echo_buf:背景下載下一幀時會先把它清空。只有主迴圈(底圖重建 / 繪圖)會碰
+// 只有主迴圈(底圖重建 / 繪圖)會碰
 static constexpr int RAIN_STRIDE = (ECHO_N + 7) / 8;
 inline uint8_t *g_rain = nullptr;
-inline volatile bool g_echo_ready = false;   // true=g_echo_buf 有整幀待主迴圈換上
+inline volatile bool g_echo_ready = false;   // true=g_echo_next 有整幀待主迴圈換上
 inline volatile bool g_echo_retry = false;   // true=回波請求被丟掉/失敗,主迴圈稍後重排(換比例尺後常撞到佇列滿)
 inline uint8_t g_echo_opa = 100;           // 回波透明度 20~100%,合成時乘上每格 alpha(#23)
-// 回波非透明格的逐列水平範圍(以回波格為單位,x0 > x1 表示該列全透明)。
-// 底圖重建每次都要把回波混進去,降雨通常只佔畫面一小塊、常常甚至整張全空。
-// 合成時順手記下每列的左右界,混合就只走真的有資料的區段;
-// 空白列連一次 PSRAM 讀取都不必。初值 0/0 是安全的:未寫入的緩衝 alpha=0,
-// 混合迴圈本來就會跳過。
-inline int16_t g_echo_x0[ECHO_N];
-inline int16_t g_echo_x1[ECHO_N];
-inline void echo_spans_clear() {
-  for (int y = 0; y < ECHO_N; y++) { g_echo_x0[y] = ECHO_N; g_echo_x1[y] = -1; }
-}
+inline volatile uint32_t g_echo_wait = 5000;   // 重排前至少隔多久(ms);圖磚一直抓不到就逐次拉長
 inline volatile bool g_auth_fail = false;
 struct WxInfo { float temp, hum, wspd, wdir, pres; };   // pres:海平面氣壓 hPa   // 在地天氣(Open-Meteo)
 inline WxInfo g_wx;
@@ -351,6 +368,10 @@ inline esp_err_t http_evt_cb(esp_http_client_event_t *evt) {
     g_v2_rl_reset = atoi(evt->header_value);
   return ESP_OK;
 }
+
+// 開機到現在幾秒。不可用 millis() / 1000:49.7 天會歸零,冷卻期限與憑證期限記的是絕對時間,
+// 歸零後會一直「還沒到」,最久再等 49 天
+inline uint32_t up_s() { return (uint32_t) (esp_timer_get_time() / 1000000); }
 
 inline SemaphoreHandle_t mtx() {
   static SemaphoreHandle_t m = xSemaphoreCreateMutex();
@@ -454,7 +475,7 @@ inline std::string t_token;
 inline uint32_t t_token_exp = 0;
 
 inline bool ensure_token(const Job &j) {
-  if (!t_token.empty() && (millis() / 1000) < t_token_exp) return true;
+  if (!t_token.empty() && up_s() < t_token_exp) return true;
   int st = 0;
   std::string b = "grant_type=client_credentials&client_id=" + j.cid +
                   "&client_secret=" + j.sec;
@@ -470,7 +491,7 @@ inline bool ensure_token(const Job &j) {
   bool ok = esphome::json::parse_json(r, [](JsonObject root) -> bool {
     t_token = (const char *) (root["access_token"] | "");
     uint32_t exp = root["expires_in"] | 1800;
-    t_token_exp = millis() / 1000 + exp - 120;
+    t_token_exp = up_s() + exp - 120;
     return true;
   });
   if (!ok || t_token.empty()) { g_auth_fail = true; return false; }
@@ -498,7 +519,7 @@ inline bool do_states_opensky(const Job &j) {
   }
   std::vector<AcInfo> acs;
   float lat0 = j.lat, lon0 = j.lon;
-  esphome::json::parse_json(r, [&](JsonObject root) -> bool {
+  const bool whole = esphome::json::parse_json(r, [&](JsonObject root) -> bool {
     JsonArray sts = root["states"].as<JsonArray>();
     if (sts.isNull()) return true;
     for (JsonVariant v : sts) {
@@ -519,7 +540,7 @@ inline bool do_states_opensky(const Job &j) {
       const char *c = a[1] | "";
       ac.cs = c;
       while (!ac.cs.empty() && ac.cs.back() == ' ') ac.cs.pop_back();
-      if (ac.cs.empty()) ac.cs = "?";
+      if (ac.cs.empty()) ac.cs = no_callsign(ac.hex);
       float e = (alon - lon0) * 111.320f * coslat;
       float n = (alat - lat0) * 110.574f;
       ac.dist = sqrtf(e * e + n * n);
@@ -527,6 +548,10 @@ inline bool do_states_opensky(const Job &j) {
     }
     return true;
   });
+  if (!whole) {   // 只收到一半(連線中斷):畫面留著上一次的飛機
+    ESP_LOGW("radar_bg", "states: incomplete reply (%u bytes), keeping the last one", (unsigned) r.size());
+    return false;
+  }
   std::sort(acs.begin(), acs.end(),
             [](const AcInfo &a, const AcInfo &b) { return a.dist < b.dist; });
   xSemaphoreTake(mtx(), portMAX_DELAY);
@@ -540,7 +565,7 @@ inline bool do_states_opensky(const Job &j) {
 // airplanes.live / adsb.lol / adsb.fi(readsb JSON,免金鑰):回傳英制,這裡換算回公制
 // 使 UI/ATC 端與 OpenSky 完全同構;lc 由 now(epoch ms)- seen 還原成 last_contact
 inline void v2_cool(int src, uint32_t secs, uint8_t why) {
-  g_v2_cooldown_until[src] = millis() / 1000 + secs;
+  g_v2_cooldown_until[src] = up_s() + secs;
   g_v2_why[src] = why;
 }
 
@@ -578,12 +603,12 @@ inline void v2_note_status(int src, int st) {
 // 狀態列用:這個來源因每日額度或 403 還要停幾秒(短暫退避回 0,不打擾畫面)
 inline uint32_t v2_hold_left(int src) {
   if (src < 1 || src > 3 || g_v2_why[src] == 0) return 0;
-  const uint32_t now = millis() / 1000, until = g_v2_cooldown_until[src];
+  const uint32_t now = up_s(), until = g_v2_cooldown_until[src];
   return now < until ? until - now : 0;
 }
 
 inline bool do_states_v2(const Job &j, int src) {
-  if (millis() / 1000 < g_v2_cooldown_until[src]) return false;   // 冷卻中:手選來源也不發請求
+  if (up_s() < g_v2_cooldown_until[src]) return false;   // 冷卻中:手選來源也不發請求
   float r_nm = j.range / 1.852f;
   if (r_nm > 250.0f) r_nm = 250.0f;   // v2 API 半徑上限 250 nm(463 km)
   char url[160];
@@ -606,7 +631,7 @@ inline bool do_states_v2(const Job &j, int src) {
   std::vector<AcInfo> acs;
   float lat0 = j.lat, lon0 = j.lon;
   float coslat = cosf(j.lat * 3.14159265f / 180.0f);
-  esphome::json::parse_json(r, [&](JsonObject root) -> bool {
+  const bool whole = esphome::json::parse_json(r, [&](JsonObject root) -> bool {
     uint32_t now_s = (uint32_t) ((root["now"] | 0.0) / 1000.0);
     JsonArray arr = root["ac"].as<JsonArray>();
     if (arr.isNull()) return true;
@@ -633,7 +658,7 @@ inline bool do_states_v2(const Job &j, int src) {
       const char *c = a["flight"] | "";
       ac.cs = c;
       while (!ac.cs.empty() && ac.cs.back() == ' ') ac.cs.pop_back();
-      if (ac.cs.empty()) ac.cs = "?";
+      if (ac.cs.empty()) ac.cs = no_callsign(ac.hex);
       float e = (alon - lon0) * 111.320f * coslat;
       float n = (alat - lat0) * 110.574f;
       ac.dist = sqrtf(e * e + n * n);
@@ -641,6 +666,10 @@ inline bool do_states_v2(const Job &j, int src) {
     }
     return true;
   });
+  if (!whole) {   // 只收到一半(連線中斷):畫面留著上一次的飛機
+    ESP_LOGW("radar_bg", "states: incomplete reply (%u bytes), keeping the last one", (unsigned) r.size());
+    return false;
+  }
   std::sort(acs.begin(), acs.end(),
             [](const AcInfo &a, const AcInfo &b) { return a.dist < b.dist; });
   xSemaphoreTake(mtx(), portMAX_DELAY);
@@ -659,7 +688,7 @@ inline void do_states(const Job &j) {
     return;
   }
   // OpenSky 主線:冷卻中直接走免費來源;失敗設 10 分鐘冷卻,到期自動回試
-  uint32_t now = millis() / 1000;
+  uint32_t now = up_s();
   if (now >= g_os_cooldown_until) {
     if (do_states_opensky(j)) { g_os_cooldown_until = 0; return; }
     g_os_cooldown_until = now + 600;
@@ -686,8 +715,9 @@ inline int lookup_route(const std::string &cs, std::string &rt) {
   int st = 0;
   std::string r = http_req("https://vrs-standing-data.adsb.lol/routes/" + cs.substr(0, 2) + "/" + cs + ".json",
                            false, "", nullptr, "", st);
+  bool vrs_ok = st == 404;                          // 404 = 確定沒有這班
   if (st == 200 && !r.empty()) {
-    esphome::json::parse_json(r, [&](JsonObject root) -> bool {
+    vrs_ok = esphome::json::parse_json(r, [&](JsonObject root) -> bool {
       JsonArray ap = root["_airports"];
       const size_t n = ap.size();
       if (n < 2) return true;
@@ -706,7 +736,7 @@ inline int lookup_route(const std::string &cs, std::string &rt) {
   }
   r = http_req("https://api.adsbdb.com/v0/callsign/" + cs, false, "", nullptr, "", st);
   if (st == 200 && !r.empty()) {
-    esphome::json::parse_json(r, [&](JsonObject root) -> bool {
+    const bool whole = esphome::json::parse_json(r, [&](JsonObject root) -> bool {
       JsonObject fr = root["response"]["flightroute"];
       if (!fr.isNull()) {
         const char *o = fr["origin"]["iata_code"] | "";
@@ -715,9 +745,11 @@ inline int lookup_route(const std::string &cs, std::string &rt) {
       }
       return true;
     });
+    if (!whole) return -1;
   } else if (st != 200 && st != 404) {
     return -1;
   }
+  if (rt.empty() && !vrs_ok) return -1;              // adsbdb 沒有、VRS 又沒連上:不能說「查無資料」
   return rt.empty() ? 0 : 1;
 }
 
@@ -733,6 +765,7 @@ inline std::string route_text(const std::string &r) {
 // callsign → "KHH-KIX";"" = 查詢中,"-" = 查無資料(不再重查)。
 // 與 g_route 同一把 mtx 保護;背景 task 逐架查 lookup_route(),查過即快取。
 inline std::map<std::string, std::string> g_rcache;
+inline std::map<std::string, uint32_t> g_rretry;     // 連不上的那幾班:幾秒(up_s)之後才再查,不要每幀重問
 
 inline void do_route(const Job &j) {                 // 使用者選中的那一架
   std::string r;
@@ -748,8 +781,11 @@ inline void do_route_cache(const Job &j) {
   std::string rt;
   const int res = lookup_route(j.callsign, rt);
   xSemaphoreTake(mtx(), portMAX_DELAY);
-  if (res < 0) g_rcache.erase(j.callsign);           // 網路 / 限流:不寫入快取,之後重試
-  else g_rcache[j.callsign] = res ? rt : std::string("-");
+  if (res < 0) {                                     // 網路 / 限流:不寫入快取,5 分鐘後重試
+    g_rcache.erase(j.callsign);
+    if (g_rretry.size() > 120) g_rretry.clear();
+    g_rretry[j.callsign] = up_s() + 300;
+  } else g_rcache[j.callsign] = res ? rt : std::string("-");
   xSemaphoreGive(mtx());
 }
 
@@ -1228,13 +1264,14 @@ inline void do_ctl_call(const Job &j) {
   xSemaphoreGive(mtx());
 }
 
-// ---- pngle 解碼 context:tile 像素解出來就直接寫進 g_echo_buf ----
+// ---- pngle 解碼 context:tile 像素解出來就直接寫進回波幀 ----
 // 原本先把整塊 tile 解進 512x512 RGBA 暫存(1MB PSRAM)再逐格取樣。改成事先算好
 // 「tile 第 tx 欄 / 第 ty 列覆蓋哪幾個回波格」,解碼回呼查表直接寫,省掉暫存;
 // 每格取的仍是格中心落到的那個 tile 像素(最近鄰),結果跟原本取樣一致。
 struct PngCtx {
   int w, h;
   const int16_t *xlo, *xhi, *ylo, *yhi;   // tile 欄/列 → 回波格範圍 [lo,hi],lo>hi=不覆蓋
+  EchoFrame *f;
 };
 
 inline void png_on_draw(pngle_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
@@ -1245,7 +1282,7 @@ inline void png_on_draw(pngle_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t
   for (uint32_t yy = y; yy < y + h && (int) yy < c->h; yy++) {
     for (int ey = c->ylo[yy]; ey <= c->yhi[yy]; ey++) {
       int dy = ey * ECHO_DS + ECHO_DS / 2 - RADAR_CX;
-      uint8_t *orow = g_echo_buf + (size_t) ey * ECHO_N * 3;
+      uint8_t *orow = c->f->px() + (size_t) ey * ECHO_N * 3;
       for (uint32_t xx = x; xx < x + w && (int) xx < c->w; xx++) {
         for (int ex = c->xlo[xx]; ex <= c->xhi[xx]; ex++) {
           int dx = ex * ECHO_DS + ECHO_DS / 2 - RADAR_CX;
@@ -1254,8 +1291,8 @@ inline void png_on_draw(pngle_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t
           op[0] = col.full & 0xFF;
           op[1] = (col.full >> 8) & 0xFF;
           op[2] = rgba[3];
-          if (ex < g_echo_x0[ey]) g_echo_x0[ey] = (int16_t) ex;   // 這列有降雨的左右界,
-          if (ex > g_echo_x1[ey]) g_echo_x1[ey] = (int16_t) ex;   // 供底圖混合跳過空白區
+          if (ex < c->f->x0[ey]) c->f->x0[ey] = (int16_t) ex;   // 這列有降雨的左右界,
+          if (ex > c->f->x1[ey]) c->f->x1[ey] = (int16_t) ex;   // 供底圖混合跳過空白區
         }
       }
     }
@@ -1278,32 +1315,33 @@ inline void echo_axis_map(int16_t *lo, int16_t *hi, int n, int t, float b,
   }
 }
 
-// 下載單一 tile PNG → pngle 邊解碼邊寫進 g_echo_buf 對應的回波格
+// 下載單一 tile PNG → pngle 邊解碼邊寫進這一幀對應的回波格
 // 回波格 3 bytes:[color_lo][color_hi][alpha](= LVGL TRUE_COLOR_ALPHA 16bpp)
 // map:4*tw 個 int16 的對照表空間(tw == th)
-inline void echo_composite_tile(const std::string &url, int16_t *map, int tw, int th,
+inline bool echo_composite_tile(EchoFrame *f, const std::string &url, int16_t *map, int tw, int th,
                                 int i, int j, float bx, float by,
                                 float tile_km, float range) {
   int st = 0;
   std::string png = http_req(url, false, "", nullptr, "", st, 32768);
-  if (st != 200 || png.empty()) { ESP_LOGW("radar_bg", "tile http %d", st); return; }
+  if (st != 200 || png.empty()) { ESP_LOGW("radar_bg", "tile http %d", st); return false; }
   const float kmpp = 2.0f * range / (float) RADAR_CANVAS;
-  PngCtx ctx = { tw, th, map, map + tw, map + 2 * tw, map + 3 * tw };
+  PngCtx ctx = { tw, th, map, map + tw, map + 2 * tw, map + 3 * tw, f };
   echo_axis_map(map, map + tw, tw, i, bx, tile_km, kmpp);
   echo_axis_map(map + 2 * tw, map + 3 * tw, th, j, by, tile_km, kmpp);
   pngle_t *p = pngle_new();
-  if (!p) return;
+  if (!p) return false;
   pngle_set_user_data(p, &ctx);
   pngle_set_draw_callback(p, png_on_draw);
   int fed = pngle_feed(p, png.data(), png.size());
   pngle_destroy(p);
   if (fed < 0) ESP_LOGW("radar_bg", "png decode err");
+  return fed >= 0;
 }
 
-// RainViewer:抓最新圖層 → 2x2 拼磚,全程背景下載+解碼+合成到 g_echo_buf
+// RainViewer:抓最新圖層 → 2x2 拼磚,全程背景下載+解碼+合成
 // 回波每塊圖之間的空檔(分散 PSRAM / 網路壓力):期間佇列裡有別的工作就先做,不要讓航班、點選的
 // 起訖站、天氣乾等(白牌實測:開機那次回波佔住通道 23 秒,天氣排了 23 秒)。又來一個回波請求就丟掉、
-// 記 g_echo_retry,這一幀做完主迴圈再重排(g_echo_buf 只能有一個人寫)。
+// 記 g_echo_retry,這一幀做完主迴圈再重排。
 inline void run_main(Job *j);
 inline void serve_while_waiting(uint32_t ms) {
   const uint32_t end = millis() + ms;
@@ -1349,35 +1387,52 @@ inline void do_echo(const Job &j) {
   long y0 = (long) floorf(yf - 0.5f);
   float bx = xf - x0, by = yf - y0;
 
-  // 緩衝(PSRAM):回波格 ECHO_N*ECHO_N*3 + tile→回波格對照表 4*512 int16(4KB)
   const int TW = 512, TH = 512;
-  // 配到就先清成透明。底圖混色只看 g_echo_buf 非空,若下面 map 配置失敗提早
-  // return,沒清過的 PSRAM 雜訊會被當成回波 —— 逐列範圍初值 0/0,每列第 0 欄
-  // 混進雜訊,畫面最左邊出現一條 1px 彩色直線(#19)。
-  if (!g_echo_buf) {
-    g_echo_buf = (uint8_t *) heap_caps_malloc((size_t) ECHO_N * ECHO_N * 3, MALLOC_CAP_SPIRAM);
-    if (g_echo_buf) {
-      memset(g_echo_buf, 0, (size_t) ECHO_N * ECHO_N * 3);
-      echo_spans_clear();
-    }
-  }
-  static int16_t *map = nullptr;
+  static int16_t *map = nullptr;               // tile → 回波格對照表,4KB
   if (!map) map = (int16_t *) heap_caps_malloc((size_t) TW * 4 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-  if (!g_echo_buf || !map) { ESP_LOGE("radar_bg", "echo buf alloc fail"); return; }
-
-  memset(g_echo_buf, 0, (size_t) ECHO_N * ECHO_N * 3);   // 先清成透明(離屏,不影響畫面)
-  echo_spans_clear();   // 逐列範圍跟著歸零,不然會留著上一幀的降雨區
-  for (int k = 0; k < 4; k++) {
+  EchoFrame *f = echo_new(j.lat, j.lon, j.range);
+  bool ok = f != nullptr && map != nullptr;
+  if (!ok) ESP_LOGE("radar_bg", "echo buf alloc fail");
+  const long nt = 1L << zbest;
+  for (int k = 0; ok && k < 4; k++) {
+    const long tx = ((x0 + k % 2) % nt + nt) % nt, ty = y0 + k / 2;   // 換日線附近:x 繞回另一邊
+    if (ty < 0 || ty >= nt) continue;                                 // 南北極以外沒有圖
     char url[200];
     snprintf(url, sizeof(url), "%s%s/512/%d/%ld/%ld/2/1_1.png",
-             host.c_str(), path.c_str(), zbest, x0 + k % 2, y0 + k / 2);
-    echo_composite_tile(url, map, TW, TH, k % 2, k / 2, bx, by, tkm, j.range);
-    if (k < 3) serve_while_waiting(2500);   // 每塊間隔,分散 PSRAM/網路壓力(空檔先做別的工作)
+             host.c_str(), path.c_str(), zbest, tx, ty);
+    ok = echo_composite_tile(f, url, map, TW, TH, k % 2, k / 2, bx, by, tkm, j.range);
+    if (ok && k < 3) serve_while_waiting(2500);   // 每塊間隔,分散 PSRAM/網路壓力(空檔先做別的工作)
   }
+  static uint8_t fails = 0;
+  if (!ok) {                                   // 缺一塊就整幀不要:畫面留著上一幀,30 秒、1 分…最長 8 分鐘後重抓
+    heap_caps_free(f);
+    g_echo_wait = 30000u << std::min<int>(fails, 4);
+    if (fails < 4) fails++;
+    g_echo_retry = true;
+    return;
+  }
+  fails = 0;
+  g_echo_wait = 5000;
   xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_echo_ready = true;   // 整幀就緒,等主迴圈 memcpy 換上
+  std::swap(f, g_echo_next);                   // 上一幀主迴圈還沒取走的話,換回來釋放掉
+  g_echo_ready = true;
   xSemaphoreGive(mtx());
+  heap_caps_free(f);
   ESP_LOGI("radar_bg", "echo frame ready z=%d tile=%.0fkm", zbest, tkm);
+}
+
+// 主迴圈:把抓好的一幀換上(回傳 true = 要重建底圖)
+inline bool echo_take() {
+  if (!g_echo_ready) return false;
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  EchoFrame *f = g_echo_next;
+  g_echo_next = nullptr;
+  g_echo_ready = false;
+  xSemaphoreGive(mtx());
+  if (f == nullptr) return false;
+  heap_caps_free(g_echo);
+  g_echo = f;
+  return true;
 }
 
 // ---- 地圖圖磚下載(job 8)-------------------------------------------------
@@ -1445,13 +1500,7 @@ inline void do_maps(const Job &j) {
     }
 
   g_maps_total = (int) cells.size();
-  if (!maptiles::store_begin(part, j.lat, j.lon, (uint16_t) j.range, (uint8_t) level,
-                             part->size - sizeof(maptiles::StoreHeader))) {
-    ESP_LOGE("radar_bg", "maps: erase/begin failed");
-    g_maps_busy = false;
-    return;
-  }
-
+  // 分割區等第一格確定抓到、驗證過才抹(下面的迴圈):斷線或伺服器壞掉時,原本的地圖還在
   size_t at = 0;
   int n = 0, http_fail = 0;   // http_fail:逾時/非 200/驗證不過 —— 404(海上)不算
   for (auto &c : cells) {
@@ -1470,6 +1519,12 @@ inline void do_maps(const Job &j) {
       continue;
     }
     if (at + blob.size() + sizeof(maptiles::StoreHeader) > part->size) break;
+    if (n == 0 && !maptiles::store_begin(part, j.lat, j.lon, (uint16_t) j.range, (uint8_t) level,
+                                         part->size - sizeof(maptiles::StoreHeader))) {
+      ESP_LOGE("radar_bg", "maps: erase/begin failed");
+      g_maps_busy = false;
+      return;
+    }
     if (!maptiles::store_append(part, at, blob.data(), blob.size())) {
       ESP_LOGE("radar_bg", "maps: flash write failed");
       g_maps_busy = false;
@@ -1482,8 +1537,7 @@ inline void do_maps(const Job &j) {
   }
 
   if (n == 0) {
-    // 一格都沒拿到就不要蓋掉舊地圖 —— 分割區已經抹掉了,但不補 complete 旗標,
-    // 讀取端會當成沒有地圖,下次連上網再重試。
+    // 一格都沒拿到:分割區沒動過,舊地圖還在,下次連上網再重試。
     ESP_LOGW("radar_bg", "maps: nothing downloaded (%d http failures)", http_fail);
     if (http_fail > 0) g_maps_retry = true;
     g_maps_busy = false;
@@ -1835,6 +1889,11 @@ inline std::string route_cache_get(const std::string &cs) {
     xSemaphoreGive(mtx());
     return v;
   }
+  auto rt = g_rretry.find(cs);
+  if (rt != g_rretry.end()) {
+    if (up_s() < rt->second) { xSemaphoreGive(mtx()); return ""; }
+    g_rretry.erase(rt);
+  }
   if (g_rcache.size() > 120) g_rcache.clear();   // 防跨日航班累積吃 PSRAM
   g_rcache[cs] = "";                             // 標記查詢中(去重)
   xSemaphoreGive(mtx());
@@ -2094,14 +2153,16 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       c_gen = maptiles::generation;
     }
   }
-  // 回波預混合:g_echo_buf 為 [color_lo][color_hi][alpha],每格放大成
-  // ECHO_DS×ECHO_DS 混進底圖。只走 g_echo_x0/x1 記下的逐列範圍——降雨通常只佔
+  // 回波預混合:回波幀為 [color_lo][color_hi][alpha],每格放大成
+  // ECHO_DS×ECHO_DS 混進底圖。只走 x0/x1 記下的逐列範圍——降雨通常只佔
   // 畫面一小塊,沒下雨時整張全空,只碰真的有資料的區段。底圖重建每次都做這一步
   // (不進快取),所以省下的是每次的固定成本。
   if (!radar_bg::g_rain)
     radar_bg::g_rain = (uint8_t *) heap_caps_malloc((size_t) radar_bg::RAIN_STRIDE * ECHO_N, MALLOC_CAP_SPIRAM);
   if (radar_bg::g_rain) memset(radar_bg::g_rain, 0, (size_t) radar_bg::RAIN_STRIDE * ECHO_N);
-  if (echo_show && radar_bg::g_echo_buf) {
+  radar_bg::EchoFrame *const ef = radar_bg::g_echo;
+  // 換了地點或比例尺、新的一幀還沒到:舊的位置對不上,先不畫
+  if (echo_show && ef != nullptr && ef->lat == lat0 && ef->lon == lon0 && ef->range == rng) {
     const uint16_t eopa = radar_bg::g_echo_opa;   // 使用者設的回波透明度(%)
     lv_color_t *rows = (lv_color_t *) (void *) img->data;
     // 地圖輪廓蓋在回波上(#23:大雨把海岸線整片蓋掉):混色後與快取(底色+輪廓)
@@ -2113,9 +2174,9 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     const int floor_g = LV_COLOR_GET_G(lv_color_hex(COAST_FLOOR)), base_g = LV_COLOR_GET_G(base_c);
     for (int y = 0; y < RADAR_CANVAS; y++) {
       const int ey = y / ECHO_DS;
-      const int xa = radar_bg::g_echo_x0[ey], xb = radar_bg::g_echo_x1[ey];
+      const int xa = ef->x0[ey], xb = ef->x1[ey];
       if (xa > xb) continue;   // 整列無降雨:一次 PSRAM 讀取都不必
-      const uint8_t *srow = radar_bg::g_echo_buf + (size_t) ey * ECHO_N * 3;
+      const uint8_t *srow = ef->px() + (size_t) ey * ECHO_N * 3;
       if (radar_bg::g_rain && y % ECHO_DS == 0) {
         uint8_t *mr = radar_bg::g_rain + (size_t) ey * radar_bg::RAIN_STRIDE;
         for (int ex = xa; ex <= xb; ex++)
@@ -2517,6 +2578,7 @@ inline bool sd_save_shot() { return false; }
 #endif  // RADAR_SD_SPI
 
 inline esp_err_t shot_http_get(httpd_req_t *req) {
+  if (!webpw::http_ok(req)) return ESP_OK;     // 設了 Web Password 就要登入
   struct Busy { Busy() { g_shot_busy = true; } ~Busy() { g_shot_busy = false; } } busy;
   if (!g_shot_valid || (!g_shot_buf && !g_shot_rle)) { httpd_resp_send_404(req); return ESP_OK; }
   const int H = SCREEN_H;

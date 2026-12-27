@@ -97,7 +97,7 @@ Troubleshooting: `SET HA URL / TOKEN IN WEB UI` = step 2 not done yet; `TOKEN IN
 
 > **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the alarm only uses it for read-only queries (speaker list, media library, TTS engines, speaker state).
 >
-> From v1.6.20 the web page and Home Assistant only get `********` for **HA Token** and **OpenSky Client Secret**, never the saved value. To change one, type or paste the new value; to remove it, clear the field. Up to v1.6.19 anyone on your LAN could read both from `http://<device>/events`. If people you don't trust use your network, revoke the old token in Home Assistant after updating and create a new one. The web page itself still has no password.
+> From v1.6.20 the web page and Home Assistant only get `********` for **HA Token** and **OpenSky Client Secret**, never the saved value. To change one, type or paste the new value; to remove it, clear the field. Up to v1.6.19 anyone on your LAN could read both from `http://<device>/events`. If people you don't trust use your network, revoke the old token in Home Assistant after updating and create a new one. The web page itself has no password unless you set one: see [Web password](#web-password-optional).
 >
 > From v1.6.21 the board only sends the token to the **HA URL** it was saved with. If you change **HA URL**, the **HA Token** field goes blank and the screen asks for it again: paste the token once more, *after* changing the URL. Changing the URL back also works. Up to v1.6.20 anyone on your LAN could point **HA URL** at their own computer and receive the token.
 >
@@ -338,7 +338,8 @@ automation:
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
 
-If `flight-radar.local` does not work on your network, use the board's IP instead. An automation can also
+If `flight-radar.local` does not work on your network, use the board's IP instead. With a
+[web password](#web-password-optional), write the address as `http://admin:PASSWORD@<board IP>:8081/screenshot.bmp`. An automation can also
 press the **Screenshot** button, for example every morning or when a flight you are watching shows up.
 
 ## Location presets
@@ -367,6 +368,29 @@ Each [release](https://github.com/delphicchen/esp32_flight_radar/releases) has t
 | `…factory.bin` | First installation, or recovery, over USB (the [web installer](https://delphicchen.github.io/esp32_flight_radar/install.html) uses this one). The OTA page rejects it |
 
 Pick the file for your own board: another board's image starts, but leaves the screen black.
+
+## Web password (optional)
+
+The board's web page has no password unless you set one, so anyone on the same network can change settings or
+install firmware. To close it, open `http://<board IP>/`, type a password (up to 64 characters) into
+**Web Password** and press Enter. The user name is always `admin`. From then on you have to log in for:
+
+- the web page and its **OTA Update**
+- screenshots on `:8081`
+- wireless updates with `esphome run` (same password; add it to your YAML as `ota: - platform: esphome` with `password:`)
+
+**Home Assistant:** a board that is already added keeps working (Home Assistant 2025.8 or newer). While a password is set, no new Home
+Assistant can connect to the board, because it could simply remove the password. So add the board to Home
+Assistant first, then set the password. To add it later, clear the password, add the board, and set it again.
+
+**Changing or removing it:** type a new one over the `********`, or clear the field. After the first time,
+restart the board once: pages that were already open stay connected until then.
+
+**Forgot it?** On the board, open **SYS** and hold the **SYSTEM** tab (**INFO** on the 480×480 board) for 5 seconds. The status line shows
+`WEB PASSWORD CLEARED`.
+
+The page uses plain HTTP, so the password is not encrypted on its way through your network. It keeps other
+people on your Wi-Fi out; it is not made for opening the board to the internet.
 
 ## Using it outside Taiwan
 
@@ -522,11 +546,11 @@ SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `medi
 
 > **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;鬧鐘只會用它做唯讀的查詢(喇叭清單、媒體庫、TTS 引擎、喇叭狀態)。
 >
-> 從 v1.6.20 起,網頁和 Home Assistant 只會拿到 **HA Token** 與 **OpenSky Client Secret** 的 `********`,拿不到已存的內容。要換就直接輸入或貼上新值,要刪除就把欄位清空。v1.6.19 以前,同一區網上的任何人都能從 `http://<裝置>/events` 讀到這兩項;如果你的網路有不信任的人在用,更新後請到 Home Assistant 撤銷舊權杖、另建一個。網頁本身仍然沒有密碼。
+> 從 v1.6.20 起,網頁和 Home Assistant 只會拿到 **HA Token** 與 **OpenSky Client Secret** 的 `********`,拿不到已存的內容。要換就直接輸入或貼上新值,要刪除就把欄位清空。v1.6.19 以前,同一區網上的任何人都能從 `http://<裝置>/events` 讀到這兩項;如果你的網路有不信任的人在用,更新後請到 Home Assistant 撤銷舊權杖、另建一個。網頁本身預設沒有密碼,可以自己設,見[網頁密碼](#網頁密碼選用)。
 >
 > 從 v1.6.21 起,權杖只會送到儲存它時的那個 **HA URL**。改了 **HA URL** 之後,**HA Token** 欄位會變成空白,畫面也會要你重新設定:請在改完網址**之後**再貼一次權杖。把網址改回原本的也可以。v1.6.20 以前,同一區網上的任何人都能把 **HA URL** 改成自己的電腦,收到你的權杖。
 >
-> 這不代表可以放在不信任的網路上:網頁沒有密碼,同一個網路裡的人仍然能改設定或安裝別的韌體。
+> 這不代表可以放在不信任的網路上:沒有設網頁密碼的話,同一個網路裡的人仍然能改設定或安裝別的韌體。
 
 ## 時鐘/感測器頁
 
@@ -736,7 +760,8 @@ automation:
           filename: "radar_{{ now().strftime('%Y%m%d_%H%M%S') }}.bmp"
 ```
 
-如果你的網路開不了 `flight-radar.local`,改用板子的 IP。自動化也可以去按 **Screenshot** 按鈕,
+如果你的網路開不了 `flight-radar.local`,改用板子的 IP。設了[網頁密碼](#網頁密碼選用)的話,網址要寫成
+`http://admin:密碼@<板子的 IP>:8081/screenshot.bmp`。自動化也可以去按 **Screenshot** 按鈕,
 例如每天早上截一張、或你關注的航班出現時截圖。
 
 ## 預設地點
@@ -761,6 +786,26 @@ automation:
 | `…factory.bin` | 第一次安裝或救援,用 USB 燒錄([網頁安裝](https://delphicchen.github.io/esp32_flight_radar/install.html)用的就是這個)。OTA 頁面不收 |
 
 請選自己那塊板子的檔案:別塊板的映像會啟動,但畫面全黑。
+
+## 網頁密碼(選用)
+
+板子的網頁預設沒有密碼,同一個網路裡的任何人都能改設定、刷韌體。想鎖起來的話,打開 `http://<板子的 IP>/`,
+在 **Web Password** 填入密碼(最多 64 字)後按 Enter。帳號固定是 `admin`。之後這些都要登入:
+
+- 網頁,以及網頁上的 **OTA Update**
+- `:8081` 的截圖
+- 用 `esphome run` 無線更新(同一組密碼;在自己的 YAML 加 `ota: - platform: esphome` 和 `password:`)
+
+**Home Assistant:** 已經加入的板子照常使用(Home Assistant 要 2025.8 以上)。設了密碼之後,新的 Home Assistant 就連不上這塊板子,因為連得上就能
+把密碼拿掉。所以請先把板子加入 Home Assistant,再設密碼。之後才要加入的話,先清空密碼、加入,再設回去。
+
+**更換或移除:** 直接在 `********` 上輸入新的,或把欄位清空。第一次設好後請重開板子一次:原本就開著的網頁要到
+重開才會斷線。
+
+**忘記密碼:** 在板子上打開 **SYS**,按住 **SYSTEM** 分頁(480×480 的板子是 **INFO**)5 秒,狀態列會顯示 `WEB PASSWORD CLEARED`。
+
+網頁走的是一般 HTTP,密碼在你家網路上傳送時沒有加密。它能擋住同一個 Wi-Fi 裡的其他人,但不適合把板子直接開放到
+網際網路。
 
 ## 在台灣以外地區使用
 
