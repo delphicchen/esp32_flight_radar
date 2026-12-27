@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.19-p4] — 2026-12-27
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Tested in the simulator and on an S3 board; these images
+have not been run on a P4 board yet.
 
 ### Added
 - **CTRL cards for switches, scripts and automations.** Tap a switch to toggle it, tap a script or an
