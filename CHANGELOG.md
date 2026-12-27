@@ -3,7 +3,9 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.20-p4] — 2026-12-27
+
+The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Not run on a P4 board yet.
 
 ### Security
 - **The web page no longer gives away the Home Assistant token and the OpenSky client secret.** ESPHome's web
