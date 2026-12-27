@@ -3,7 +3,7 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [v1.6.21] — 2026-12-28
+## [v1.6.21] — 2026-12-27
 
 All seven S3 boards, and beta8 for the Guition ESP32-S3-4848S040 (square, 480×480).
 
