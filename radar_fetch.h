@@ -116,6 +116,23 @@ extern "C" {
 #endif
 #include "map_tiles.h"   // 地圖改為執行期從 maps 分割區載入(原 map_data.h)
 
+// ---- 金鑰欄位(HA Token、OpenSky Client Secret)----
+// web_server 對 mode: password 的實體只遮 state,JSON 的 value 仍是原文,而網頁沒有認證 → 區網上誰都讀得到。
+// 所以 on_value 時把真值收進這裡,實體上只留 ********(未設定 = 空白);快閃裡存的仍是真值,舊設定照用
+namespace secrets {
+inline std::string ha_token, os_secret;
+inline bool g_resave = false;   // 快閃裡被存進遮罩字元,等主迴圈把真值寫回去(control() 是先發布才存檔)
+template<typename T> inline void take(T *t, std::string &dst) {
+  const std::string raw = t->state;
+  const size_t a = raw.find_first_not_of('*');   // 新值貼在遮罩前後都認得
+  if (a != std::string::npos) dst = raw.substr(a, raw.find_last_not_of('*') - a + 1);
+  else if (raw.empty()) dst.clear();             // 清空 = 刪除;整串都是 * = 沒改,留著原本的
+  if (raw != dst) g_resave = true;
+  t->state = dst.empty() ? "" : "********";
+}
+template<typename T> inline void save(T *t, const std::string &v) { auto c = t->make_call(); c.set_value(v); c.perform(); }
+}  // namespace secrets
+
 namespace radar_bg {
 
 

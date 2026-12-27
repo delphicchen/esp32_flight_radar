@@ -3,6 +3,14 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Security
+- **The web page no longer gives away the Home Assistant token and the OpenSky client secret.** ESPHome's web
+  server masked one field but sent the real value in another, so anyone on the same network could read both
+  from `/events`. The web page and Home Assistant now only get `********`. Saved settings keep working.
+  Reported by @mhetrOStaR (#31).
+
 ## [v1.6.19-p4] — 2026-12-27
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Tested in the simulator and on an S3 board; these images
