@@ -349,7 +349,10 @@ install firmware. To close it, open `http://<board IP>/`, type a password (up to
 
 - the web page and its **OTA Update**
 - screenshots on `:8081`
-- wireless updates with `esphome run` (same password; add it to your YAML as `ota: - platform: esphome` with `password:`)
+
+**Building it yourself:** `esphome run` over Wi-Fi does not work while a password is set. Clear it first, use
+**OTA Update** on the web page, or give wireless updates their own password in your YAML (`ota: - platform: esphome`
+with `password:`); then they keep working.
 
 **Home Assistant:** a board that is already added keeps working (Home Assistant 2025.8 or newer). While a password is set, no new Home
 Assistant can connect to the board, because it could simply remove the password. So add the board to Home
@@ -742,7 +745,9 @@ automation:
 
 - 網頁,以及網頁上的 **OTA Update**
 - `:8081` 的截圖
-- 用 `esphome run` 無線更新(同一組密碼;在自己的 YAML 加 `ota: - platform: esphome` 和 `password:`)
+
+**自己編譯的話:** 設了密碼之後,`esphome run` 不能用 Wi-Fi 更新。可以先清空密碼、改用網頁上的 **OTA Update**,或在自己的
+YAML 給無線更新另外設密碼(`ota: - platform: esphome` 加上 `password:`),這樣就照常能用。
 
 **Home Assistant:** 已經加入的板子照常使用(Home Assistant 要 2025.8 以上)。設了密碼之後,新的 Home Assistant 就連不上這塊板子,因為連得上就能
 把密碼拿掉。所以請先把板子加入 Home Assistant,再設密碼。之後才要加入的話,先清空密碼、加入,再設回去。
