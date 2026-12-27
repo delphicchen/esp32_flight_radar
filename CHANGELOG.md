@@ -3,7 +3,7 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [v1.6.21-p4] — 2026-12-28
+## [v1.6.21-p4] — 2026-12-27
 
 The Waveshare 7B and the Guition JC8012P4A1 (V1/V2/V3). Not run on a P4 board yet.
 
