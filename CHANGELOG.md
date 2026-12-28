@@ -3,6 +3,15 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.23] — 2026-12-29
+
+All seven S3 boards, and beta10 for the Guition ESP32-S3-4848S040 (square, 480×480). The 5B and 7B already had
+this change, so for them only the version number differs.
+
+### Changed
+- **800×480 S3 boards: much more free internal RAM.** On the test board the lowest point went from 17 KB to 104 KB,
+  with the same download times. These are the settings the 5B and 7B have had since v1.6.15.
+
 ## [v1.6.22] — 2026-12-28
 
 All seven S3 boards, and beta9 for the Guition ESP32-S3-4848S040 (square, 480×480).

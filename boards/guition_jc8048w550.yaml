@@ -55,7 +55,13 @@ esp32:
       # 編譯最佳化改成速度(ESPHome 預設 -Os):LVGL 全軟體繪圖,混色/畫線/blit 都吃 CPU
       CONFIG_COMPILER_OPTIMIZATION_SIZE: "n"
       CONFIG_COMPILER_OPTIMIZATION_PERF: "y"
-      CONFIG_SPIRAM_USE_MALLOC: "y"   # >16KB 的 malloc 走 PSRAM,避免內部 RAM 耗盡
+      CONFIG_SPIRAM_USE_MALLOC: "y"
+      # malloc 超過 256 bytes 就優先放 PSRAM(IDF 預設 16384 = 幾乎全放內部 RAM);指定要內部 / DMA 記憶體的不受影響。
+      # 同 5B:2026-12-29 白牌實測,原本平常只剩 24-37 KB、最低 17 KB
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "256"
+      # Wi-Fi 收發的加速程式不常駐內部 RAM:只差在高速傳輸,我們一次只抓幾十 KB
+      CONFIG_ESP_WIFI_IRAM_OPT: "n"
+      CONFIG_ESP_WIFI_RX_IRAM_OPT: "n"
       CONFIG_LWIP_MAX_SOCKETS: "17"   # 依實際元件算出的需求(11 TCP + 3 UDP + 3 TCP_LISTEN)
       # --- 畫面抖動/裂成數段:XIP from PSRAM ---
       # 兩塊 Waveshare RGB 板都靠這一行解掉同一類症狀(見那兩份板檔的長註解)。
