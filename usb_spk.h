@@ -7,7 +7,8 @@
 // 記憶體:
 //   * 插上音效卡就把 USB 傳輸緩衝要好,串流停在暫停;響鈴只是恢復,不會到那時才發現記憶體不夠
 //   * 環形緩衝與兩個工作的 stack 放 PSRAM;驅動自己的工作(4 KB)與 DMA 緩衝只能在內部 RAM
-//   * 內部 RAM 約多用 16 KB(依驅動原始碼估算,還沒有實機量測)。Panda Touch v1.6.17 平常剩 72 KB
+//   * 內部 RAM:沒插卡就多用約 9 KB(2026-12-29 白牌 800x480 實測:平常 37 → 28 KB、最低 17 → 9.8 KB),
+//     插上卡估計再多 6-7 KB。800x480 板要先套用 5B 的省記憶體設定(waveshare_esp32s3_rgb_1024x600.yaml)才夠
 //
 // 板子要在 yaml 加:-DRADAR_LOCAL_SPK=1、-DRADAR_USB_SPK=1、usb_host_uac 元件、
 // logger 改走 UART0(預設的 USB_SERIAL_JTAG 用的是同一組腳)。見 boards/usb_speaker.yaml。
