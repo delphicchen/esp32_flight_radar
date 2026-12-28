@@ -25,7 +25,11 @@ namespace alarmpk {
 // 選到板載喇叭時寫進 Alarm Speaker 文字實體的哨兵值。
 // HA 的 entity_id 一定是 "media_player.xxx" 這種含點的字串,不會與它相撞。
 inline constexpr const char *LOCAL_SPK_ID   = "local";
+#ifdef RADAR_USB_SPK
+inline constexpr const char *LOCAL_SPK_NAME = "USB SPEAKER";     // 外接 USB 音效卡(usb_spk.h)
+#else
 inline constexpr const char *LOCAL_SPK_NAME = "LOCAL SPEAKER";
+#endif
 
 inline bool is_local_spk(const std::string &s) { return s == LOCAL_SPK_ID; }
 

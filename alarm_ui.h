@@ -29,6 +29,7 @@ inline int g_n = 0;                       // 目前幾組
 inline std::string g_def_spk, g_engine;   // 預設喇叭、TTS 引擎(entity_id)
 inline bool g_ha_ok = false;              // 有 HA token:掃描、MUSIC、VOICE 才能用
 inline bool g_local = false;              // 板子有板載喇叭(RADAR_LOCAL_SPK)
+inline bool g_local_ok = true;            // 外接的喇叭(USB 音效卡)沒插時是 false
 inline int g_ring = -1;                   // 正在響 / 貪睡中的那組(-1 = 沒有)
 inline bool g_snooze = false;
 
@@ -675,7 +676,8 @@ inline void render_edit() {
   const bool local = alarmpk::is_local_spk(eff_spk(g_ei));
   const bool music = c.sound == alarmpk::SND_MUSIC, voice = c.sound == alarmpk::SND_VOICE;
   std::string info;
-  if (local) info = "LOCAL SPEAKER PLAYS THE BUILT-IN TONE ONLY";
+  if (local) info = g_local_ok ? std::string(alarmpk::LOCAL_SPK_NAME) + " PLAYS THE BUILT-IN TONE ONLY"
+                               : std::string("NO USB SOUND CARD FOUND");
   else if (!g_ha_ok && c.sound != alarmpk::SND_DEFAULT) info = "SET HA URL / TOKEN IN WEB UI";
   else if (music) info = c.media.empty() ? "NO TRACK  -  TAP SCAN" : media_title(c);
   else if (c.sound == alarmpk::SND_DEFAULT) info = "PLAYS THE ALARM SOUND URL (WEB UI)";
