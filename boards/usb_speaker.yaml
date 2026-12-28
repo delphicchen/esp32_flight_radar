@@ -10,10 +10,6 @@ esphome:
     build_flags:
       - "-DRADAR_LOCAL_SPK=1"
       - "-DRADAR_USB_SPK=1"
-  on_boot:
-    - priority: -100          # 網路與畫面都起來之後
-      then:
-        - lambda: 'usbspk::begin();'
 
 esp32:
   framework:
@@ -40,11 +36,14 @@ script:
     then:
       - lambda: 'usbspk::hush();'
 
-# 有沒有插卡 → 鬧鐘設定頁的提示
+# 啟動放在這裡,不要用 on_boot:core.yaml 的 on_boot 不是清單,合併時會整段被這邊蓋掉,
+# webpw::boot() 沒跑 → 網頁永遠要求登入(2026-12-29 白牌實測)
 interval:
   - interval: 1s
     then:
       - lambda: |-
+          usbspk::begin();      // 第一次才有作用
+          // 有沒有插卡 → 鬧鐘設定頁的提示
           if (alarmui::g_local_ok != usbspk::ready()) {
             alarmui::g_local_ok = usbspk::ready();
             alarmui::changed();

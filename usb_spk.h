@@ -251,7 +251,7 @@ inline void host_fn(void *) {
   for (;;) usb_host_lib_handle_events(portMAX_DELAY, nullptr);
 }
 
-// 開機時呼叫一次(boards/usb_speaker.yaml 的 on_boot)
+// boards/usb_speaker.yaml 每秒呼叫,只有第一次有作用
 inline void begin() {
   if (g_q != nullptr) return;
   g_q = xQueueCreate(8, sizeof(Msg));
