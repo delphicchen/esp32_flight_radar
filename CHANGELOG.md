@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.24] — 2026-12-30
+
+All seven S3 boards, and beta11 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
+fix in `v1.6.24-p4`.
 
 ### Fixed
 - **Aircraft could stay frozen when the chosen source stopped answering.** The board only changed to adsb.fi when
