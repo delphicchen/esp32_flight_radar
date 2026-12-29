@@ -3,7 +3,9 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.24-p4] — 2026-12-30
+
+There is no `v1.6.23-p4`: that version only changed memory settings of the S3 boards.
 
 ### Fixed
 - **Aircraft could stay frozen when the chosen source stopped answering.** The board only changed to adsb.fi when
