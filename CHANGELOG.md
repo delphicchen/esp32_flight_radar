@@ -3,6 +3,13 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Fixed
+- **Aircraft could stay frozen when the chosen source stopped answering.** The board only changed to adsb.fi when
+  the source said its daily limit was used up, or refused the request. It now also changes after two failures in a
+  row of any kind (no connection, server error, broken reply), and goes back when the source works again.
+
 ## [v1.6.23] — 2026-12-29
 
 All seven S3 boards, and beta10 for the Guition ESP32-S3-4848S040 (square, 480×480). The 5B and 7B already had

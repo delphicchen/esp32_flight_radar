@@ -343,7 +343,7 @@ inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(
 // 撞到回 429;繼續用固定間隔撞牆只會讓限速更久才解除,所以收到 429 就指數退避。
 inline volatile uint32_t g_v2_cooldown_until[4] = {0, 0, 0, 0};   // 索引對齊 src(0 不用)
 inline uint32_t g_v2_penalty_s[4] = {60, 60, 60, 60};
-inline uint8_t g_v2_consec_fail[4] = {0, 0, 0, 0};  // 連續連線失敗數(成功歸零)
+inline uint8_t g_v2_consec_fail[4] = {0, 0, 0, 0};  // 連續失敗數(連不上、5xx、內容壞掉;成功歸零)
 // 冷卻原因(狀態列用):0 = 沒有 / 短暫退避,1 = 每日額度用完(回應帶 x-ratelimit-reset),2 = 403 拒絕
 inline volatile uint8_t g_v2_why[4] = {0, 0, 0, 0};
 inline bool g_want_v2rl = false;          // 只在免費來源 states 請求期間擷取 x-ratelimit-reset
@@ -569,7 +569,9 @@ inline void v2_cool(int src, uint32_t secs, uint8_t why) {
   g_v2_why[src] = why;
 }
 
-// 依 HTTP 狀態記帳冷卻。冷卻中的來源不發請求(手選來源也一樣),被拒的請求也算額度。
+// 依結果記帳冷卻(st = HTTP 狀態;200 但內容空的 / 只有一半傳 V2_BAD_BODY)。
+// 冷卻中的來源不發請求(手選來源也一樣),被拒的請求也算額度。
+static const int V2_BAD_BODY = -4;
 inline void v2_note_status(int src, int st) {
   if (src < 1 || src > 3) return;
   if (st == 429 && g_v2_rl_reset > 0) {
@@ -591,11 +593,13 @@ inline void v2_note_status(int src, int st) {
     g_v2_consec_fail[src] = 0;
     g_v2_why[src] = 0;
   }
-  if (st <= 0 && ++g_v2_consec_fail[src] >= 2) {
-    // 連線層失敗(st<=0)連續兩次也退避:伺服器切線式限速不會給 429。
+  if (st != 200 && st != 429 && st != 403 && ++g_v2_consec_fail[src] >= 2) {
+    // 其他失敗(連不上、5xx、200 但內容壞掉)連續兩次也退避:伺服器切線式限速不會給 429。
+    // 手選的來源一退避,do_states 就改抓 adsb.fi
     v2_cool(src, g_v2_penalty_s[src], 0);
-    ESP_LOGW("radar_bg", "v2 states(src %d) connect fail x%u -- backing off %us",
-             src, (unsigned) g_v2_consec_fail[src], (unsigned) g_v2_penalty_s[src]);
+    ESP_LOGW("radar_bg", "v2 states(src %d) failed x%u (%d) -- backing off %us",
+             src, (unsigned) g_v2_consec_fail[src], st, (unsigned) g_v2_penalty_s[src]);
+    if (g_v2_consec_fail[src] > 200) g_v2_consec_fail[src] = 200;   // uint8_t 繞回 0 會多凍住一輪
     g_v2_penalty_s[src] = std::min<uint32_t>(g_v2_penalty_s[src] * 2, 600);
   }
 }
@@ -623,8 +627,8 @@ inline bool do_states_v2(const Job &j, int src) {
   g_want_v2rl = true;
   std::string r = http_req(url, false, "", nullptr, "", st, 131072);
   g_want_v2rl = false;
-  v2_note_status(src, st);
   if (st != 200 || r.empty()) {
+    v2_note_status(src, st == 200 ? V2_BAD_BODY : st);
     ESP_LOGW("radar_bg", "v2 states(src %d) failed: %d (%u bytes)", src, st, (unsigned) r.size());
     return false;
   }
@@ -666,6 +670,7 @@ inline bool do_states_v2(const Job &j, int src) {
     }
     return true;
   });
+  v2_note_status(src, whole ? 200 : V2_BAD_BODY);
   if (!whole) {   // 只收到一半(連線中斷):畫面留著上一次的飛機
     ESP_LOGW("radar_bg", "states: incomplete reply (%u bytes), keeping the last one", (unsigned) r.size());
     return false;
@@ -683,8 +688,9 @@ inline bool do_states_v2(const Job &j, int src) {
 inline void do_states(const Job &j) {
   if (j.src >= 1 && j.src <= 3) {
     if (do_states_v2(j, j.src)) return;
-    // 手選的來源今天額度用完或拒絕服務(403):改抓 adsb.fi(沒有每日上限),恢復後自動切回
-    if (j.src != 3 && v2_hold_left(j.src) > 0) do_states_v2(j, 3);
+    // 手選的來源退避中(額度用完、403、連續失敗兩次,不管哪一種):改抓 adsb.fi(沒有每日上限),
+    // 恢復後自動切回。以前只認前兩種,adsb.lol 直接斷線時飛機就一直停在舊位置(#18)
+    if (j.src != 3 && up_s() < g_v2_cooldown_until[j.src]) do_states_v2(j, 3);
     return;
   }
   // OpenSky 主線:冷卻中直接走免費來源;失敗設 10 分鐘冷卻,到期自動回試

@@ -1974,7 +1974,7 @@ interval:
           bool cooling = radar_bg::up_s() < radar_bg::g_os_cooldown_until;
           int itv = (id(data_src) != 0 || cooling) ? (int) id(poll_interval_alt).state
                                                    : (int) id(poll_interval).state;
-          // 手選的免費來源因每日額度用完或 403 而暫停時會改抓 adsb.fi(do_states);
+          // 手選的免費來源退避時(額度用完、403、連續失敗)會改抓 adsb.fi(do_states);
           // adsb.fi 也在冷卻才在狀態列說明何時恢復,不然畫面只是沒有飛機
           {
             static char last_lim[32] = "";
