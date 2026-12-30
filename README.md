@@ -38,6 +38,7 @@ Home Assistant 控制面板与闹钟。
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | 1024×600 RGB | `main` |
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | 800×480 RGB | `main` |
 | `radar-s3-7b.yaml` | Waveshare ESP32-S3-Touch-LCD-7B | 1024×600 RGB | `main` |
+| `radar-s3-4827r.yaml` | Sunton / Jingcai ESP32-4827S043**R** 4.3" (resistive touch) | 480×272 RGB | `main` |
 | `radar-s3-4848.yaml` | Guition ESP32-S3-4848S040 4" square (beta) | 480×480 RGB | `square-480` |
 | `radar-p4-7b.yaml` | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | 1024×600 MIPI-DSI | `lvgl9` |
 | `radar-p4-jc8012-v1.yaml` | Guition JC8012P4A1 10.1" V1 (rear case ≤ 2627) | 1280×800 MIPI-DSI | `lvgl9` |
@@ -45,7 +46,8 @@ Home Assistant 控制面板与闹钟。
 | `radar-p4-jc8012-v3.yaml` | Guition JC8012P4A1 10.1" V3 (chip revision v3.x) | 1280×800 MIPI-DSI | `lvgl9` |
 
 All need **≥8 MB octal PSRAM**, a **GT911** touch controller and **16 MB flash**.
-The JC8012P4A1 uses a GSL3680 touch controller instead; its driver is included.
+The JC8012P4A1 uses a GSL3680 touch controller instead; its driver is included. The ESP32-4827S043R has an XPT2046
+(resistive) instead.
 Every board here has run on real hardware except the JC8012P4A1 V2 and V3, which are only build-checked.
 
 除了 JC8012P4A1 V2 / V3 只做過編譯檢查,其他板子都有人在實機上跑過。

@@ -1,0 +1,33 @@
+# =============================================================
+# Flight Radar — Sunton / Jingcai ESP32-4827S043R(4.3 吋,電阻式觸控)
+#   ESP32-S3 N16R8 + 480x272 parallel-RGB + XPT2046 觸控。
+#
+# 版面 ui/ui_480x272.yaml 由 tools/make_ui_480x272.py 從 800x480 版產生。
+# 只適用尾碼 R(電阻式);腳位、時序與觸控校正見 boards/sunton_4827s043r.yaml。
+# =============================================================
+
+substitutions:
+  disp_w: "480"          # panel width  (px)
+  disp_h: "272"          # panel height (px)
+  radar_canvas: "258"    # square radar canvas side (px) — matches ui/ui_480x272.yaml
+  # font sizes (scaled per resolution)
+  f_small: "13"
+  f_mid: "17"
+  f_clock: "38"
+  f_mono: "11"
+  f_tiny: "10"
+  f_value: "26"     # #24 感測器卡片大數字
+  f_clock_xl: "80"  # #24 時鐘頁大時鐘模式的時間
+  f_date: "19"      # #24 時鐘頁日期
+  f_bpp: "4"        # 10~13px 的字要灰階才清楚
+  plane_px: "20"    # 雷達上的飛機圖示(radar_fetch.h 的 PLANE_HALF 是它的一半)
+  # 螢幕方向:兩個值必須成對修改
+  #   正立: disp_rotation "0°"   + touch_mirror "false"
+  #   倒轉: disp_rotation "180°" + touch_mirror "true"
+  disp_rotation: "0°"
+  touch_mirror: "false"
+
+packages:
+  core:  !include common/core.yaml
+  board: !include boards/sunton_4827s043r.yaml
+  ui:    !include ui/ui_480x272.yaml

@@ -22,6 +22,25 @@
 #ifndef SCREEN_H
 #define SCREEN_H 480
 #endif
+// 小面板(480x272):版面由 tools/make_ui_480x272.py 產生,字級不能照比例縮,少數地方要另外排
+#define RADAR_SMALL (SCREEN_H < 400)
+#if RADAR_SMALL
+#define PLANE_HALF 10                      // 入口檔 plane_px 的一半
+#define MARK_LBL_W 62                      // 10px 字的「FL238↑329kts」比 RS(88) 寬
+#define MARK_LX (MARK_LBL_W + RS(20))      // 標籤在左側時,飛機中心在容器裡的 x
+#define STRIP_H 30
+#define STRIP_SEL_H 44
+#define STRIP_GAP 2
+#define MAP_FONT (&lv_font_montserrat_10)
+#else
+#define PLANE_HALF 14
+#define MARK_LBL_W RS(88)
+#define MARK_LX RS(108)
+#define STRIP_H RS(46)
+#define STRIP_SEL_H RS(68)
+#define STRIP_GAP RS(4)
+#define MAP_FONT lv_font_default()
+#endif
 #ifndef RADAR_DISPLAY_RGB
 #define RADAR_DISPLAY_RGB 1
 #endif
@@ -2298,7 +2317,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     fxd.width = 1;
     lv_draw_label_dsc_t fld;
     lv_draw_label_dsc_init(&fld);
-    fld.font = lv_font_default();
+    fld.font = MAP_FONT;
     fld.color = lv_color_hex(0x50805E);
     for (int i = 0; i < FIXES_LEN; i++) {
       float e, n;
@@ -2310,7 +2329,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
                            {(lv_coord_t)(p.x - 3), (lv_coord_t)(p.y + 3)},
                            {(lv_coord_t)(p.x), (lv_coord_t)(p.y - 3)}};
       lv_canvas_draw_line(cv, tri, 4, &fxd);
-      lv_canvas_draw_text(cv, p.x + 5, p.y - 6, 60, &fld, FIXES[i].name);
+      lv_canvas_draw_text(cv, p.x + 5, p.y - (RADAR_SMALL ? 5 : 6), 60, &fld, FIXES[i].name);
     }
     }
     // 機場:實心小方塊 + ICAO 代碼(最上層)
@@ -2321,7 +2340,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     apd.bg_opa = LV_OPA_COVER;
     lv_draw_label_dsc_t ald;
     lv_draw_label_dsc_init(&ald);
-    ald.font = lv_font_default();
+    ald.font = MAP_FONT;
     ald.color = lv_color_hex(0x9AC8E0);
     for (int i = 0; i < AIRPORTS_LEN; i++) {
       float e, n;
@@ -2329,7 +2348,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       prj(AIRPORTS[i].lat, AIRPORTS[i].lon, e, n, p);
       if (e * e + n * n > r2) continue;
       lv_canvas_draw_rect(cv, p.x - 2, p.y - 2, 5, 5, &apd);
-      lv_canvas_draw_text(cv, p.x + 5, p.y - 14, 60, &ald, AIRPORTS[i].icao);
+      lv_canvas_draw_text(cv, p.x + 5, p.y - (RADAR_SMALL ? 10 : 14), 60, &ald, AIRPORTS[i].icao);
     }
     }
   }
@@ -2700,14 +2719,15 @@ extern "C" void lv_image_header_cache_drop(const void *src);
 #define RADAR_ANIM_DEL(var, cb) lv_anim_del((var), (cb))
 #endif
 
-inline constexpr int RADAR_SIL_MIN_PX = 32;   // 太小會糊成一團,翼展數字仍照實印
+inline constexpr int RADAR_SIL_MIN_PX = RADAR_SMALL ? 20 : 32;         // 太小會糊成一團,翼展數字仍照實印
+inline constexpr int RADAR_SIL_MAX_PX = RADAR_SMALL ? 54 : AC_SIL_W;   // 480x272 的外框只有 54 高
 
 // 輪廓依「真實翼展」等比縮放:A380(79.8 m)佔滿整格、C172(11 m)只有一小塊。
 inline int radar_sil_px(uint16_t span_dm) {
   const float span_m = span_dm ? span_dm * 0.1f : 30.0f;   // 未知翼展 → 中等大小
-  int px = (int) (AC_SIL_W * span_m / 80.0f + 0.5f);       // 80 m ≈ A380,對到滿格
+  int px = (int) (RADAR_SIL_MAX_PX * span_m / 80.0f + 0.5f);       // 80 m ≈ A380,對到滿格
   if (px < RADAR_SIL_MIN_PX) px = RADAR_SIL_MIN_PX;
-  if (px > AC_SIL_W) px = AC_SIL_W;
+  if (px > RADAR_SIL_MAX_PX) px = RADAR_SIL_MAX_PX;
   return px;
 }
 
