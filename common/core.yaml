@@ -2961,7 +2961,8 @@ font:
   - file: "gfonts://Roboto Condensed"
     id: font_small
     size: ${f_small}
-    # 喇叭名稱常為中文:繁體=Big5 一級常用字、簡體=GB2312 一級扣重複
+    # HA 的名稱(感測器、控制、喇叭)常為中日文:繁體=Big5 一級常用字、簡體=GB2312 一級扣重複、
+    # 日文=假名 + JIS 第一水準扣重複
     # (tools/make_cjk_glyphs.py 產生)
     extras:
       - file: "gfonts://Noto Sans TC"
@@ -2970,6 +2971,9 @@ font:
       - file: "gfonts://Noto Sans SC"
         glyphs:
           - !include ../cjk_glyphs_sc.yaml
+      - file: "gfonts://Noto Sans JP"
+        glyphs:
+          - !include ../cjk_glyphs_ja.yaml
   - file: "gfonts://Roboto Condensed"
     id: font_mid
     size: ${f_mid}
