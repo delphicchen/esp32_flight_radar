@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.25] — 2026-12-30
+
+All seven S3 boards, and beta12 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
+changes in `v1.6.25-p4`. The ESP32-4827S043R support in `v1.6.25` is not on this branch yet.
 
 ### Added
 - **Japanese names from Home Assistant** are now readable on the sensor and control cards; they were drawn as empty
@@ -11,7 +14,8 @@ out first, because that is the part that costs you time.
 
 ### Fixed
 - **Home Assistant did not add the Location Presets text sensor.** Its category was not allowed for a read-only
-  entity (#36, by @todateman).
+  entity (#36, by @todateman). After updating, reload the board's ESPHome entry in Home Assistant once, or restart
+  Home Assistant; it does not try a refused entity again by itself.
 - **Subscript digits in Home Assistant names**, for example CO₂ and PM₂.₅, were drawn as empty boxes.
 
 ## [v1.6.24] — 2026-12-30
