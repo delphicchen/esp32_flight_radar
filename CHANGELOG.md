@@ -3,7 +3,7 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.25-p4] — 2026-12-30
 
 ### Added
 - **Japanese names from Home Assistant** are now readable on the sensor and control cards; they were drawn as empty
@@ -11,7 +11,8 @@ out first, because that is the part that costs you time.
 
 ### Fixed
 - **Home Assistant did not add the Location Presets text sensor.** Its category was not allowed for a read-only
-  entity (#36, by @todateman).
+  entity (#36, by @todateman). After updating, reload the board's ESPHome entry in Home Assistant once, or restart
+  Home Assistant; it does not try a refused entity again by itself.
 - **Subscript digits in Home Assistant names**, for example CO₂ and PM₂.₅, were drawn as empty boxes.
 
 ## [v1.6.24-p4] — 2026-12-30
