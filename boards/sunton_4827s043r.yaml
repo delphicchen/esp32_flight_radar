@@ -72,7 +72,12 @@ output:
   - platform: ledc
     pin: GPIO2
     id: bl_pwm
-    frequency: 1220Hz
+    # 背光電路每次點亮要約 0.2~0.3ms 才會發光(實機量測):頻率越高,越多亮度段是全黑
+    # (1220Hz 時滑桿約 60% 以下、18kHz 以上時約 90% 以下),而且 1220Hz 聽得到嘯叫。
+    # 200Hz 沒有聲音;min_power 讓最低亮度也有 0.3ms,滑桿拉到最左不會全黑。
+    frequency: 200Hz
+    min_power: 6%
+    zero_means_zero: true
 
 light:
   - platform: monochromatic

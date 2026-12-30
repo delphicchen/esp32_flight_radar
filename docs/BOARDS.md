@@ -84,6 +84,9 @@ script instead of touching the generated one.
   USB log: every press prints `[touch] x=.. y=.. raw=..,..`. Press near the four corners and change `calibration:` in
   `boards/sunton_4827s043r.yaml`. If x also changes along a vertical line, or y along a horizontal one, change
   `TOUCH_SKEW_X` / `TOUCH_SKEW_Y` in the same file (see `touch_skew.h`); set both to 0 to see the uncorrected values.
+- **Backlight.** Keep the PWM at 200 Hz. The circuit needs about 0.2–0.3 ms per pulse before it lights, so at higher
+  frequencies more of the brightness range is black (up to about 60% of the slider at 1220 Hz, 90% at 18 kHz and
+  above). 1220 Hz also makes an audible whine.
 - **microSD is not used:** the card shares its SPI bus with the touch controller.
 - **I²C sensors:** SDA GPIO19 and SCL GPIO20 on connector P3, 3.3 V and GND on P4.
 - **USB:** the CH340 link was unreliable at 921600 baud on the test board; 460800 works for flashing.
@@ -279,6 +282,8 @@ RGB 板共同需求:**≥8 MB octal PSRAM**(quad 餵不動 RGB 屏)、**GT911** 
   不同。點擊位置有偏差時看 USB log:每次按下會印 `[touch] x=.. y=.. raw=..,..`,依序點四個角附近,修改
   `boards/sunton_4827s043r.yaml` 的 `calibration:`。如果沿垂直線 x 也會變、或沿水平線 y 也會變,改同一個檔案的
   `TOUCH_SKEW_X` / `TOUCH_SKEW_Y`(見 `touch_skew.h`);兩個都設 0 可以看到未修正的值。
+- **背光。** PWM 請維持 200 Hz。背光電路每個脈衝要約 0.2–0.3 ms 才會發光,頻率越高,全黑的亮度段越多(1220 Hz 時
+  滑桿約 60% 以下,18 kHz 以上時約 90% 以下);1220 Hz 還聽得到嘯叫。
 - **不支援 microSD:** 卡座與觸控晶片共用 SPI。
 - **I²C 感測器:** SDA GPIO19、SCL GPIO20 在 P3,3.3 V 與 GND 在 P4。
 - **USB:** 測試板的 CH340 在 921600 baud 不穩,燒錄用 460800。
