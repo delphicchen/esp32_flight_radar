@@ -15,6 +15,7 @@ out first, because that is the part that costs you time.
 ### Fixed
 - **Home Assistant did not add the Location Presets text sensor.** Its category was not allowed for a read-only
   entity (#36, by @todateman).
+- **Subscript digits in Home Assistant names**, for example CO₂ and PM₂.₅, were drawn as empty boxes.
 
 ## [v1.6.24] — 2026-12-30
 
