@@ -1869,7 +1869,7 @@ text_sensor:
   - platform: template
     name: Location Presets
     id: preset_list_ts
-    entity_category: config
+    entity_category: diagnostic   # 感測器不能用 config:HA 會拒絕加入這個實體
   # 時鐘頁 CTRL 診斷:HA 回報的原始屬性 / 最後一次服務呼叫(使用者回報問題時看這兩個)
   - platform: template
     name: Control States
