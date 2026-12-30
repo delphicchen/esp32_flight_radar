@@ -79,9 +79,11 @@ script instead of touching the generated one.
   (`f_bpp`), because 10–13 px text is hard to read with 1.
 - **RGB driver.** ESPHome uses a bounce buffer of 10 rows, and ESP-IDF needs the panel height to be a multiple of
   that. 272 is not, so `rgb_bounce_8.h` changes it to 8 rows for this board. Without it the screen stays black.
-- **Touch.** One finger only, so no three-finger screenshot (the web address still works). If taps land beside the
-  finger, watch the USB log: every press prints `[touch] x=.. y=.. raw=..,..`. Press the four corners and put the raw
-  values in `calibration:` in `boards/sunton_4827s043r.yaml`.
+- **Touch.** One finger only, so no three-finger screenshot (the web address still works). The calibration was measured
+  on one board (13 points, largest error 7.6 px) and resistive films differ. If taps land beside the finger, watch the
+  USB log: every press prints `[touch] x=.. y=.. raw=..,..`. Press near the four corners and change `calibration:` in
+  `boards/sunton_4827s043r.yaml`. If x also changes along a vertical line, or y along a horizontal one, change
+  `TOUCH_SKEW_X` / `TOUCH_SKEW_Y` in the same file (see `touch_skew.h`); set both to 0 to see the uncorrected values.
 - **microSD is not used:** the card shares its SPI bus with the touch controller.
 - **I²C sensors:** SDA GPIO19 and SCL GPIO20 on connector P3, 3.3 V and GND on P4.
 - **USB:** the CH340 link was unreliable at 921600 baud on the test board; 460800 works for flashing.
@@ -273,8 +275,10 @@ RGB 板共同需求:**≥8 MB octal PSRAM**(quad 餵不動 RGB 屏)、**GT911** 
   字型用 4 bpp(`f_bpp`),10–13 px 的字用 1 bpp 看不清楚。
 - **RGB 驅動。** ESPHome 的 bounce buffer 固定 10 行,ESP-IDF 要求面板高度是它的倍數;272 不是,所以這塊板用
   `rgb_bounce_8.h` 改成 8 行,否則畫面全黑。
-- **觸控。** 只有單點,沒有三指截圖(網址截圖可用)。點擊位置有偏差時看 USB log:每次按下會印
-  `[touch] x=.. y=.. raw=..,..`,依序點四個角,把 raw 填進 `boards/sunton_4827s043r.yaml` 的 `calibration:`。
+- **觸控。** 只有單點,沒有三指截圖(網址截圖可用)。校正值是在一片實機上量的(13 點,最大誤差 7.6 px),每片電阻膜
+  不同。點擊位置有偏差時看 USB log:每次按下會印 `[touch] x=.. y=.. raw=..,..`,依序點四個角附近,修改
+  `boards/sunton_4827s043r.yaml` 的 `calibration:`。如果沿垂直線 x 也會變、或沿水平線 y 也會變,改同一個檔案的
+  `TOUCH_SKEW_X` / `TOUCH_SKEW_Y`(見 `touch_skew.h`);兩個都設 0 可以看到未修正的值。
 - **不支援 microSD:** 卡座與觸控晶片共用 SPI。
 - **I²C 感測器:** SDA GPIO19、SCL GPIO20 在 P3,3.3 V 與 GND 在 P4。
 - **USB:** 測試板的 CH340 在 921600 baud 不穩,燒錄用 460800。

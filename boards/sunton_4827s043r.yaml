@@ -18,6 +18,7 @@
 esphome:
   includes:
     - rgb_bounce_8.h
+    - touch_skew.h
   platformio_options:
     build_flags:
       - "-DSCREEN_W=${disp_w}"
@@ -26,6 +27,9 @@ esphome:
       - "-mtext-section-literals"  # 常數池跟著各自的函式:整個 main.cpp 太大,l32r 會搆不到(Xtensa 限 256KB)
       - "-DSHUB_I2C_PROBE_38=1"    # 這條匯流排上沒有 0x38 的裝置,可以探測 AHT20
       - "-Wl,--wrap=esp_lcd_new_rgb_panel"   # 272 行不能用預設的 10 行 bounce buffer,見 rgb_bounce_8.h
+      - "-Wl,--wrap=_ZN7esphome11touchscreen11Touchscreen23add_raw_touch_position_Ehsss"   # 見 touch_skew.h
+      - "-DTOUCH_SKEW_X=35"
+      - "-DTOUCH_SKEW_Y=39"
 
 # 設定的理由見 boards/guition_jc8048w550.yaml(同一組 800x480 S3 板的設定)
 esp32:
@@ -102,18 +106,20 @@ touchscreen:
     # PENIRQ 接在 GPIO18,但不用中斷:量測時這支腳自己也會跳動,放開後會一直重觸發。
     update_interval: 30ms
     threshold: 400
+    # 在一片實機上按 13 個已知位置算出來的(連同 TOUCH_SKEW_X / Y),殘差平均約 3px、最大 7.6px。
+    # 每片電阻膜不同,點擊位置有偏差時要重新校正,步驟見 docs/BOARDS.md。
     calibration:
-      x_min: 300
-      x_max: 3700
-      y_min: 380
-      y_max: 3660
+      x_min: 274
+      x_max: 3822
+      y_min: 301
+      y_max: 3757
     transform:
       # 與 display 的 ${disp_rotation} 成對(見入口檔)
       mirror_x: ${touch_mirror}
       mirror_y: ${touch_mirror}
     on_touch:
       - lambda: |-
-          // 校正用:依序點四個角,用 raw 改上面的 calibration(x/y 應接近螢幕座標)
+          // 校正用:x/y 應接近實際按下的位置;raw 是 touch_skew.h 修正後的值
           ESP_LOGI("touch", "x=%d y=%d raw=%d,%d z=%d", touch.x, touch.y, touch.x_raw, touch.y_raw, touch.z_raw);
           if (!id(backlight).current_values.is_on()) {
             id(wake_ms) = millis();      // 剛喚醒,短時間內忽略 PWR 誤觸
