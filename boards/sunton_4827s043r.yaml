@@ -1,0 +1,169 @@
+# =====================================================================
+#  Board: Sunton / Jingcai ESP32-4827S043R(4.3", resistive touch)
+#         ESP32-S3-WROOM-1 N16R8 (16 MB flash, 8 MB octal PSRAM)
+#         480x272 parallel-RGB panel + XPT2046 resistive touch (SPI)
+#
+#  尾碼 R = 電阻式(XPT2046,本檔)、C = 電容式(GT911)、N = 無觸控。
+#  Only the "R" model has the XPT2046 this file expects. The "C" model has the
+#  same panel wiring but a GT911 on I2C 19/20.
+#
+#  RGB / 背光腳位與 boards/guition_jc8048w550.yaml 相同(同一家的板子),
+#  不同的是面板時序(480x272)與觸控。
+#
+#  來源 / sources:
+#    腳位與面板時序  rzeldent/platformio-espressif32-sunton  esp32-4827S043R.json
+#    觸控校正        HASwitchPlate/openHASP  user_setups/esp32s3/sunton-esp32-s3-tft.ini(#1028,同型號實測)
+# =====================================================================
+
+esphome:
+  includes:
+    - rgb_bounce_8.h
+  platformio_options:
+    build_flags:
+      - "-DSCREEN_W=${disp_w}"
+      - "-DSCREEN_H=${disp_h}"
+      - "-DRADAR_CANVAS=${radar_canvas}"
+      - "-mtext-section-literals"  # 常數池跟著各自的函式:整個 main.cpp 太大,l32r 會搆不到(Xtensa 限 256KB)
+      - "-DSHUB_I2C_PROBE_38=1"    # 這條匯流排上沒有 0x38 的裝置,可以探測 AHT20
+      - "-Wl,--wrap=esp_lcd_new_rgb_panel"   # 272 行不能用預設的 10 行 bounce buffer,見 rgb_bounce_8.h
+
+# 設定的理由見 boards/guition_jc8048w550.yaml(同一組 800x480 S3 板的設定)
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+    advanced:
+      enable_idf_experimental_features: true   # 120MHz octal PSRAM 需要
+    sdkconfig_options:
+      CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC: "n"
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
+      CONFIG_COMPILER_OPTIMIZATION_SIZE: "n"
+      CONFIG_COMPILER_OPTIMIZATION_PERF: "y"
+      CONFIG_SPIRAM_USE_MALLOC: "y"
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "256"
+      CONFIG_ESP_WIFI_IRAM_OPT: "n"
+      CONFIG_ESP_WIFI_RX_IRAM_OPT: "n"
+      CONFIG_LWIP_MAX_SOCKETS: "17"
+      CONFIG_SPIRAM_XIP_FROM_PSRAM: "y"        # 這兩個必須一起開
+      CONFIG_LCD_RGB_ISR_IRAM_SAFE: "y"
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [psram, lvgl]
+
+# USB 座接的是 CH340(UART0)。S3 的預設是 USB-JTAG,那兩支腳(GPIO19/20)在這塊板上是 I2C
+logger:
+  hardware_uart: UART0
+
+psram:
+  mode: octal
+  speed: 120MHz
+
+# ---- 背光 Backlight (LEDC PWM) ----
+output:
+  - platform: ledc
+    pin: GPIO2
+    id: bl_pwm
+    frequency: 1220Hz
+
+light:
+  - platform: monochromatic
+    id: backlight
+    output: bl_pwm
+    name: Backlight
+    restore_mode: RESTORE_DEFAULT_ON
+
+# ---- I2C:只給外接感測器(sensors_i2c.h)----
+# R 型沒有 GT911,GPIO19/20 空著,板上仍有 4.7k 上拉(R3/R4)。
+# 接線:SDA/SCL 在 P3(IO19/IO20),3.3V/GND 在 P4。
+i2c:
+  id: sens_i2c
+  sda: GPIO19
+  scl: GPIO20
+  frequency: 400kHz
+
+# ---- 觸控 Touch (XPT2046, SPI) ----
+# 這條 SPI 與 TF 卡座共用(卡的 CS = GPIO10)。RADAR_SD_SPI 會自己初始化同一個 SPI host,
+# 與這裡衝突,所以這片板子沒有開 microSD 截圖。
+spi:
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+  miso_pin: GPIO13
+
+touchscreen:
+  - platform: xpt2046
+    id: my_touch
+    display: main_display
+    cs_pin: GPIO38
+    # PENIRQ 接在 GPIO18,但不用中斷:量測時這支腳自己也會跳動,放開後會一直重觸發。
+    update_interval: 30ms
+    threshold: 400
+    calibration:
+      x_min: 300
+      x_max: 3700
+      y_min: 380
+      y_max: 3660
+    transform:
+      # 與 display 的 ${disp_rotation} 成對(見入口檔)
+      mirror_x: ${touch_mirror}
+      mirror_y: ${touch_mirror}
+    on_touch:
+      - lambda: |-
+          // 校正用:依序點四個角,用 raw 改上面的 calibration(x/y 應接近螢幕座標)
+          ESP_LOGI("touch", "x=%d y=%d raw=%d,%d z=%d", touch.x, touch.y, touch.x_raw, touch.y_raw, touch.z_raw);
+          if (!id(backlight).current_values.is_on()) {
+            id(wake_ms) = millis();      // 剛喚醒,短時間內忽略 PWR 誤觸
+            auto call = id(backlight).turn_on();
+            call.perform();
+            lv_obj_add_state((lv_obj_t *) id(pwr_btn), LV_STATE_CHECKED);
+            lv_obj_set_style_text_color(id(pwr_btn_l), lv_color_hex(0x04180C), 0);
+          }
+    # 電阻式只有單點,沒有三指下滑截圖
+
+# ---- 螢幕 Display(parallel RGB / DPI panel, driven by LVGL)----
+#   H_total = 480+8+4+43 = 535 ; V_total = 272+8+4+12 = 296
+#   9 MHz → 56.8 Hz(面板的典型值)。掃描頻寬只有 800x480 板的約 1/3。
+display:
+  - platform: rpi_dpi_rgb
+    id: main_display
+    rotation: ${disp_rotation}
+    update_interval: never
+    auto_clear_enabled: false
+    color_order: RGB
+    pclk_frequency: 9MHz
+    pclk_inverted: true
+    dimensions:
+      width: ${disp_w}
+      height: ${disp_h}
+    de_pin: GPIO40
+    hsync_pin: GPIO39
+    vsync_pin: GPIO41
+    pclk_pin: GPIO42
+    hsync_pulse_width: 4
+    hsync_back_porch: 43
+    hsync_front_porch: 8
+    vsync_pulse_width: 4
+    vsync_back_porch: 12
+    vsync_front_porch: 8
+    data_pins:                  # RGB565: R0-R4 / G0-G5 / B0-B4, LSB first
+      red: [45, 48, 47, 21, 14]
+      green: [5, 6, 7, 15, 16, 4]
+      blue: [8, 3, 46, 9, 1]
+
+# LVGL 繪圖緩衝在內部 SRAM;100% → 覆寫內減半 = 1/2 螢幕,480x272 才 130KB,太多。
+# 25% → 1/8 螢幕 = 480*272*2/8 = 32KB(800x480 板 12% 是 48KB)。
+lvgl:
+  buffer_size: 25%
+
+# ---- 鬧鐘本地發聲:這片板子沒有喇叭電路 ----
+script:
+  - id: local_ring_start
+    then:
+      - lambda: '// 沒有板載喇叭'
+  - id: local_ring_stop
+    then:
+      - lambda: '// 沒有板載喇叭'

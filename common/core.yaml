@@ -14,6 +14,10 @@ substitutions:
   # 掃描線動畫的更新間隔(要跟 LVGL 的 30ms 刷新節拍一致)
   sweep_ms: 30ms
 
+  # 字型灰階位元數與雷達上飛機圖示的大小;只有小面板(radar-s3-4827r.yaml)改
+  f_bpp: "1"
+  plane_px: "28"
+
   # 韌體版本,顯示在 SYS 頁最後一行。發版時改這裡(tools/build_release.sh 會核對跟 VERSION 一致)
   fw_version: "v1.6.24"
 
@@ -287,6 +291,14 @@ esphome:
             lv_obj_set_ext_click_area((lv_obj_t *) id(pwr_btn), 8);
             // ECHO 滑桿軌只有 10px 高,放大熱區(滑桿在 atc_panel 內,離 SYS/ATC 鈕與其他鈕都夠遠)
             lv_obj_set_ext_click_area((lv_obj_t *) id(echo_opa_slider), 12);
+            #if RADAR_SMALL   // 小面板的鈕只有 11~15px 高,電阻式觸控要大一點的熱區
+            lv_obj_set_ext_click_area(id(wifi_icon), 10);
+            lv_obj_set_ext_click_area(id(coords_label), 4);
+            lv_obj_set_ext_click_area((lv_obj_t *) id(list_handle), 4);
+            lv_obj_set_ext_click_area((lv_obj_t *) id(list_prev), 6);
+            lv_obj_set_ext_click_area((lv_obj_t *) id(list_next), 6);
+            lv_obj_set_ext_click_area((lv_obj_t *) id(bl_slider), 8);
+            #endif
             // 鬧鐘響鈴覆蓋層再壓在工具列之上(否則響鈴時 MAP…SYS 會蓋住它)
             lv_obj_move_foreground((lv_obj_t *) id(alarm_overlay));
           }
@@ -1331,11 +1343,11 @@ script:
             } else {
               lv_obj_add_flag(lc[r], LV_OBJ_FLAG_HIDDEN);
             }
-            int h = is_sel ? RS(68) : RS(46);
+            int h = is_sel ? STRIP_SEL_H : STRIP_H;
             lv_obj_set_y(box[r], y);
             lv_obj_set_height(box[r], h);
             lv_obj_set_height(bar[r], h);
-            y += h + RS(4);
+            y += h + STRIP_GAP;
             // 配色:左側色條=STCA 紅 / 爬升亮綠 / 下降琥珀 / 平飛綠;
             // 依高度上色時色條改成跟雷達目標同一個高度色(爬升下降看第 2 行的 ^ v)
             // 選中=外框改成與色條同色(2px)+ 呼號行白色,底色不反白
@@ -2486,7 +2498,7 @@ interval:
           static bool ac_img_anchored = false;
           if (!ac_img_anchored) {
             for (int k = 0; k < AC_SLOTS; k++)
-              lv_obj_set_pos(imgs[k], RS(14) - 14, RS(20) - 14);
+              lv_obj_set_pos(imgs[k], RS(14) - PLANE_HALF, RS(20) - PLANE_HALF);
             no_scrollbars(lv_obj_get_screen(imgs[0]));
             ac_img_anchored = true;
           }
@@ -2582,10 +2594,10 @@ interval:
             bool lside = atc && sinf(rad) > 0.0f;
             if ((uint8_t) lside != id(lbl_side)[shown]) {
               id(lbl_side)[shown] = lside ? 1 : 0;
-              lv_obj_set_pos(imgs[shown], (lside ? RS(108) : RS(14)) - 14, RS(20) - 14);
-              lv_obj_set_pos(sqs[shown], lside ? RS(105) : RS(11), RS(17));
+              lv_obj_set_pos(imgs[shown], (lside ? MARK_LX : RS(14)) - PLANE_HALF, RS(20) - PLANE_HALF);
+              lv_obj_set_pos(sqs[shown], lside ? MARK_LX - RS(3) : RS(11), RS(17));
               if (lside) {
-                lv_obj_set_width(dbs[shown], RS(88));
+                lv_obj_set_width(dbs[shown], MARK_LBL_W);
                 lv_obj_set_style_text_align(dbs[shown], LV_TEXT_ALIGN_RIGHT, 0);
                 lv_obj_set_pos(dbs[shown], 0, RS(4));
               } else {
@@ -2597,7 +2609,7 @@ interval:
             if (!ppi_sw) {
               // 圖示中心對準位置(左置標籤時符號在容器右側)
               // 以下 setter 一律「值有變才設」(sweep_fx.h 的 lvq):LVGL 8 同值也會失效整個標記容器
-              lvq::pos(marks[shown], lside ? px - RS(108) : px - RS(14), py - RS(20));
+              lvq::pos(marks[shown], lside ? px - MARK_LX : px - RS(14), py - RS(20));
             }
             acicon::set(shown, imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
             bool altc = id(alt_color_on);
@@ -2616,7 +2628,7 @@ interval:
               // PPI 會把方塊改成較大的圓點、軌跡點放大當殘影:切回 ATC 時還原(值有變才設)
               lvq::radius(sqs[shown], 0);
               lvq::size(sqs[shown], RS(6), RS(6));
-              lvq::pos(sqs[shown], lside ? RS(105) : RS(11), RS(17));
+              lvq::pos(sqs[shown], lside ? MARK_LX - RS(3) : RS(11), RS(17));
               for (int k = 0; k < 6; k++) lvq::size(trs[shown][k], RS(3), RS(3));
               lvq::show(sqs[shown], true);
               // 依高度上色時訊號延遲改成同色降亮度(黃色會跟 10~20k 那段撞色)
@@ -2961,6 +2973,7 @@ font:
   - file: "gfonts://Roboto Condensed"
     id: font_small
     size: ${f_small}
+    bpp: ${f_bpp | int}
     # 喇叭名稱常為中文:繁體=Big5 一級常用字、簡體=GB2312 一級扣重複
     # (tools/make_cjk_glyphs.py 產生)
     extras:
@@ -2973,28 +2986,35 @@ font:
   - file: "gfonts://Roboto Condensed"
     id: font_mid
     size: ${f_mid}
+    bpp: ${f_bpp | int}
   - file: "gfonts://Roboto Condensed@700"
     id: font_clock
     size: ${f_clock}
+    bpp: ${f_bpp | int}
     glyphs: "0123456789:- ALMR"
   - file: "gfonts://Roboto Condensed@700"
     id: font_value              # #24 感測器卡片的大數字
     size: ${f_value}
+    bpp: ${f_bpp | int}
     glyphs: "0123456789.-"
   - file: "gfonts://Roboto Condensed@700"
     id: font_clock_xl           # #24 時鐘頁大時鐘模式
     size: ${f_clock_xl}
+    bpp: ${f_bpp | int}
     glyphs: "0123456789:-"
   - file: "gfonts://Roboto Condensed"
     id: font_date               # #24 時鐘頁日期:Nov. 27 2026 (Fri)
     size: ${f_date}
+    bpp: ${f_bpp | int}
     glyphs: "0123456789.() ADFJMNOSTWabcdeghilnoprtuvy"
   - file: "gfonts://Roboto Mono"
     id: font_mono
     size: ${f_mono}
+    bpp: ${f_bpp | int}
   - file: "gfonts://Roboto Condensed"
     id: font_tiny
     size: ${f_tiny}
+    bpp: ${f_bpp | int}
     # ATC 標籤的爬升/下降箭頭:Roboto Condensed 沒有 U+2191/2193。
     # ESPHome extras 的 offset_y 用「該字型自己的 ascender」算,行高卻依主字型,
     # 所以 extras 字型 14px 的 ascender 必須 ≈13 才對得齊基線。
@@ -3008,5 +3028,6 @@ font:
 image:
   - file: plane.png
     id: plane_img
+    resize: ${plane_px}x${plane_px}
     type: RGB565
     transparency: alpha_channel

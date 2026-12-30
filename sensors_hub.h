@@ -724,6 +724,9 @@ inline void build(lv_obj_t *page, int W, int H, const lv_font_t *f_name, const l
   g_f_name = f_name;
   g_W = W; g_H = H;
   g_s = (float) W / 800.0f;
+#if RADAR_SMALL
+  g_s = std::min(g_s, (float) H / 480.0f);   // 480x272 比 800x480 扁:高度先不夠
+#endif
   for (int i = 0; i < SLOT_MAX; i++) {
     Card &c = g_card[i];
     c.box = lv_obj_create(page);

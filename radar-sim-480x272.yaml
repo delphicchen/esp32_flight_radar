@@ -1,0 +1,31 @@
+# =============================================================
+# Flight Radar — 電腦模擬器,480x272(PLAN_SIM.md;tools/sim.sh --480x272)
+# 尺寸與字級跟 radar-s3-4827r.yaml 相同。
+# =============================================================
+
+substitutions:
+  sweep_ms: 16ms         # 見 radar-sim.yaml
+  disp_w: "480"          # panel width  (px)
+  disp_h: "272"          # panel height (px)
+  radar_canvas: "258"    # square radar canvas side (px) — matches ui/ui_480x272.yaml
+  # font sizes (scaled per resolution)
+  f_small: "13"
+  f_mid: "17"
+  f_clock: "38"
+  f_mono: "11"
+  f_tiny: "10"
+  f_value: "26"     # #24 感測器卡片大數字
+  f_clock_xl: "80"  # #24 時鐘頁大時鐘模式的時間
+  f_date: "19"      # #24 時鐘頁日期
+  f_bpp: "4"        # 10~13px 的字要灰階才清楚
+  plane_px: "20"    # 雷達上的飛機圖示(radar_fetch.h 的 PLANE_HALF 是它的一半)
+  disp_rotation: "0°"
+  touch_mirror: "false"
+
+esphome:
+  name: flight-radar-sim-480x272
+
+packages:
+  core:  !include common/core.yaml
+  board: !include sim/board_sdl.yaml
+  ui:    !include ui/ui_480x272.yaml
