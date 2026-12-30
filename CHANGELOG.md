@@ -3,6 +3,16 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+- **Japanese names from Home Assistant** are now readable on the sensor and control cards; they were drawn as empty
+  boxes. Kanji shared with Chinese keep their Chinese shapes (#37, by @todateman).
+
+### Fixed
+- **Home Assistant did not add the Location Presets text sensor.** Its category was not allowed for a read-only
+  entity (#36, by @todateman).
+
 ## [v1.6.24-p4] — 2026-12-30
 
 There is no `v1.6.23-p4`: that version only changed memory settings of the S3 boards.
