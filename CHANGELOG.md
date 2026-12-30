@@ -3,6 +3,19 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+- **Sunton / Jingcai ESP32-4827S043R** (4.3", 480×272, resistive touch): `radar-s3-4827r.yaml` (#35, by @todateman).
+  Build it from source: every touch film differs, so the taps may need calibrating, see `docs/BOARDS.md`. It is not in
+  the web installer.
+- **Japanese names from Home Assistant** are now readable on the sensor and control cards; they were drawn as empty
+  boxes. Kanji shared with Chinese keep their Chinese shapes (#37, by @todateman).
+
+### Fixed
+- **Home Assistant did not add the Location Presets text sensor.** Its category was not allowed for a read-only
+  entity (#36, by @todateman).
+
 ## [v1.6.24] — 2026-12-30
 
 All seven S3 boards, and beta11 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
