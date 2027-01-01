@@ -154,13 +154,24 @@ namespace acicon {
 struct Ico { uint8_t *px; int16_t ang, sil; uint8_t n; lv_img_dsc_t dsc; };
 inline Ico g_ico[AC_SLOTS];
 inline const lv_img_dsc_t *g_src = nullptr;      // 原圖(朝北)
-// tw x tw 的輪廓 → n x n:每個輸出像素取 ss x ss 點平均(ss 取到不會漏掉來源像素),邊緣才不會破碎
-inline void shrink(uint8_t *o, const uint8_t *tile, int tw, int n, int16_t ang) {
-  const int ss = (tw + n - 1) / n, m = n * ss;
-  const float t = ang * 0.1f * 3.14159265f / 180.0f, k = 65536.0f * tw / m;
-  const int32_t s = (int32_t) lroundf(sinf(t) * k), c = (int32_t) lroundf(cosf(t) * k), mid = tw * 32768;
-  const int gain = n >= 28 ? 256 : 256 + (28 - n) * 14;      // 越小的圖細節越淡,補亮一點
-  uint16_t acc[AC_ICO_MAX];                                  // 最多 7x7 點 x 255,放得下
+// tw x tw 的輪廓 → n x n(tw 是偶數,最大 96)。先 2x2 平均成半尺寸(依序讀,快),再旋轉取樣:每個輸出像素取
+// ss x ss 點平均。直接在原圖上取樣點數多兩倍以上,白牌實測一張 1.7 ms;飛機同時出現時會頓
+// 沒有記憶體時回 false
+inline bool shrink(uint8_t *o, const uint8_t *tile, int tw, int n, int16_t ang) {
+  const int hw = tw / 2;
+  static uint8_t *half = nullptr;                            // 2.3 KB,放 PSRAM:大螢幕 S3 的內部 RAM 很緊
+  if (!half) half = (uint8_t *) heap_caps_malloc((size_t) hw * hw, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!half) return false;
+  for (int y = 0; y < hw; y++) {
+    const uint8_t *a = tile + (size_t) y * 2 * tw, *b = a + tw;
+    uint8_t *q = half + y * hw;
+    for (int x = 0; x < hw; x++, a += 2, b += 2) *q++ = (uint8_t) ((a[0] + a[1] + b[0] + b[1] + 2) >> 2);
+  }
+  const int ss = (hw + n - 1) / n < 2 ? 2 : (hw + n - 1) / n, m = n * ss;
+  const float t = ang * 0.1f * 3.14159265f / 180.0f, k = 65536.0f * hw / m;
+  const int32_t s = (int32_t) lroundf(sinf(t) * k), c = (int32_t) lroundf(cosf(t) * k), mid = hw * 32768;
+  const int gain = (n >= 28 ? 256 : 256 + (28 - n) * 14) / (ss * ss);   // 越小的圖細節越淡,補亮一點
+  uint16_t acc[AC_ICO_MAX];                                  // 最多 4x4 點 x 255,放得下
   for (int y = 0; y < n; y++) {
     memset(acc, 0, n * sizeof(acc[0]));
     for (int j = 0; j < ss; j++) {
@@ -170,16 +181,17 @@ inline void shrink(uint8_t *o, const uint8_t *tile, int tw, int n, int16_t ang) 
         int sum = 0;
         for (int i = 0; i < ss; i++, sx += c, sy -= s) {
           const unsigned ix = (unsigned) (sx >> 16), iy = (unsigned) (sy >> 16);
-          if (ix < (unsigned) tw && iy < (unsigned) tw) sum += tile[iy * tw + ix];
+          if (ix < (unsigned) hw && iy < (unsigned) hw) sum += half[iy * hw + ix];
         }
         acc[x] += sum;
       }
     }
     for (int x = 0; x < n; x++) {
-      const int a = (int) (acc[x] * (uint32_t) gain / (uint32_t) (ss * ss * 256));
+      const int a = acc[x] * gain >> 8;
       *o++ = (uint8_t) (a > 255 ? 255 : a);
     }
   }
+  return true;
 }
 // 圖示內容換好了:大小有變(或第一次)要重設來源,否則只要重畫
 inline void put(Ico &I, lv_obj_t *img, int n, int16_t ang, int16_t sil) {
@@ -221,9 +233,7 @@ inline void set(int k, lv_obj_t *img, int16_t ang, const uint8_t *tile = nullptr
     int d = abs(ang - I.ang);
     if (d > 1800) d = 3600 - d;
     if (I.ang >= 0 && I.sil == sil && I.n == n && d < 20) return;
-    shrink(I.px, tile, tw, n, ang);
-    put(I, img, n, ang, sil);
-    return;
+    if (shrink(I.px, tile, tw, n, ang)) { put(I, img, n, ang, sil); return; }
   }
   if (I.ang == ang && I.sil < 0) return;
   const int w = g_src->header.w, h = g_src->header.h, mx = w / 2, my = h / 2;
