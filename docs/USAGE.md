@@ -16,6 +16,8 @@ Assistant,以及在台灣以外地區使用。
 - In the config fields set **Alarm Speaker** (a Home Assistant `media_player` entity, e.g. `media_player.living_room`) and optionally **Alarm Sound URL** (an mp3).
 - In Home Assistant, open the device page and enable **"Allow the device to perform Home Assistant actions."** Otherwise the ESP32 cannot command the speaker.
 - When an alarm fires, a **SNOOZE 9m / DISMISS** panel appears on screen. The sound **re-plays every 15 s until you press DISMISS**, so a short mp3 still keeps ringing.
+- A snooze survives a restart or a power cut. If its time passed while the power was off, the alarm rings as soon as
+  the clock is set; after more than 30 minutes it is dropped.
 
 ### LOCAL SPEAKER (boards with onboard audio)
 
@@ -221,6 +223,7 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 - 在設定欄位填入 **Alarm Speaker**(Home Assistant 的 `media_player` 實體,例如 `media_player.living_room`),以及可選的 **Alarm Sound URL**(mp3)。
 - 在 Home Assistant 的裝置頁開啟「**允許此裝置執行 Home Assistant 動作**」,否則 ESP32 無法命令喇叭。
 - 鬧鐘響時,螢幕會出現 **SNOOZE 9m / DISMISS** 面板。聲音會**每 15 秒重播一次,直到你按下 DISMISS**,所以短音檔也能持續響。
+- 貪睡不怕重開機或斷電。如果復電時已經過了時間,對時後會馬上響;過了超過 30 分鐘就取消。
 
 ### LOCAL SPEAKER(板載喇叭的板子)
 
