@@ -7,8 +7,13 @@ out first, because that is the part that costs you time.
 
 ### Added
 - **Aircraft icons by type and size.** In the normal view every aircraft is drawn with the outline of its own type,
-  and bigger aircraft get a bigger icon. It needs a source that sends the type (adsb.lol, adsb.fi); with OpenSky most
-  aircraft keep the plain icon. **Aircraft Type Icons** on the web page or in Home Assistant turns it off.
+  and bigger aircraft get a bigger icon. **Aircraft Type Icons** on the web page or in Home Assistant turns it off.
+- **Aircraft types with OpenSky.** OpenSky doesn't send them, so the board asks adsb.fi for the types in your area: one
+  request, at most every 5 minutes, and only when an aircraft is still unknown. The flight strips show them too.
+
+### Changed
+- Until the first aircraft arrive the status line says `WAITING FOR AIRCRAFT`. It used to say
+  `SET OPENSKY CREDENTIALS`, even when the account was already set.
 
 ## [v1.6.25] — 2026-12-30
 

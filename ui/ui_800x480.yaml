@@ -5128,7 +5128,7 @@ lvgl:
             y: 446
             width: 292
             long_mode: SCROLL
-            text: "SET OPENSKY CREDENTIALS"
+            text: "WAITING FOR AIRCRAFT"
             text_font: font_mono
             text_color: 0x6E8273
             clickable: true

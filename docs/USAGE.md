@@ -243,11 +243,12 @@ icon: a Cessna, a helicopter, a turboprop, an A320 and an A380 are easy to tell 
 but are evened out; at true scale a Cessna would be a dot.
 
 - The type comes from the aircraft source. **adsb.lol** and **adsb.fi** send it for almost every aircraft.
-  **OpenSky does not**, so there most aircraft keep the plain icon; one you have tapped gets its own outline
-  once its type has been looked up.
+- **OpenSky does not.** There the board asks adsb.fi for the types of all aircraft in the area, in one request, at
+  most once every 5 minutes and only when an aircraft is still unknown. The location and range you set are sent to
+  adsb.fi for this. Aircraft adsb.fi doesn't know keep the plain icon. The flight strips show these types too.
 - If only the size class is known, a general outline of that class is used.
 - To give every aircraft the same icon again, turn off **Aircraft Type Icons** on the board's web page or in
-  Home Assistant. ATC and PPI mode are not affected.
+  Home Assistant. With OpenSky this also stops the requests to adsb.fi. ATC and PPI mode are not affected.
 
 ## Colour by altitude
 
@@ -659,10 +660,12 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 一般畫面上,每架飛機都用自己機型的輪廓,大飛機的圖示也比較大:小型機、直升機、螺旋槳客機、A320 和 A380
 一眼就能分辨。大小依翼展決定,但差距有縮小;照真實比例的話,小型機會只剩一個點。
 
-- 機型由航班來源提供。**adsb.lol** 和 **adsb.fi** 幾乎每架都有;**OpenSky 沒有**,所以大部分飛機會維持原本的
-  圖示,點過的那架查到機型後才會換成自己的輪廓。
+- 機型由航班來源提供。**adsb.lol** 和 **adsb.fi** 幾乎每架都有。
+- **OpenSky 沒有機型**,所以用它時,板子會另外向 adsb.fi 問一次整區飛機的機型:最快 5 分鐘一次,而且畫面上有不認得的
+  飛機才問。你設定的座標和範圍會因此送到 adsb.fi。adsb.fi 也查不到的飛機維持原本的圖示。航班列表(flight strip)也會顯示這些機型。
 - 只知道大小類別時,用該類別的通用輪廓。
-- 想讓每架都用同一個圖示:在板子的網頁或 Home Assistant 關掉 **Aircraft Type Icons**。ATC 和 PPI 模式不受影響。
+- 想讓每架都用同一個圖示:在板子的網頁或 Home Assistant 關掉 **Aircraft Type Icons**;用 OpenSky 時,也就不會再向 adsb.fi 詢問。
+  ATC 和 PPI 模式不受影響。
 
 ## 依高度上色
 
