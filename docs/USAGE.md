@@ -388,6 +388,8 @@ Every board is called `flight-radar` out of the box, so the router shows the sam
 - The old address `flight-radar.local` stops working for that board. Update bookmarks and automations that use it.
 - Home Assistant recognises a board by its MAC address, so an existing device and its entities stay. To change only
   the name you see in Home Assistant, rename the device there; this switch is not needed for that.
+- Right after a firmware update, wait a minute before you press **Restart**. A board that restarts sooner takes the
+  update for a failed one and goes back to the previous version.
 - A new board always starts as `Radar-Setup`. Set up the Wi-Fi of one board at a time.
 
 ## Web password (optional)
@@ -827,6 +829,7 @@ MAC 位址的最後 6 碼:
 - 那台板子原本的 `flight-radar.local` 會失效,用到它的書籤和自動化要一起改。
 - Home Assistant 用 MAC 位址認裝置,所以已經加入的裝置和實體都會保留。如果只想改 Home Assistant 裡看到的名稱,
   直接在那裡重新命名就好,不需要這個開關。
+- 剛更新完韌體時,先等 1 分鐘再按 **Restart**。太快重開的話,板子會以為更新失敗,自動退回前一版。
 - 新板子第一次開機一律是 `Radar-Setup`,設定 Wi-Fi 時請一次開一台。
 
 ## 網頁密碼(選用)
