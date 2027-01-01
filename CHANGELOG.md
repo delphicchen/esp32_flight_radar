@@ -3,6 +3,17 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+- **Unique Device Name** (web page and Home Assistant, off by default): adds the last 6 characters of the MAC address
+  to the board's name, for homes with more than one board. See the
+  [usage guide](docs/USAGE.md#more-than-one-board-at-home).
+
+### Fixed
+- **A snoozed alarm survives a power cut.** The snooze was only kept in memory, so it was lost. If its time passed while
+  the power was off (up to 30 minutes), the alarm rings as soon as the clock is set. Reported by @dumdumbee (#18).
+
 ## [v1.6.26] — 2027-01-01
 
 All seven S3 boards, and beta13 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
