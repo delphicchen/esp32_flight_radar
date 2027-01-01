@@ -3,7 +3,7 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.27-p4] — 2027-01-01
 
 ### Added
 - **Unique Device Name** (web page and Home Assistant, off by default): adds the last 6 characters of the MAC address
