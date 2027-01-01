@@ -8,7 +8,7 @@
 # =============================================================
 
 substitutions:
-  fw_version: "v1.6.25-sq480-beta12"   # last line of SYS > INFO; change it with every beta
+  fw_version: "v1.6.26-sq480-beta13"   # last line of SYS > INFO; change it with every beta
   disp_w: "480"          # panel width  (px)
   disp_h: "480"          # panel height (px)
   radar_canvas: "380"    # square radar canvas side (px) — matches ui/ui_480x480.yaml

@@ -231,10 +231,27 @@ indicator. Off by default; saved like the other ATC CONF toggles.
 - Only the aircraft you tap shows a label; it fades and jumps like the others, while its details in
   the right panel still update every second. Tap the dot where you see it.
 - Colours follow FL COLOR, and the selected aircraft is white.
-- PPI applies to the normal view only, so **turning PPI on also leaves ATC mode** if it was on.
-  If you turn ATC back on, it looks the same as before, and PPI returns when you leave ATC again.
+- PPI, ATC and FLT LABEL don't mix, so the buttons switch each other off: **turning PPI on leaves ATC
+  mode and turns FLT LABEL off**; pressing ATC, or turning FLT LABEL on, leaves PPI. If PPI turned
+  your labels off, they come back when you leave PPI.
   With **RADAR SWEEP** off, the dots stay at full brightness and move every second, without the trail.
 - It also redraws less: the aircraft no longer all move together once a second.
+
+## Aircraft icons by type
+
+In the normal view every aircraft is drawn with the outline of its own type, and bigger aircraft get a bigger
+icon: a Cessna, a helicopter, a turboprop, an A320 and an A380 are easy to tell apart. Sizes follow the wingspan
+but are evened out; at true scale a Cessna would be a dot.
+
+![Simulated screen: with Aircraft Type Icons turned on, every plane icon changes from the same outline to the outline and size of its own type; turned off, the plain icons return](type_icons.webp)
+
+- The type comes from the aircraft source. **adsb.lol** and **adsb.fi** send it for almost every aircraft.
+- **OpenSky does not.** There the board asks adsb.fi for the types of all aircraft in the area, in one request, at
+  most once every 5 minutes and only when an aircraft is still unknown. The location and range you set are sent to
+  adsb.fi for this. Aircraft adsb.fi doesn't know keep the plain icon. The flight strips show these types too.
+- If only the size class is known, a general outline of that class is used.
+- To give every aircraft the same icon again, turn off **Aircraft Type Icons** on the board's web page or in
+  Home Assistant. With OpenSky this also stops the requests to adsb.fi. ATC and PPI mode are not affected.
 
 ## Colour by altitude
 
@@ -665,9 +682,23 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
   出現(已經是淡掉的亮度)。
 - 只有點選的那架顯示標籤;它也跟著淡出、跳格,右欄的資訊照樣每秒更新。點光點就是點飛機。
 - 顏色照 FL COLOR,選中的那架是白色。
-- PPI 只畫在一般畫面,所以**打開 PPI 時如果正在 ATC 模式,會自動退出 ATC**。之後再按 ATC 一樣能進去,
-  畫面跟以前相同;離開 ATC 後又回到 PPI。關掉 **RADAR SWEEP** 時,光點維持全亮、每秒移動,沒有殘影。
+- PPI、ATC、FLT LABEL 不能同時使用,按鈕會自動互相取消:**打開 PPI 會退出 ATC,並關掉 FLT LABEL**;
+  按 ATC 或打開 FLT LABEL 則會離開 PPI。標籤如果是被 PPI 關掉的,離開 PPI 後會自動恢復。關掉 **RADAR SWEEP** 時,光點維持全亮、每秒移動,沒有殘影。
 - 重畫也比較少:飛機不再每秒一起搬一次。
+
+## 依機型顯示飛機圖示
+
+一般畫面上,每架飛機都用自己機型的輪廓,大飛機的圖示也比較大:小型機、直升機、螺旋槳客機、A320 和 A380
+一眼就能分辨。大小依翼展決定,但差距有縮小;照真實比例的話,小型機會只剩一個點。
+
+![模擬畫面:打開 Aircraft Type Icons 後,每架飛機從相同的圖示換成自己機型的輪廓與大小;關掉後恢復統一圖示](type_icons.webp)
+
+- 機型由航班來源提供。**adsb.lol** 和 **adsb.fi** 幾乎每架都有。
+- **OpenSky 沒有機型**,所以用它時,板子會另外向 adsb.fi 問一次整區飛機的機型:最快 5 分鐘一次,而且畫面上有不認得的
+  飛機才問。你設定的座標和範圍會因此送到 adsb.fi。adsb.fi 也查不到的飛機維持原本的圖示。航班列表(flight strip)也會顯示這些機型。
+- 只知道大小類別時,用該類別的通用輪廓。
+- 想讓每架都用同一個圖示:在板子的網頁或 Home Assistant 關掉 **Aircraft Type Icons**;用 OpenSky 時,也就不會再向 adsb.fi 詢問。
+  ATC 和 PPI 模式不受影響。
 
 ## 依高度上色
 

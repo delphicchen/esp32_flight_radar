@@ -147,13 +147,65 @@ inline void text(lv_obj_t *l, const char *t) {
 
 // ---------------- 飛機圖示:角度變了才轉 ----------------
 // lv_img_set_angle 是每次重畫都逐像素反鋸齒旋轉 + 換色,掃描線每幀都會經過好幾架(白牌實測約佔每幀 13%)。
-// 改成轉一次存成只有透明度的圖(A8,28x28,每架 784 bytes,放 PSRAM),重畫時直接用圖示顏色貼上。
+// 改成轉一次存成只有透明度的圖(A8,放 PSRAM,每架最多 AC_ICO_MAX 見方),重畫時直接用圖示顏色貼上。
 // 取樣方式(以第 14 個像素為軸心、雙線性)與 LVGL 相同。沒有記憶體時退回 lv_img_set_angle
+// 有機型時(tile != nullptr)改從 96x96 輪廓縮小 + 旋轉一次做完;取樣點較多,所以航向差 2 度以上才重算
 namespace acicon {
-struct Ico { uint8_t *px; int16_t ang; lv_img_dsc_t dsc; };
+struct Ico { uint8_t *px; int16_t ang, sil; uint8_t n; lv_img_dsc_t dsc; };
 inline Ico g_ico[AC_SLOTS];
 inline const lv_img_dsc_t *g_src = nullptr;      // 原圖(朝北)
-inline void set(int k, lv_obj_t *img, int16_t ang) {   // ang:0.1 度
+// tw x tw 的輪廓 → n x n(tw 是偶數,最大 96)。先 2x2 平均成半尺寸(依序讀,快),再旋轉取樣:每個輸出像素取
+// ss x ss 點平均。直接在原圖上取樣點數多兩倍以上,白牌實測一張 1.7 ms;飛機同時出現時會頓
+// 沒有記憶體時回 false
+inline bool shrink(uint8_t *o, const uint8_t *tile, int tw, int n, int16_t ang) {
+  const int hw = tw / 2;
+  static uint8_t *half = nullptr;                            // 2.3 KB,放 PSRAM:大螢幕 S3 的內部 RAM 很緊
+  if (!half) half = (uint8_t *) heap_caps_malloc((size_t) hw * hw, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!half) return false;
+  for (int y = 0; y < hw; y++) {
+    const uint8_t *a = tile + (size_t) y * 2 * tw, *b = a + tw;
+    uint8_t *q = half + y * hw;
+    for (int x = 0; x < hw; x++, a += 2, b += 2) *q++ = (uint8_t) ((a[0] + a[1] + b[0] + b[1] + 2) >> 2);
+  }
+  const int ss = (hw + n - 1) / n < 2 ? 2 : (hw + n - 1) / n, m = n * ss;
+  const float t = ang * 0.1f * 3.14159265f / 180.0f, k = 65536.0f * hw / m;
+  const int32_t s = (int32_t) lroundf(sinf(t) * k), c = (int32_t) lroundf(cosf(t) * k), mid = hw * 32768;
+  const int gain = (n >= 28 ? 256 : 256 + (28 - n) * 14) / (ss * ss);   // 越小的圖細節越淡,補亮一點
+  uint16_t acc[AC_ICO_MAX];                                  // 最多 4x4 點 x 255,放得下
+  for (int y = 0; y < n; y++) {
+    memset(acc, 0, n * sizeof(acc[0]));
+    for (int j = 0; j < ss; j++) {
+      const int32_t v = 2 * (y * ss + j) + 1 - m;            // 離中心幾個半取樣點
+      int32_t sx = mid + ((1 - m) * c + v * s) / 2, sy = mid + ((m - 1) * s + v * c) / 2;
+      for (int x = 0; x < n; x++) {
+        int sum = 0;
+        for (int i = 0; i < ss; i++, sx += c, sy -= s) {
+          const unsigned ix = (unsigned) (sx >> 16), iy = (unsigned) (sy >> 16);
+          if (ix < (unsigned) hw && iy < (unsigned) hw) sum += half[iy * hw + ix];
+        }
+        acc[x] += sum;
+      }
+    }
+    for (int x = 0; x < n; x++) {
+      const int a = acc[x] * gain >> 8;
+      *o++ = (uint8_t) (a > 255 ? 255 : a);
+    }
+  }
+  return true;
+}
+// 圖示內容換好了:大小有變(或第一次)要重設來源,否則只要重畫
+inline void put(Ico &I, lv_obj_t *img, int n, int16_t ang, int16_t sil) {
+  const bool again = I.ang < 0 || I.n != n;
+  I.ang = ang; I.sil = sil; I.n = (uint8_t) n;
+  if (!again) { lv_obj_invalidate(img); return; }
+  I.dsc.header.w = n; I.dsc.header.h = n;
+#if LVGL_VERSION_MAJOR >= 9
+  I.dsc.header.stride = n;
+#endif
+  I.dsc.data_size = (uint32_t) n * n;
+  lv_img_set_src(img, &I.dsc);
+}
+inline void set(int k, lv_obj_t *img, int16_t ang, const uint8_t *tile = nullptr, int tw = 0, int16_t sil = -1, int n = 0) {   // ang:0.1 度
   Ico &I = g_ico[k];
   if (!I.px) {
     const lv_img_dsc_t *src = (const lv_img_dsc_t *) lv_img_get_src(img);
@@ -162,7 +214,8 @@ inline void set(int k, lv_obj_t *img, int16_t ang) {   // ang:0.1 度
 #else
     const bool ok = src && src->header.cf == LV_IMG_CF_TRUE_COLOR_ALPHA;
 #endif
-    if (ok) I.px = (uint8_t *) heap_caps_malloc((size_t) src->header.w * src->header.h, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    const size_t full = std::max((size_t) src->header.w * src->header.h, (size_t) AC_ICO_MAX * AC_ICO_MAX);
+    if (ok) I.px = (uint8_t *) heap_caps_malloc(full, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!I.px) { lv_img_set_angle(img, ang); return; }
     g_src = src;
     I.ang = -1;
@@ -176,9 +229,13 @@ inline void set(int k, lv_obj_t *img, int16_t ang) {   // ang:0.1 度
     I.dsc.data_size = (uint32_t) src->header.w * src->header.h;
     I.dsc.data = I.px;
   }
-  if (I.ang == ang) return;
-  const bool first = I.ang < 0;
-  I.ang = ang;
+  if (tile) {
+    int d = abs(ang - I.ang);
+    if (d > 1800) d = 3600 - d;
+    if (I.ang >= 0 && I.sil == sil && I.n == n && d < 20) return;
+    if (shrink(I.px, tile, tw, n, ang)) { put(I, img, n, ang, sil); return; }
+  }
+  if (I.ang == ang && I.sil < 0) return;
   const int w = g_src->header.w, h = g_src->header.h, mx = w / 2, my = h / 2;
   const uint8_t *d = g_src->data;
   auto A = [&](int x, int y) -> int {
@@ -200,8 +257,7 @@ inline void set(int k, lv_obj_t *img, int16_t ang) {   // ang:0.1 度
       *o++ = (uint8_t) ((a * (256 - fy) + b * fy) >> 16);
     }
   }
-  if (first) lv_img_set_src(img, &I.dsc);
-  else lv_obj_invalidate(img);
+  put(I, img, w, ang, -1);
 }
 }  // namespace acicon
 

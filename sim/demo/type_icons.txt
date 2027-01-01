@@ -1,0 +1,24 @@
+# 依機型顯示飛機圖示示範(800x480):統一圖示 → 打開 Aircraft Type Icons → 每架換成自己機型的輪廓 → 再關掉,循環回起點。
+#   tools/sim.sh --headless --fresh --script sim/demo/type_icons.txt
+#   → sim/out/type-icons.mkv(約 80 秒,錄影跟真實時間同步);剪成 docs/type_icons.webp:tools/readme_anim.sh
+# 開關只在網頁 / Home Assistant,畫面上沒有按鈕,所以不點畫面。航班是即時網路資料;邁阿密一帶小型機、客機、廣體機都有,又看得到海岸線。
+# 錄影前先關掉 ECHO 和 FLT LABEL,圖示才看得清楚。
+# 格式見 sim/sim_host.h 的 simscript。
+
+0 set Home Latitude = 25.7932
+0 set Home Longitude = -80.2906
+0 set Radar Range = 100
+0 set Aircraft Type Icons = off
+
+40   tap 582 170                 # ECHO 關
++1.0 tap 759 170                 # SYS
++1.0 tap 717 218                 # ATC CONF
++1.0 tap 569 376                 # FLT LABEL 關
++1.0 tap 759 170                 # SYS 收起
+
+# 等航班與地圖到齊再錄(第一筆航班有時 40 幾秒才到)
+62   rec start type-icons
++4.0 set Aircraft Type Icons = on
++9.0 set Aircraft Type Icons = off
++1.5 rec stop                    # 約 14.5 秒
++0.5 quit
