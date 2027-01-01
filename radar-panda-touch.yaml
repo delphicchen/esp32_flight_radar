@@ -3,7 +3,9 @@
 #   ESP32-S3 N16R8 + 5" 800x480 parallel-RGB(DE-only)+ GT911 觸控。
 #   與 radar.yaml 同一份 800x480 版面,腳位與時序見 boards/biqu_panda_touch.yaml。
 #
-# 狀態:config + 編譯驗證,尚未實機燒錄(alpha-test)。
+# USB-A 孔可接 USB 音效卡當鬧鐘喇叭(#18),見 boards/usb_speaker.yaml。
+#
+# 狀態:使用者實測畫面、觸控(#23)與 USB 音效卡(#18)正常。
 # =============================================================
 
 substitutions:
@@ -29,3 +31,4 @@ packages:
   core:  !include common/core.yaml
   board: !include boards/biqu_panda_touch.yaml
   ui:    !include ui/ui_800x480.yaml
+  usb:   !include boards/usb_speaker.yaml   # USB-A 孔接音效卡當鬧鐘喇叭

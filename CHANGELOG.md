@@ -3,6 +3,12 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+- **Panda Touch: alarms through a USB sound card.** Plug the card into the USB-A port and pick **USB SPEAKER** for the
+  alarm. No Home Assistant needed; it plays the built-in tone. Tested on a Panda Touch by @dumdumbee (#18).
+
 ## [v1.6.26] — 2027-01-01
 
 All seven S3 boards, and beta13 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same

@@ -47,7 +47,7 @@ dimensions left to chase.
 |-------|-------|-----|-------|-------|--------|
 | `radar.yaml` | esp32-s3-5inch-rgb-001 (generic) | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | **verified on hardware** (incl. v1.3.0 downloaded maps) |
 | `radar-jc8048w550.yaml` | Guition JC8048W550**C** (= Sunton ESP32-8048S050) | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | user-tested (#7) |
-| `radar-panda-touch.yaml` | BIGTREETECH Panda Touch | ESP32-S3 | 800×480 parallel-RGB (DE-only) | native | user-tested (#23): display and touch work |
+| `radar-panda-touch.yaml` | BIGTREETECH Panda Touch | ESP32-S3 | 800×480 parallel-RGB (DE-only) | native | user-tested: display and touch (#23), USB sound card for alarms ([#18](https://github.com/delphicchen/esp32_flight_radar/discussions/18)) |
 | `radar-s3-5.yaml` | Waveshare ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB (ST7262) | native | user-tested (#2, #14) |
 | `radar-s3-5b.yaml` | Waveshare ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | native | **verified on hardware** |
 | `radar-s3-7.yaml` | Waveshare ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | native | user-tested (#17, #26) — reuses the Touch-LCD-5 board file, only the panel model/vsync porches differ |
@@ -251,7 +251,7 @@ display 驅動與 C++ 巨集(透過 `build_flags` → `radar_fetch.h`),不再有
 |------|------|--------|------|-------|------|
 | `radar.yaml` | esp32-s3-5inch-rgb-001(通用) | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | **實機驗證過**(含 v1.3.0 下載式地圖) |
 | `radar-jc8048w550.yaml` | Guition JC8048W550**C**(= Sunton ESP32-8048S050) | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | 使用者實測(#7) |
-| `radar-panda-touch.yaml` | BIGTREETECH Panda Touch | ESP32-S3 | 800×480 parallel-RGB(DE-only) | 原生 | 使用者實測(#23):畫面與觸控正常 |
+| `radar-panda-touch.yaml` | BIGTREETECH Panda Touch | ESP32-S3 | 800×480 parallel-RGB(DE-only) | 原生 | 使用者實測:畫面與觸控(#23)、鬧鐘用的 USB 音效卡([#18](https://github.com/delphicchen/esp32_flight_radar/discussions/18))正常 |
 | `radar-s3-5.yaml` | 微雪 ESP32-S3-Touch-LCD-5 | ESP32-S3 | 800×480 parallel-RGB(ST7262) | 原生 | 使用者實測(#2、#14) |
 | `radar-s3-5b.yaml` | 微雪 ESP32-S3-Touch-LCD-5B | ESP32-S3 | 1024×600 parallel-RGB | 原生 | **實機驗證過** |
 | `radar-s3-7.yaml` | 微雪 ESP32-S3-Touch-LCD-7 | ESP32-S3 | 800×480 parallel-RGB | 原生 | 使用者實測(#17、#26)—— 沿用 Touch-LCD-5 板檔,只換面板 model 與 vsync porch |

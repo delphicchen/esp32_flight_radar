@@ -213,6 +213,7 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 - microSD storage components (`lvgl9` branch) — [p1ngb4ck's ESPHome fork](https://github.com/p1ngb4ck/esphome)
 - Guition JC8012P4A1 pinout, panel timing and init sequence — [jtenniswood/espcontrol](https://github.com/jtenniswood/espcontrol);
   GSL3680 touch driver (`lvgl9` branch) — [kvj's ESPHome fork](https://github.com/kvj/esphome), via espcontrol
+- USB sound card driver (Panda Touch) — [Espressif usb_host_uac](https://components.espressif.com/components/espressif/usb_host_uac) (Apache 2.0); tested on real hardware by @dumdumbee
 - Panda Touch pinout and panel timing — [bigtreetech/PandaTouch_PlatformIO](https://github.com/bigtreetech/PandaTouch_PlatformIO), [theqkash/esp32flight](https://github.com/theqkash/esp32flight)
 - ESP32-4827S043R pinout and panel timing — [rzeldent/platformio-espressif32-sunton](https://github.com/rzeldent/platformio-espressif32-sunton);
   touch calibration reference — [HASwitchPlate/openHASP](https://github.com/HASwitchPlate/openHASP)

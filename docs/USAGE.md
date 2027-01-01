@@ -69,10 +69,22 @@ Which boards have it:
 | Board | Onboard speaker |
 |---|---|
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | **Yes** — ES8311 codec + amplifier, MX1.25 speaker header |
+| BIGTREETECH Panda Touch | No, but a USB sound card works: see **USB SPEAKER** below |
 | Waveshare ESP32-S3-Touch-LCD-5 / -7 | No audio hardware at all |
 | Generic `esp32-s3-5inch-rgb-001` | Only the "audio" variant of the board has the codec fitted (base variant leaves those pins on the FPC header) |
 
 Plug a small 4–8 Ω speaker into the header; USB power is enough for a beep.
+
+### USB SPEAKER (Panda Touch)
+
+The Panda Touch has no audio hardware, but its USB-A port takes a **USB sound card**. Plug the card in, connect
+headphones or a speaker with its own power, and pick **USB SPEAKER** under **SPKR**. Like LOCAL SPEAKER it works
+without Home Assistant and plays the built-in tone only. **TEST** under **SOUND** plays it once.
+
+- The card must offer 16-bit audio at up to 48 kHz; simple USB sound cards do. You can plug it in at any time.
+- If no card is found, the alarm's page says `NO USB SOUND CARD FOUND`. An alarm that rings without the card shows
+  its panel on the screen but makes **no sound**.
+- The USB-A port is used for the sound card only.
 
 > Playing an **mp3 from the microSD card** is *not* supported: ESPHome can play audio from an HTTP URL or from files baked into the firmware, but it has no SD-card media source. Ask if you want an alarm mp3 embedded in flash instead.
 
@@ -510,10 +522,20 @@ SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `medi
 | 板子 | 板載喇叭 |
 |---|---|
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-7B | **有** —— ES8311 codec + 功放,MX1.25 喇叭座 |
+| BIGTREETECH Panda Touch | 沒有,但可以接 USB 音效卡:見下方 **USB SPEAKER** |
 | Waveshare ESP32-S3-Touch-LCD-5 / -7 | 完全沒有音訊硬體 |
 | 通用 `esp32-s3-5inch-rgb-001` | 只有「集成音頻播放款」焊了 codec(基礎款那幾支腳留在 FPC 排針上) |
 
 喇叭座接一顆 4–8 Ω 小喇叭即可,USB 供電足夠發出提示音。
+
+### USB SPEAKER(Panda Touch)
+
+Panda Touch 沒有音訊硬體,但它的 USB-A 孔可以接 **USB 音效卡**。插上音效卡,接耳機或自備電源的喇叭,再到 **SPKR**
+選 **USB SPEAKER**。跟 LOCAL SPEAKER 一樣不需要 Home Assistant,只播內建提示音。**SOUND** 裡的 **TEST** 可以試聽一次。
+
+- 音效卡要支援 16-bit、48 kHz 以下的格式,一般簡單的 USB 音效卡都可以。隨時可以插上。
+- 找不到音效卡時,該組鬧鐘的設定頁會顯示 `NO USB SOUND CARD FOUND`。鬧鐘響時如果沒插音效卡,螢幕會出現響鈴面板,但**沒有聲音**。
+- USB-A 孔只支援音效卡。
 
 > **不支援**從 microSD 播 mp3:ESPHome 能播 HTTP URL 或燒進韌體的音檔,但沒有 SD 卡的媒體來源。若想把鬧鈴 mp3 包進 flash,跟我說。
 

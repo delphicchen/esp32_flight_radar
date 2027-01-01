@@ -1,0 +1,50 @@
+# =====================================================================
+#  USB 音效卡鬧鈴(discussion #18;2027-01-01 使用者在 Panda Touch 上用真的音效卡試過)
+#  疊在有 USB-A host 孔的 ESP32-S3 板檔上(目前只有 Panda Touch):
+#  鬧鐘設定頁的 SPKR 清單多出 USB SPEAKER。程式在 usb_spk.h。
+# =====================================================================
+esphome:
+  includes:
+    - usb_spk.h
+  platformio_options:
+    build_flags:
+      - "-DRADAR_LOCAL_SPK=1"
+      - "-DRADAR_USB_SPK=1"
+
+esp32:
+  framework:
+    components:
+      - name: espressif/usb_host_uac
+        ref: 1.5.1
+    sdkconfig_options:
+      # 48 kHz 16-bit 立體聲每毫秒 192 bytes,很多卡宣告 200:預設分配的 192 放不下 → 開不起來
+      CONFIG_USB_HOST_HW_BUFFER_BIAS_PERIODIC_OUT: "y"
+      # 音效卡的描述元常超過預設的 256 bytes(放音 + 錄音 + 按鍵)
+      CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE: "1024"
+      # 匯流排上排 18 ms 的聲音(預設 9 ms),core 0 忙著收網路時不斷音
+      CONFIG_UAC_NUM_ISOC_URBS: "6"
+
+# 預設的 USB_SERIAL_JTAG 用的就是 GPIO19/20;改走 UART0 = USB-C 上的 CH340
+logger:
+  hardware_uart: UART0
+
+script:
+  - id: !extend local_ring_start
+    then:
+      - lambda: 'usbspk::ring();'
+  - id: !extend local_ring_stop
+    then:
+      - lambda: 'usbspk::hush();'
+
+# 啟動放在這裡,不要用 on_boot:core.yaml 的 on_boot 不是清單,合併時會整段被這邊蓋掉,
+# webpw::boot() 沒跑 → 網頁永遠要求登入(2026-12-29 白牌實測)
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          usbspk::begin();      // 第一次才有作用
+          // 有沒有插卡 → 鬧鐘設定頁的提示
+          if (alarmui::g_local_ok != usbspk::ready()) {
+            alarmui::g_local_ok = usbspk::ready();
+            alarmui::changed();
+          }
