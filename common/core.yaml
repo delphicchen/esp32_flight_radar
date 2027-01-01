@@ -1031,6 +1031,7 @@ globals:
     initial_value: 'false'    # 背光關閉時仍持續抓取(設定頁勾選)
   - { id: cfg_wait, type: int, initial_value: '0' }   # #29 NETWORK 頁 SAVE 結果:0 回主畫面 / 1 等連線 / 2 留在本頁(wifi_cfg.h save())
   - { id: sweep_on, type: bool, restore_value: true, initial_value: 'true' }   # 雷達掃描線動畫開關(#21;設定頁 RADAR SWEEP / 網頁 Radar Sweep)
+  - { id: type_icon_on, type: bool, restore_value: true, initial_value: 'true' }   # 一般畫面的飛機圖示依機型 / 大小(網頁的 Aircraft Type Icons)
   - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
   - { id: ppi_on, type: bool, restore_value: true, initial_value: 'false' }       # PPI 模式(ATC CONF 的 PPI):圓點、掃描線掃到才更新位置、餘暉殘影(PLAN_PPI.md)
   - { id: lbl_all_on, type: bool, restore_value: true, initial_value: 'true' }   # #34 FLT LABEL:全部飛機顯示資料標籤;關掉 = 只顯示選中的(ATC 衝突告警者例外)
@@ -1795,6 +1796,15 @@ switch:
     turn_off_action:
       - lambda: 'id(shub_big) = false; shub::set_big(false);'
       - script.execute: shub_refresh
+  - platform: template        # 關 = 每架都用同一個 plane.png;每秒更新航班時套上
+    name: Aircraft Type Icons
+    entity_category: config
+    restore_mode: DISABLED      # 狀態存在 type_icon_on
+    lambda: return id(type_icon_on);
+    turn_on_action:
+      - lambda: id(type_icon_on) = true;
+    turn_off_action:
+      - lambda: id(type_icon_on) = false;
   - platform: template
     name: Radar Sweep
     id: sweep_switch
@@ -2270,6 +2280,12 @@ interval:
           id(ac_lc).clear(); id(ac_sq).clear(); id(ac_ty).clear();
           id(ac_reg).clear(); id(ac_desc).clear(); id(ac_cat).clear(); id(ac_hex).clear();
           for (auto &ac : radar_bg::g_result) {
+            if (ac.ty.empty()) {          // OpenSky 不給機型:查過的(選過那架)直接用快取,圖示才不會每輪變回去
+              auto it = radar_bg::g_tcache.find(ac.hex);
+              if (it != radar_bg::g_tcache.end() && it->second.done) {
+                ac.ty = it->second.ty; ac.reg = it->second.reg; ac.desc = it->second.desc;
+              }
+            }
             id(ac_reg).push_back(ac.reg); id(ac_desc).push_back(ac.desc);
             id(ac_cat).push_back(ac.cat); id(ac_hex).push_back(ac.hex);
             id(ac_lat).push_back(ac.lat); id(ac_lon).push_back(ac.lon);
@@ -2469,7 +2485,7 @@ interval:
                 ppi::g_gh[k][0] = trs[k][0];
                 ppi::g_gh[k][1] = trs[k][1];
               }
-              ppi::g_offx = RS(14);
+              ppi::g_offx = MARK_CX;
               ppi::g_offy = RS(20);
               ppi::g_dd = RS(10);
               ppi::g_dbloom = RS(4);
@@ -2497,8 +2513,13 @@ interval:
           // 800 佈局結果與原本完全相同。
           static bool ac_img_anchored = false;
           if (!ac_img_anchored) {
-            for (int k = 0; k < AC_SLOTS; k++)
-              lv_obj_set_pos(imgs[k], RS(14) - PLANE_HALF, RS(20) - PLANE_HALF);
+            for (int k = 0; k < AC_SLOTS; k++) {
+              lv_obj_set_pos(imgs[k], MARK_CX - PLANE_HALF, RS(20) - PLANE_HALF);
+              // 版面檔的中心在 RS(14);機型圖示最寬 AC_ICO_MAX,中心右移到 MARK_CX 才不會被容器切掉
+              lv_obj_set_pos(sqs[k], MARK_CX - RS(3), RS(17));
+              lv_obj_set_pos(dbs[k], MARK_CX + RS(18), RS(4));
+              lv_obj_set_width(marks[k], lv_obj_get_style_width(marks[k], LV_PART_MAIN) + MARK_CX - RS(14));
+            }
             no_scrollbars(lv_obj_get_screen(imgs[0]));
             ac_img_anchored = true;
           }
@@ -2517,7 +2538,7 @@ interval:
           {
             uint32_t sig = 2166136261u;
             auto mix = [&](uint32_t v) { sig = (sig ^ v) * 16777619u; };
-            mix(atc); mix(ppi_act); mix(ppi_sw); mix(id(sweep_on)); mix(id(alt_color_on));
+            mix(atc); mix(ppi_act); mix(ppi_sw); mix(id(sweep_on)); mix(id(alt_color_on)); mix(id(type_icon_on));
             mix(id(lbl_all_on)); mix(id(atc_route_on));
             uint32_t f;
             memcpy(&f, &rng, 4); mix(f);
@@ -2594,8 +2615,7 @@ interval:
             bool lside = atc && sinf(rad) > 0.0f;
             if ((uint8_t) lside != id(lbl_side)[shown]) {
               id(lbl_side)[shown] = lside ? 1 : 0;
-              lv_obj_set_pos(imgs[shown], (lside ? MARK_LX : RS(14)) - PLANE_HALF, RS(20) - PLANE_HALF);
-              lv_obj_set_pos(sqs[shown], lside ? MARK_LX - RS(3) : RS(11), RS(17));
+              lv_obj_set_pos(sqs[shown], (lside ? MARK_LX : MARK_CX) - RS(3), RS(17));
               if (lside) {
                 lv_obj_set_width(dbs[shown], MARK_LBL_W);
                 lv_obj_set_style_text_align(dbs[shown], LV_TEXT_ALIGN_RIGHT, 0);
@@ -2603,15 +2623,28 @@ interval:
               } else {
                 lv_obj_set_width(dbs[shown], LV_SIZE_CONTENT);
                 lv_obj_set_style_text_align(dbs[shown], LV_TEXT_ALIGN_LEFT, 0);
-                lv_obj_set_pos(dbs[shown], RS(32), RS(4));
+                lv_obj_set_pos(dbs[shown], MARK_CX + RS(18), RS(4));
               }
             }
             if (!ppi_sw) {
               // 圖示中心對準位置(左置標籤時符號在容器右側)
               // 以下 setter 一律「值有變才設」(sweep_fx.h 的 lvq):LVGL 8 同值也會失效整個標記容器
-              lvq::pos(marks[shown], lside ? px - MARK_LX : px - RS(14), py - RS(20));
+              lvq::pos(marks[shown], px - (lside ? MARK_LX : MARK_CX), py - RS(20));
             }
-            acicon::set(shown, imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600);
+            {
+              // 圖示依機型換輪廓、依翼展換大小;不知道機型就用原本的 plane.png。ATC / PPI 看不到圖示,不用算
+              const bool icon_on = !atc && !ppi_act;
+              AcIcon ic{nullptr, -1, 0};
+              if (icon_on && id(type_icon_on) && i < (int) id(ac_ty).size() && i < (int) id(ac_cat).size())
+                ic = radar_ac_icon(id(ac_ty)[i].c_str(), id(ac_cat)[i].c_str());
+              const int half = ic.tile ? ic.px / 2 : PLANE_HALF;
+              if (icon_on) {
+                acicon::set(shown, imgs[shown], ((int16_t)(id(ac_trk)[i] * 10.0f)) % 3600, ic.tile, AC_SIL_W, ic.sil, ic.px);
+                lvq::pos(imgs[shown], MARK_CX - half, RS(20) - half);
+              }
+              // 標籤讓出大飛機的機翼
+              if (!lside) lvq::pos(dbs[shown], MARK_CX + (icon_on ? std::max(RS(18), half + RS(3)) : RS(18)), RS(4));
+            }
             bool altc = id(alt_color_on);
             uint32_t altrgb = sweepfx::alt_rgb(id(ac_alt)[i]);
             lvq::recolor(imgs[shown], sweepfx::icon_color(selg, sweepfx::g_lvl[shown], altc, id(ac_alt)[i]));
@@ -2628,7 +2661,7 @@ interval:
               // PPI 會把方塊改成較大的圓點、軌跡點放大當殘影:切回 ATC 時還原(值有變才設)
               lvq::radius(sqs[shown], 0);
               lvq::size(sqs[shown], RS(6), RS(6));
-              lvq::pos(sqs[shown], lside ? MARK_LX - RS(3) : RS(11), RS(17));
+              lvq::pos(sqs[shown], (lside ? MARK_LX : MARK_CX) - RS(3), RS(17));
               for (int k = 0; k < 6; k++) lvq::size(trs[shown][k], RS(3), RS(3));
               lvq::show(sqs[shown], true);
               // 依高度上色時訊號延遲改成同色降亮度(黃色會跟 10~20k 那段撞色)
@@ -2697,7 +2730,7 @@ interval:
                 ppi::apply(shown, pnow);   // 位置 / 顯隱 / 亮度 / 殘影都照 paint 狀態
               } else {                     // 掃描線關著:全亮、每秒跟著外插位置走、沒有殘影
                 lvq::size(sqs[shown], RS(10), RS(10));
-                lvq::pos(sqs[shown], RS(14) - RS(10) / 2, RS(20) - RS(10) / 2);
+                lvq::pos(sqs[shown], MARK_CX - RS(10) / 2, RS(20) - RS(10) / 2);
                 lvq::bg_color(sqs[shown], lv_color_hex(base));
                 for (int k = 0; k < 2; k++) lvq::show_dot(trs[shown][k], false);
               }

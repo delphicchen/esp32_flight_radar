@@ -236,6 +236,19 @@ indicator. Off by default; saved like the other ATC CONF toggles.
   With **RADAR SWEEP** off, the dots stay at full brightness and move every second, without the trail.
 - It also redraws less: the aircraft no longer all move together once a second.
 
+## Aircraft icons by type
+
+In the normal view every aircraft is drawn with the outline of its own type, and bigger aircraft get a bigger
+icon: a Cessna, a helicopter, a turboprop, an A320 and an A380 are easy to tell apart. Sizes follow the wingspan
+but are evened out; at true scale a Cessna would be a dot.
+
+- The type comes from the aircraft source. **adsb.lol** and **adsb.fi** send it for almost every aircraft.
+  **OpenSky does not**, so there most aircraft keep the plain icon; one you have tapped gets its own outline
+  once its type has been looked up.
+- If only the size class is known, a general outline of that class is used.
+- To give every aircraft the same icon again, turn off **Aircraft Type Icons** on the board's web page or in
+  Home Assistant. ATC and PPI mode are not affected.
+
 ## Colour by altitude
 
 With **FL COLOR** on (the default; **SYS → ATC CONF**, next to ROUTE) every aircraft is coloured by
@@ -640,6 +653,16 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 - PPI 只畫在一般畫面,所以**打開 PPI 時如果正在 ATC 模式,會自動退出 ATC**。之後再按 ATC 一樣能進去,
   畫面跟以前相同;離開 ATC 後又回到 PPI。關掉 **RADAR SWEEP** 時,光點維持全亮、每秒移動,沒有殘影。
 - 重畫也比較少:飛機不再每秒一起搬一次。
+
+## 依機型顯示飛機圖示
+
+一般畫面上,每架飛機都用自己機型的輪廓,大飛機的圖示也比較大:小型機、直升機、螺旋槳客機、A320 和 A380
+一眼就能分辨。大小依翼展決定,但差距有縮小;照真實比例的話,小型機會只剩一個點。
+
+- 機型由航班來源提供。**adsb.lol** 和 **adsb.fi** 幾乎每架都有;**OpenSky 沒有**,所以大部分飛機會維持原本的
+  圖示,點過的那架查到機型後才會換成自己的輪廓。
+- 只知道大小類別時,用該類別的通用輪廓。
+- 想讓每架都用同一個圖示:在板子的網頁或 Home Assistant 關掉 **Aircraft Type Icons**。ATC 和 PPI 模式不受影響。
 
 ## 依高度上色
 

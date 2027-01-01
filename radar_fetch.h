@@ -24,6 +24,8 @@
 #endif
 // 小面板(480x272):版面由 tools/make_ui_480x272.py 產生,字級不能照比例縮,少數地方要另外排
 #define RADAR_SMALL (SCREEN_H < 400)
+#define MARK_CX RS(20)                     // 標籤在右側時,飛機中心在標記容器裡的 x(y 也是 RS(20))
+#define AC_ICO_MAX (2 * MARK_CX)           // 機型圖示最大邊長:再大會被容器左 / 上緣切掉
 #if RADAR_SMALL
 #define PLANE_HALF 10                      // 入口檔 plane_px 的一半
 #define MARK_LBL_W 62                      // 10px 字的「FL238↑329kts」比 RS(88) 寬
@@ -2729,6 +2731,32 @@ inline int radar_sil_px(uint16_t span_dm) {
   if (px < RADAR_SIL_MIN_PX) px = RADAR_SIL_MIN_PX;
   if (px > RADAR_SIL_MAX_PX) px = RADAR_SIL_MAX_PX;
   return px;
+}
+
+// 雷達上的飛機圖示:依機型選輪廓、依翼展選大小。照真實比例的話 C172 只剩 5px、A380 又佔掉半個雷達,
+// 所以取平方根壓縮(11 m → 20、34 m → 28、80 m → 40 px)。沒有機型就用 ADS-B 類別的通用輪廓,
+// 兩者都沒有時 tile = nullptr(維持原本的 plane.png)。
+struct AcIcon { const uint8_t *tile; int16_t sil; uint8_t px; };
+inline AcIcon radar_ac_icon(const char *ty, const char *cat) {
+  const AcSpec *s = ac_spec_find(ty);
+  int sil = s ? s->sil : -1;
+  float m = s ? s->span_dm * 0.1f : 0.0f;
+  bool heli = s && strcmp(s->cls, "Helicopter") == 0;
+  if (sil < 0) sil = ac_cat_sil(cat);
+  if (sil < 0 || sil >= AC_SIL_N) return {nullptr, -1, 0};
+  if (m <= 0.0f) {                                   // 只知道類別:各級的代表翼展(公尺)
+    static constexpr uint8_t A[8] = {30, 11, 24, 34, 38, 62, 14, 12};
+    const bool a = cat && cat[0] == 'A' && cat[1] >= '0' && cat[1] <= '7';
+    m = a ? A[cat[1] - '0'] : 12.0f;
+    heli = a && cat[1] == '7';
+  }
+  float p = 8.2f + 3.56f * sqrtf(m);
+  if (heli && p < 24.0f) p = 24.0f;                  // 直升機機身細,太小只剩一條線
+  p = RADAR_SMALL ? 14.0f + (p - 20.0f) * 0.4f : p * RADAR_SCALE;
+  int px = ((int) (p + 1.0f)) & ~1;                  // 取偶數,中心才落在整數像素
+  if (px < 14) px = 14;
+  if (px > AC_ICO_MAX) px = AC_ICO_MAX & ~1;
+  return {AC_SIL_A8 + (size_t) sil * AC_SIL_W * AC_SIL_H, (int16_t) sil, (uint8_t) px};
 }
 
 // 把第 idx 張輪廓縮到 px×px 後餵給 image widget。只有一個 descriptor 與一塊緩衝,

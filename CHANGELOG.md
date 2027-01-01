@@ -3,6 +3,13 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Added
+- **Aircraft icons by type and size.** In the normal view every aircraft is drawn with the outline of its own type,
+  and bigger aircraft get a bigger icon. It needs a source that sends the type (adsb.lol, adsb.fi); with OpenSky most
+  aircraft keep the plain icon. **Aircraft Type Icons** on the web page or in Home Assistant turns it off.
+
 ## [v1.6.25] — 2026-12-30
 
 All seven S3 boards, and beta12 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
