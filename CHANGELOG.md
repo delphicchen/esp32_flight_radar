@@ -8,6 +8,13 @@ out first, because that is the part that costs you time.
 ### Added
 - **Panda Touch: alarms through a USB sound card.** Plug the card into the USB-A port and pick **USB SPEAKER** for the
   alarm. No Home Assistant needed; it plays the built-in tone. Tested on a Panda Touch by @dumdumbee (#18).
+- **Unique Device Name** (web page and Home Assistant, off by default): adds the last 6 characters of the MAC address
+  to the board's name, for homes with more than one board. See the
+  [usage guide](docs/USAGE.md#more-than-one-board-at-home).
+
+### Fixed
+- **A snoozed alarm survives a power cut.** The snooze was only kept in memory, so it was lost. If its time passed while
+  the power was off (up to 30 minutes), the alarm rings as soon as the clock is set. Reported by @dumdumbee (#18).
 
 ## [v1.6.26] — 2027-01-01
 

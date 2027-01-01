@@ -37,6 +37,7 @@ esphome:
     - aircraft_db.h        # 產生器:tools/make_aircraft_db.py(機型輪廓 + 規格表)
     - tz_db.h              # 產生器:tools/make_tz_db.py(時區 AUTO 用的 IANA→POSIX 表)
     - web_pw.h             # 網頁密碼(選用)
+    - dev_name.h           # 名稱加 MAC 尾碼(選用):家裡不只一台時分辨用
     - radar_fetch.h
     - alarm.h
     - track_hist.h         # #22 選中航班的完整航跡歷史
@@ -47,8 +48,11 @@ esphome:
     - sensors_i2c.h        # #24 I2C 本地感測器自動偵測(匯流排 id: sens_i2c,見各板檔)
     - wifi_cfg.h           # #29 NETWORK 設定頁:游標/焦點、SSID 預填、SAVE 狀態列
   on_boot:
-    priority: -100
-    then:
+    - priority: 600            # 設定(globals)已還原、Wi-Fi 與 mDNS 還沒開始:它們啟動時才讀名稱
+      then:
+      - lambda: 'devname::boot(id(name_mac_on));'
+    - priority: -100
+      then:
       - lambda: |-
           webpw::boot();
           webpw::attach(lv_obj_get_parent(id(tab_sys_l)));   // 按住 SYSTEM 分頁 5 秒 = 清除網頁密碼
@@ -156,6 +160,7 @@ esphome:
               const std::string P[4] = { id(al_spk0).state, id(al_spk1).state, id(al_spk2).state, id(al_spk3).state };
               alarmui::migrate(A, P, 4);
             }
+            alarmui::snooze_load();   // 貪睡中斷電:接著等
             alarmui::build(lv_obj_get_style_text_font(id(cp_time_l), LV_PART_MAIN),
                            lv_obj_get_style_text_font(id(cp_midfont_l), LV_PART_MAIN),
                            lv_obj_get_style_text_font(id(st0_a), LV_PART_MAIN),   // font_mono
@@ -1032,6 +1037,7 @@ globals:
     initial_value: 'false'    # 背光關閉時仍持續抓取(設定頁勾選)
   - { id: cfg_wait, type: int, initial_value: '0' }   # #29 NETWORK 頁 SAVE 結果:0 回主畫面 / 1 等連線 / 2 留在本頁(wifi_cfg.h save())
   - { id: sweep_on, type: bool, restore_value: true, initial_value: 'true' }   # 雷達掃描線動畫開關(#21;設定頁 RADAR SWEEP / 網頁 Radar Sweep)
+  - { id: name_mac_on, type: bool, restore_value: true, initial_value: 'false' }   # 名稱加 MAC 尾碼(網頁的 Unique Device Name),重開機後生效
   - { id: type_icon_on, type: bool, restore_value: true, initial_value: 'true' }   # 一般畫面的飛機圖示依機型 / 大小(網頁的 Aircraft Type Icons)
   - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
   - { id: ppi_on, type: bool, restore_value: true, initial_value: 'false' }       # PPI 模式(ATC CONF 的 PPI):圓點、掃描線掃到才更新位置、餘暉殘影(PLAN_PPI.md)
@@ -1085,7 +1091,6 @@ globals:
   - { id: al2, type: uint32_t, restore_value: true, initial_value: '0' }
   - { id: al3, type: uint32_t, restore_value: true, initial_value: '0' }
   - { id: alarm_ringing, type: bool, initial_value: 'false' }
-  - { id: snooze_at, type: uint32_t, initial_value: '0' }   # >0=貪睡中,到期 epoch 秒
   - { id: ring_last_ms, type: uint32_t, initial_value: '0' }   # 上次向喇叭發聲的 millis
   - { id: wake_ms,   type: uint32_t, initial_value: '0' }
   - { id: kb_target, type: int,      initial_value: '0' }   # 0=lat 1=lon 2=rng 3=poll
@@ -1709,7 +1714,7 @@ script:
     then:
       - lambda: |-
           id(alarm_ringing) = false;
-          id(snooze_at) = 0;
+          alarmui::snooze_clear();
           lv_obj_add_flag((lv_obj_t *) id(alarm_overlay), LV_OBJ_FLAG_HIDDEN);
           alarmui::g_ring = -1;
           alarmui::g_snooze = false;
@@ -1722,7 +1727,7 @@ script:
       - lambda: |-
           id(alarm_ringing) = false;
           auto t = id(rtc_time).now();
-          if (t.is_valid()) id(snooze_at) = (uint32_t) t.timestamp + 540;   // 9 分鐘
+          if (t.is_valid()) alarmui::snooze_set((uint32_t) t.timestamp + alarmui::SNOOZE_S);
           lv_obj_add_flag((lv_obj_t *) id(alarm_overlay), LV_OBJ_FLAG_HIDDEN);
           alarmui::g_snooze = true;
           alarmui::changed();
@@ -1838,6 +1843,15 @@ switch:
       - lambda: id(type_icon_on) = true;
     turn_off_action:
       - lambda: id(type_icon_on) = false;
+  - platform: template        # 家裡不只一台:flight-radar → flight-radar-a1b2c3(dev_name.h),重開機後生效
+    name: Unique Device Name
+    entity_category: config
+    restore_mode: DISABLED      # 狀態存在 name_mac_on
+    lambda: return id(name_mac_on);
+    turn_on_action:
+      - lambda: id(name_mac_on) = true;
+    turn_off_action:
+      - lambda: id(name_mac_on) = false;
   - platform: template
     name: Radar Sweep
     id: sweep_switch
@@ -1985,15 +1999,12 @@ interval:
               id(fire_alarm).execute();
             }
           }
-          // 貪睡到期 → 重新響
-          if (id(snooze_at) > 0 && !id(alarm_ringing)) {
+          // 貪睡到期 → 重新響(斷電重開過的要先重新解析那一組,見 alarm_ui.h 的 snooze_due)
+          if (alarmui::g_snz.at > 0 && !id(alarm_ringing)) {
             auto t = id(rtc_time).now();
-            if (t.is_valid() && (uint32_t) t.timestamp >= id(snooze_at)) {
-              id(snooze_at) = 0;
-              alarmui::g_snooze = false;
-              alarmui::changed();
-              id(start_alarm).execute();
-            }
+            const int due = t.is_valid() ? alarmui::snooze_due((uint32_t) t.timestamp) : 0;
+            if (due == 1) id(start_alarm).execute();
+            else if (due == 2) id(alarm_arm).execute(alarmui::g_ring, false);
           }
           id(poll_tick) += 1;
           bool creds = !id(opensky_client_id).state.empty() &&

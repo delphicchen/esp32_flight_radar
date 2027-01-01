@@ -101,6 +101,61 @@ inline void save(bool now) {
   g_pref.save(t.get());
   if (now) esphome::global_preferences->sync();
 }
+// ---------------- 貪睡:到期時間與是哪一組也存 flash,斷電重開後接著等(discussion #18)----------------
+inline constexpr uint32_t SNOOZE_S = 540;        // 9 分鐘(響鈴面板的按鈕寫 9m)
+inline constexpr uint32_t SNOOZE_LATE_S = 1800;  // 復電時過期超過這麼久就不補響
+struct SnoozeRec {
+  uint32_t at;                            // >0 = 貪睡中,到期的 epoch 秒
+  int32_t i;                              // 哪一組
+};
+inline esphome::ESPPreferenceObject g_snz_pref;
+inline SnoozeRec g_snz{0, -1};
+inline bool g_snz_saved = false;          // flash 裡有紀錄。重響時不清:響到一半斷電也要再響,按 DISMISS 才清
+inline bool g_snz_cold = false;           // 重開機讀回來的:ring_* 是空的,到期要重新解析那一組
+
+inline void snooze_write() {
+  if (!g_pref_ok) return;
+  g_snz_pref.save(&g_snz);
+  esphome::global_preferences->sync();
+  g_snz_saved = g_snz.at > 0;
+}
+inline void snooze_set(uint32_t at) {
+  g_snz = {at, g_ring};
+  g_snz_cold = false;
+  snooze_write();
+}
+inline void snooze_clear() {
+  g_snz = {0, -1};
+  if (g_snz_saved) snooze_write();
+}
+inline void snooze_load() {               // 開機,load() 之後。有沒有過期要等對時才知道
+  g_snz_pref = esphome::global_preferences->make_preference<SnoozeRec>(esphome::fnv1_hash("alarm_snooze_v1"));
+  SnoozeRec r;
+  if (!g_snz_pref.load(&r) || r.at == 0) return;
+  g_snz = r;
+  g_snz_saved = g_snz_cold = true;
+}
+inline void changed();
+// g_snz.at > 0、沒在響、時間有效時每秒呼叫:0 = 還沒到、1 = 該響了、2 = 該響了而且要重新解析那一組
+inline int snooze_due(uint32_t now) {
+  if (g_snz_cold && g_ring < 0) {         // 重開機後第一次有時間
+    if (now > g_snz.at + SNOOZE_LATE_S || g_snz.i < 0 || g_snz.i >= g_n) {
+      ESP_LOGI("alarm", "snooze from before the restart is too old, dropped");
+      snooze_clear();
+      return 0;
+    }
+    ESP_LOGI("alarm", "snooze of alarm %d kept over the restart, due in %d s", (int) g_snz.i, (int) (g_snz.at - now));
+    g_ring = g_snz.i;
+    g_snooze = true;
+    changed();
+  }
+  if (now < g_snz.at) return 0;
+  g_snz.at = 0;
+  g_snooze = false;
+  changed();
+  return g_snz_cold ? 2 : 1;
+}
+
 // 舊版:4 組(globals al0..al3 + 文字實體 Alarm N Speaker)。時間是 0 且沒設喇叭的組不搬
 inline void migrate(const uint32_t *a, const std::string *spk, int n) {
   g_n = 0;
@@ -379,6 +434,10 @@ inline void remove(int i) {   // 後面的往前補;響鈴 / 貪睡中不給刪(
   if (i < 0 || i >= g_n || g_ring >= 0) return;
   for (int k = i; k + 1 < g_n; k++) g_cfg[k] = g_cfg[k + 1];
   g_cfg[--g_n] = Cfg();
+  if (g_snz.at > 0) {             // 重開機後還沒對時(g_ring 還是 -1):等著的貪睡也是記 index
+    if (g_snz.i == i) snooze_clear();
+    else if (g_snz.i > i) { g_snz.i--; snooze_write(); }
+  }
   save(true);
   calc_next();
 }

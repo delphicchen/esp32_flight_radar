@@ -38,6 +38,8 @@ alarms; see [its guide](https://github.com/delphicchen/esp32_flight_radar/blob/v
 - When an alarm fires, a **SNOOZE 9m / DISMISS** panel appears on screen and the sound keeps
   coming back until you press DISMISS: DEFAULT re-plays every 15 s, MUSIC when the speaker stops,
   VOICE every 60 s.
+- A snooze survives a restart or a power cut. If its time passed while the power was off, the alarm rings as soon as
+  the clock is set; after more than 30 minutes it is dropped.
 - MUSIC without a track, or VOICE without a TTS engine, rings with DEFAULT instead; the list shows
   that alarm's sound in amber.
 
@@ -370,6 +372,24 @@ Each [release](https://github.com/delphicchen/esp32_flight_radar/releases) has t
 
 Pick the file for your own board: another board's image starts, but leaves the screen black.
 
+## More than one board at home
+
+Every board is called `flight-radar` out of the box, so the router shows the same name for all of them and
+`flight-radar.local` opens just one of them. To tell them apart, open each board by its IP address, turn on
+**Unique Device Name** on its web page (or in Home Assistant) and press **Restart**. The board then adds the last
+6 characters of its MAC address:
+
+| | Off (default) | On |
+|---|---|---|
+| Router, `.local` address | `flight-radar.local` | `flight-radar-a1b2c3.local` |
+| Web page title, new devices in Home Assistant | Flight Radar | Flight Radar a1b2c3 |
+| Wi-Fi setup hotspot | `Radar-Setup` | `Radar-Setup-a1b2c3` |
+
+- The old address `flight-radar.local` stops working for that board. Update bookmarks and automations that use it.
+- Home Assistant recognises a board by its MAC address, so an existing device and its entities stay. To change only
+  the name you see in Home Assistant, rename the device there; this switch is not needed for that.
+- A new board always starts as `Radar-Setup`. Set up the Wi-Fi of one board at a time.
+
 ## Web password (optional)
 
 The board's web page has no password unless you set one, so anyone on the same network can change settings or
@@ -495,6 +515,7 @@ S3 板子從 v1.6.0、P4 從 v1.6.1-p4 起提供。更早的版本是舊版的�
 - 在 Home Assistant 的裝置頁開啟「**允許此裝置執行 Home Assistant 動作**」,否則 ESP32 無法命令喇叭。
 - 鬧鐘響時,螢幕會出現 **SNOOZE 9m / DISMISS** 面板,聲音會一直回來直到你按下 DISMISS:DEFAULT 每 15 秒重播、
   MUSIC 在喇叭停下時重播、VOICE 每 60 秒播報一次。
+- 貪睡不怕重開機或斷電。如果復電時已經過了時間,對時後會馬上響;過了超過 30 分鐘就取消。
 - MUSIC 沒選曲目、VOICE 沒有 TTS 引擎時改用 DEFAULT 響;列表上那組的聲音會變成琥珀色。
 
 ### MUSIC:從媒體庫挑
@@ -790,6 +811,23 @@ automation:
 | `…factory.bin` | 第一次安裝或救援,用 USB 燒錄([網頁安裝](https://delphicchen.github.io/esp32_flight_radar/install.html)用的就是這個)。OTA 頁面不收 |
 
 請選自己那塊板子的檔案:別塊板的映像會啟動,但畫面全黑。
+
+## 家裡不只一台
+
+每台板子出廠都叫 `flight-radar`,所以路由器裡全部同名,`flight-radar.local` 也只會連到其中一台。要分辨的話,先用 IP
+開啟每台的網頁(或在 Home Assistant 裡),打開 **Unique Device Name**,再按 **Restart**。板子會在名稱後面加上自己
+MAC 位址的最後 6 碼:
+
+| | 關(預設) | 開 |
+|---|---|---|
+| 路由器、`.local` 網址 | `flight-radar.local` | `flight-radar-a1b2c3.local` |
+| 網頁標題、新加入 Home Assistant 的裝置 | Flight Radar | Flight Radar a1b2c3 |
+| 設定 Wi-Fi 用的熱點 | `Radar-Setup` | `Radar-Setup-a1b2c3` |
+
+- 那台板子原本的 `flight-radar.local` 會失效,用到它的書籤和自動化要一起改。
+- Home Assistant 用 MAC 位址認裝置,所以已經加入的裝置和實體都會保留。如果只想改 Home Assistant 裡看到的名稱,
+  直接在那裡重新命名就好,不需要這個開關。
+- 新板子第一次開機一律是 `Radar-Setup`,設定 Wi-Fi 時請一次開一台。
 
 ## 網頁密碼(選用)
 
