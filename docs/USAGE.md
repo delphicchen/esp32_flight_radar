@@ -75,6 +75,22 @@ Press it again to go back; selecting another aircraft, opening **SYS** or losing
 - Units follow the **UNIT** setting: metres/tonnes/km-h or feet/pounds/mph.
 - To refresh or extend the database, edit the files in `tools/data/` — `aircraft_specs.csv` (dimensions), `engines.csv`, `common_types.txt` (which types to include), `silhouette_alias.csv` (borrow a look-alike's drawing), `silhouettes/<ICAO>.png` (a drawing of our own, written by `tools/make_local_silhouettes.py`) — then run `python3 tools/make_aircraft_db.py`.
 
+## Aircraft icons by type
+
+In the normal view every aircraft is drawn with the outline of its own type, and bigger aircraft get a bigger
+icon: a Cessna, a helicopter, a turboprop, an A320 and an A380 are easy to tell apart. Sizes follow the wingspan
+but are evened out; at true scale a Cessna would be a dot.
+
+![Simulated screen: with Aircraft Type Icons turned on, every plane icon changes from the same outline to the outline and size of its own type; turned off, the plain icons return](type_icons.webp)
+
+- The type comes from the aircraft source. **adsb.lol** and **adsb.fi** send it for almost every aircraft.
+- **OpenSky does not.** There the board asks adsb.fi for the types of all aircraft in the area, in one request, at
+  most once every 5 minutes and only when an aircraft is still unknown. The location and range you set are sent to
+  adsb.fi for this. Aircraft adsb.fi doesn't know keep the plain icon. The flight strips show these types too.
+- If only the size class is known, a general outline of that class is used.
+- To give every aircraft the same icon again, turn off **Aircraft Type Icons** on the board's web page or in
+  Home Assistant. With OpenSky this also stops the requests to adsb.fi. ATC and PPI mode are not affected.
+
 ## ATC mode
 
 Press the **ATC** button (in the top-right button row, between **ECHO** and **PWR**) to switch the radar from plane icons to an air-traffic-control style view; press again to instantly restore the default view.
@@ -263,6 +279,20 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 - 發動機只列**主系列**(`CFM56`、`PT6A`、`Trent 700`),不列到變體。
 - 單位跟隨 **UNIT** 設定:公尺/公噸/km-h 或英尺/磅/mph。
 - 要更新或擴充資料庫,編輯 `tools/data/` 底下的檔案——`aircraft_specs.csv`(尺寸)、`engines.csv`(發動機)、`common_types.txt`(收錄哪些機型)、`silhouette_alias.csv`(借用外型相近機型的圖)、`silhouettes/<ICAO>.png`(自繪的圖,由 `tools/make_local_silhouettes.py` 產生)——再執行 `python3 tools/make_aircraft_db.py`。
+
+## 依機型顯示飛機圖示
+
+一般畫面上,每架飛機都用自己機型的輪廓,大飛機的圖示也比較大:小型機、直升機、螺旋槳客機、A320 和 A380
+一眼就能分辨。大小依翼展決定,但差距有縮小;照真實比例的話,小型機會只剩一個點。
+
+![模擬畫面:打開 Aircraft Type Icons 後,每架飛機從相同的圖示換成自己機型的輪廓與大小;關掉後恢復統一圖示](type_icons.webp)
+
+- 機型由航班來源提供。**adsb.lol** 和 **adsb.fi** 幾乎每架都有。
+- **OpenSky 沒有機型**,所以用它時,板子會另外向 adsb.fi 問一次整區飛機的機型:最快 5 分鐘一次,而且畫面上有不認得的
+  飛機才問。你設定的座標和範圍會因此送到 adsb.fi。adsb.fi 也查不到的飛機維持原本的圖示。航班列表(flight strip)也會顯示這些機型。
+- 只知道大小類別時,用該類別的通用輪廓。
+- 想讓每架都用同一個圖示:在板子的網頁或 Home Assistant 關掉 **Aircraft Type Icons**;用 OpenSky 時,也就不會再向 adsb.fi 詢問。
+  ATC 和 PPI 模式不受影響。
 
 ## ATC 模式
 

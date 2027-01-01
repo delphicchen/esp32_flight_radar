@@ -3,6 +3,22 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.26-p4] — 2027-01-01
+
+### Added
+- **Aircraft icons by type and size.** In the normal view every aircraft is drawn with the outline of its own type,
+  and bigger aircraft get a bigger icon. **Aircraft Type Icons** on the web page or in Home Assistant turns it off.
+- **Aircraft types with OpenSky.** OpenSky doesn't send them, so the board asks adsb.fi for the types in your area: one
+  request, at most every 5 minutes, and only when an aircraft is still unknown. The flight strips show them too.
+
+### Changed
+- Until the first aircraft arrive the status line says `WAITING FOR AIRCRAFT`. It used to say
+  `SET OPENSKY CREDENTIALS`, even when the account was already set.
+
+### Fixed
+- **PPI, ATC and FLT LABEL now switch each other off.** Turning PPI on leaves ATC mode and turns FLT LABEL off; pressing
+  ATC, or turning FLT LABEL on, leaves PPI. Before, the buttons could be lit together although only one had an effect.
+
 ## [v1.6.25-p4] — 2026-12-30
 
 ### Added

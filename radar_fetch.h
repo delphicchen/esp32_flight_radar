@@ -29,6 +29,10 @@
 #ifndef SCREEN_H
 #define SCREEN_H 480
 #endif
+#define MARK_CX RS(20)                     // 標籤在右側時,飛機中心在標記容器裡的 x(y 也是 RS(20))
+#define AC_ICO_MAX (2 * MARK_CX)           // 機型圖示最大邊長:再大會被容器左 / 上緣切掉
+#define PLANE_HALF 14                      // plane.png(28x28)的一半
+#define MARK_LX RS(108)                    // 標籤在左側時,飛機中心在容器裡的 x
 #ifndef RADAR_DISPLAY_RGB
 #define RADAR_DISPLAY_RGB 1
 #endif
@@ -233,6 +237,7 @@ struct Job {
              // 14 = HA 媒體庫瀏覽(callsign = "喇叭 entity_id\nmedia_content_id\nmedia_content_type")
              // 15 = HA TTS 引擎清單(鬧鐘 VOICE,PLAN_ALARM.md)
              // 16 = 喇叭目前狀態(callsign = entity_id;鬧鐘 MUSIC 播完才重播)
+             // 17 = 整區機型(OpenSky 用,見 do_area_types)
   std::string cid, sec, callsign;
   float lat, lon, range;
   int src;   // 0=OpenSky 1=airplanes.live 2=adsb.lol 3=adsb.fi 4=MERGE
@@ -736,21 +741,26 @@ inline bool parse_readsb_json(const std::string &r, float lat0, float lon0,
   });
 }
 
-inline bool fetch_states_v2(const Job &j, int src, std::vector<AcInfo> &out) {
-  uint32_t now = up_s();
-  if (now < g_v2_cooldown_until[src]) return false;
+// 抓一個免費來源的整區飛機(航班與補機型共用)。空字串 = 失敗,st = HTTP 狀態
+inline std::string v2_fetch(const Job &j, int src, int &st) {
   char url[192];
   v2_build_url(j, src, url, sizeof(url));
-  int st = 0;
+  st = 0;
   g_v2_rl_reset = -1;
   g_want_v2rl = true;
   std::string r = http_req(url, false, "", nullptr, "", st, 131072);
   g_want_v2rl = false;
-  if (st != 200 || r.empty()) {
-    v2_note_status(src, st == 200 ? V2_BAD_BODY : st);
-    ESP_LOGW("radar_bg", "v2 states(src %d) failed: %d (%u bytes)", src, st, (unsigned) r.size());
-    return false;
-  }
+  if (st == 200 && !r.empty()) return r;
+  v2_note_status(src, st == 200 ? V2_BAD_BODY : st);
+  ESP_LOGW("radar_bg", "v2 states(src %d) failed: %d (%u bytes)", src, st, (unsigned) r.size());
+  return "";
+}
+
+inline bool fetch_states_v2(const Job &j, int src, std::vector<AcInfo> &out) {
+  if (up_s() < g_v2_cooldown_until[src]) return false;
+  int st = 0;
+  std::string r = v2_fetch(j, src, st);
+  if (r.empty()) return false;
   const bool whole = parse_readsb_json(r, j.lat, j.lon, out);
   v2_note_status(src, whole ? 200 : V2_BAD_BODY);
   return whole;
@@ -940,6 +950,77 @@ inline void do_type_cache(const Job &j) {
   xSemaphoreTake(mtx(), portMAX_DELAY);
   g_tcache[(uint32_t) strtoul(j.callsign.c_str(), nullptr, 16)] = m;
   xSemaphoreGive(mtx());
+}
+
+// ---- 整區機型表(OpenSky 用)----
+// OpenSky 不給機型,一架一架查 adsbdb 會撞限流。改成向 adsb.fi 問一次同一區,用 ICAO24 對回去:
+// 2027-01-01 實測高雄 7 架對到 6 架、瑞士 75 架對到 64 架。adsb.fi 的上限是每秒 1 次,這裡最快 5 分鐘一次,
+// 而且畫面上的飛機都認得時不問。只記在 PSRAM(28 KB),重開機再問一次就有。
+struct AreaType { uint32_t hex; char ty[5], cat[3], reg[12], desc[32]; };
+static const int AREA_N = 500;                 // 倫敦 250 km 內約 140 架在天上(元旦早上),繁忙時再多幾倍
+static const uint32_t AREA_EVERY_S = 300;
+inline AreaType *g_area = nullptr;             // 以 mtx() 保護;依 hex 排序(二分搜尋,主迴圈一次要查幾百架)
+inline int g_area_n = 0;
+inline volatile bool g_area_ready = false;     // 剛更新過:主迴圈把目前這批補上
+inline uint32_t g_area_last = 0;               // 以下只有主迴圈碰:上次排隊的時間與範圍
+inline float g_area_lat = NAN, g_area_lon = NAN, g_area_range = 0;
+
+inline bool area_less(const AreaType &a, const AreaType &b) { return a.hex < b.hex; }
+inline const AreaType *area_find(const AreaType *t, int n, uint32_t hex) {
+  AreaType k;
+  k.hex = hex;
+  const AreaType *e = t + n, *p = std::lower_bound(t, e, k, area_less);
+  return p != e && p->hex == hex ? p : nullptr;
+}
+
+// 補上空著的欄位。呼叫端已持有 mtx()
+inline void area_fill(uint32_t hex, std::string &ty, std::string &reg, std::string &desc, std::string &cat) {
+  const AreaType *a = hex != 0 && g_area != nullptr ? area_find(g_area, g_area_n, hex) : nullptr;
+  if (a == nullptr) return;
+  if (ty.empty()) ty = a->ty;
+  if (reg.empty()) reg = a->reg;
+  if (desc.empty()) desc = a->desc;
+  if (cat.empty()) cat = a->cat;
+}
+
+inline void do_area_types(const Job &j) {
+  if (up_s() < g_v2_cooldown_until[3]) return;      // adsb.fi 退避中:不發請求
+  int st = 0;
+  std::string r = v2_fetch(j, 3, st);
+  if (r.empty()) return;
+  AreaType *nu = (AreaType *) heap_caps_calloc(AREA_N, sizeof(AreaType), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!nu) return;
+  int n = 0;
+  const bool whole = esphome::json::parse_json(r, [&](JsonObject root) -> bool {
+    for (JsonVariant v : root["ac"].as<JsonArray>()) {
+      if (n >= AREA_N) break;
+      const char *ty = v["t"] | "", *cat = v["category"] | "";
+      const uint32_t hex = (uint32_t) strtoul(v["hex"] | "0", nullptr, 16);   // "~xxxxxx" 不是 ICAO24 → 0
+      if (hex == 0 || (ty[0] == 0 && cat[0] == 0) || v["alt_baro"].is<const char *>()) continue;   // 地面的不顯示
+      AreaType &a = nu[n++];
+      a.hex = hex;
+      snprintf(a.ty, sizeof(a.ty), "%s", ty);
+      snprintf(a.cat, sizeof(a.cat), "%s", cat);
+      snprintf(a.reg, sizeof(a.reg), "%s", v["r"] | "");
+      snprintf(a.desc, sizeof(a.desc), "%s", v["desc"] | "");
+    }
+    return true;
+  });
+  v2_note_status(3, whole ? 200 : V2_BAD_BODY);
+  if (!whole) { heap_caps_free(nu); return; }
+  const int got = n;
+  std::sort(nu, nu + got, area_less);
+  for (int i = 0; i < g_area_n && n < AREA_N; i++)     // 這次沒出現的舊資料也留著(g_area 只有這條 task 會改)
+    if (area_find(nu, got, g_area[i].hex) == nullptr) nu[n++] = g_area[i];
+  std::sort(nu, nu + n, area_less);
+  xSemaphoreTake(mtx(), portMAX_DELAY);
+  AreaType *old = g_area;
+  g_area = nu;
+  g_area_n = n;
+  g_area_ready = true;
+  xSemaphoreGive(mtx());
+  heap_caps_free(old);
+  ESP_LOGI("radar_bg", "types from adsb.fi: %d aircraft, %d known", got, n);
 }
 
 // #18 東亞/東南亞的氣溫改用 4 模型平均。Open-Meteo 在這區的預設(best_match)多半退回全球
@@ -1692,8 +1773,8 @@ struct JobStat {
 struct LaneStat {
   const char *name;
   uint32_t since;
-  JobStat s[17];
-  volatile uint16_t drop[17];   // 主迴圈寫(佇列滿)、背景 task 印完歸零;差一兩次無妨
+  JobStat s[18];
+  volatile uint16_t drop[18];   // 主迴圈寫(佇列滿)、背景 task 印完歸零;差一兩次無妨
 };
 inline LaneStat g_lane_main{"main", 0, {}, {}};
 inline LaneStat g_lane_ha{"ha", 0, {}, {}};
@@ -1712,7 +1793,7 @@ inline void stat_add(LaneStat &L, const Job &j, uint32_t t0, uint32_t t1) {
   if (t1 - L.since < 60000) return;
   char b[480];
   int n = 0;
-  for (int t = 1; t < 17 && n < (int) sizeof(b) - 56; t++) {
+  for (int t = 1; t < 18 && n < (int) sizeof(b) - 56; t++) {
     const JobStat &y = L.s[t];
     if (y.n)
       n += snprintf(b + n, sizeof(b) - n, " t%d:%u w%u/%u r%u/%u", t, (unsigned) y.n, (unsigned) (y.w_sum / y.n),
@@ -1738,6 +1819,7 @@ inline void run_main(Job *j) {
   else if (j->type == 3) do_echo(*j);
   else if (j->type == 4) do_weather(*j);
   else if (j->type == 8) do_maps(*j);
+  else if (j->type == 17) do_area_types(*j);
   stat_add(g_lane_main, *j, t0, millis());
   delete j;
 }
@@ -1840,7 +1922,7 @@ inline bool ensure_ctl_tasks() {
 inline bool q_put(QueueHandle_t q, LaneStat &L, Job *j, bool front) {
   j->t_q = millis();
   if ((front ? xQueueSendToFront(q, &j, 0) : xQueueSend(q, &j, 0)) == pdTRUE) return true;
-  if (j->type > 0 && j->type < 17) L.drop[j->type]++;
+  if (j->type > 0 && j->type < 18) L.drop[j->type]++;
   return false;
 }
 inline bool q_main(Job *j, bool front = false) {
@@ -1857,6 +1939,18 @@ inline void request_states(const std::string &cid, const std::string &sec,
   ensure_task();
   Job *j = new Job{1, cid, sec, "", lat, lon, range, src};
   if (!q_main(j)) delete j;
+}
+
+// 有飛機不知道機型時才呼叫。最快 5 分鐘一次;搬家或把範圍放大的話,上次那份蓋不到,1 分鐘後就可以再問
+inline void request_area_types(float lat, float lon, float range) {
+  const uint32_t now = up_s();
+  const bool moved = lat != g_area_lat || lon != g_area_lon || range > g_area_range;
+  if (g_area_last != 0 && now - g_area_last < (moved ? 60u : AREA_EVERY_S)) return;
+  if (now < g_v2_cooldown_until[3]) return;
+  Job *j = new Job{17, "", "", "", lat, lon, range};
+  if (!q_main(j)) { delete j; return; }                  // 佇列滿:下一輪航班進來再試
+  g_area_last = now ? now : 1;
+  g_area_lat = lat; g_area_lon = lon; g_area_range = range;
 }
 
 inline void request_echo(float lat, float lon, float range) {
@@ -2959,6 +3053,32 @@ inline int radar_sil_px(uint16_t span_dm) {
   if (px < RADAR_SIL_MIN_PX) px = RADAR_SIL_MIN_PX;
   if (px > AC_SIL_W) px = AC_SIL_W;
   return px;
+}
+
+// 雷達上的飛機圖示:依機型選輪廓、依翼展選大小。照真實比例的話 C172 只剩 5px、A380 又佔掉半個雷達,
+// 所以取平方根壓縮(11 m → 20、34 m → 28、80 m → 40 px)。沒有機型就用 ADS-B 類別的通用輪廓,
+// 兩者都沒有時 tile = nullptr(維持原本的 plane.png)。
+struct AcIcon { const uint8_t *tile; int16_t sil; uint8_t px; };
+inline AcIcon radar_ac_icon(const char *ty, const char *cat) {
+  const AcSpec *s = ac_spec_find(ty);
+  int sil = s ? s->sil : -1;
+  float m = s ? s->span_dm * 0.1f : 0.0f;
+  bool heli = s && strcmp(s->cls, "Helicopter") == 0;
+  if (sil < 0) sil = ac_cat_sil(cat);
+  if (sil < 0 || sil >= AC_SIL_N) return {nullptr, -1, 0};
+  if (m <= 0.0f) {                                   // 只知道類別:各級的代表翼展(公尺)
+    static constexpr uint8_t A[8] = {30, 11, 24, 34, 38, 62, 14, 12};
+    const bool a = cat && cat[0] == 'A' && cat[1] >= '0' && cat[1] <= '7';
+    m = a ? A[cat[1] - '0'] : 12.0f;
+    heli = a && cat[1] == '7';
+  }
+  float p = 8.2f + 3.56f * sqrtf(m);
+  if (heli && p < 24.0f) p = 24.0f;                  // 直升機機身細,太小只剩一條線
+  p *= RADAR_SCALE;
+  int px = ((int) (p + 1.0f)) & ~1;                  // 取偶數,中心才落在整數像素
+  if (px < 14) px = 14;
+  if (px > AC_ICO_MAX) px = AC_ICO_MAX & ~1;
+  return {AC_SIL_A8 + (size_t) sil * AC_SIL_W * AC_SIL_H, (int16_t) sil, (uint8_t) px};
 }
 
 // 把第 idx 張輪廓縮到 px×px 後餵給 image widget。只有一個 descriptor 與一塊緩衝,
