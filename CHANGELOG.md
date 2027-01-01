@@ -13,6 +13,9 @@ out first, because that is the part that costs you time.
 ### Fixed
 - **A snoozed alarm survives a power cut.** The snooze was only kept in memory, so it was lost. If its time passed while
   the power was off (up to 30 minutes), the alarm rings as soon as the clock is set. Reported by @dumdumbee (#18).
+- **Waveshare P4 7B: one background component was silently never started.** ESPHome reserved one place too few, so the
+  component registered last was left out. In every release so far that was the microSD card's copy worker, which the
+  radar doesn't use, so nothing was visibly wrong. Now all of them start.
 
 ## [v1.6.26-p4] — 2027-01-01
 

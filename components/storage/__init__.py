@@ -2,12 +2,16 @@
 # (branch `storage-testing`, 2026-08-02) -- esphome/components/storage/.
 #
 # This fork patches ESPHome *core* in places, and we deliberately vendor only these two
-# component directories -- so each core dependency needs a local shim. Two so far:
+# component directories -- so each core dependency needs a local shim. Three so far:
 #
 #   #1  _esp32_exfat_enabled() below -- the fork adds `enable_exfat` to the core esp32
 #       component; that import is allowed to fail, leaving the filesystem at FAT32.
 #   #2  storage.cpp, unregister_storage() -- the fork adds FixedVector::pop_back() to
 #       core/helpers.h; rebuilt without it.
+#   #3  the transfer buffer's and the worker's IDs are declared in CONFIG_SCHEMA instead of being
+#       added in to_code(). ESPHome sizes its component list from the IDs it knows before to_code()
+#       runs and silently drops whatever no longer fits -- the component registered last, which
+#       need not be one of ours (it was once the radar's whole on_boot).
 #
 # (A third dependency is not a code change: sd_storage reads CONFIG_FATFS_MAX_LFN, which
 #  only exists when FATFS long filenames are on. The fork's esp32 component defaults it;
@@ -97,6 +101,10 @@ StorageRegistry = storage_ns.class_("StorageRegistry", cg.Component)
 StorageWorker = storage_ns.class_("StorageWorker", cg.PollingComponent)
 
 
+CONF_TRANSFER_BUFFER_ID = "transfer_buffer_id"
+CONF_WORKER_ID = "worker_id"
+
+
 def validate_sector_multiple(value):
     """Require a multiple of 512 (the common sector size).
 
@@ -125,6 +133,9 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         cv.Optional("psram_transfer_buffer_override_limit", default=False): cv.boolean,
         cv.GenerateID(): cv.declare_id(StorageRegistry),
+        # Local change #3 (see the top of this file)
+        cv.GenerateID(CONF_TRANSFER_BUFFER_ID): cv.declare_id(TransferBuffer),
+        cv.GenerateID(CONF_WORKER_ID): cv.declare_id(StorageWorker),
         # No static default: an absent value means "use the per-platform default"
         # (see _default_copy_chunk_size() / to_code). An explicit value overrides it and
         # is still range- and sector-checked here.
@@ -501,9 +512,7 @@ async def to_code(config):
     tb_enabled = config.get("enable_psram_transfer_buffer", "psram" in CORE.config)
     if tb_enabled:
         cg.add_define("USE_STORAGE_TRANSFER_BUFFER")
-        tb_id = ID("storage_transfer_buffer", is_declaration=True, type=TransferBuffer)
-        CORE.component_ids.add(str(tb_id))
-        tb = cg.new_Pvariable(tb_id)
+        tb = cg.new_Pvariable(config[CONF_TRANSFER_BUFFER_ID])  # Local change #3
         await cg.register_component(tb, {})
         # 0 = auto: setup() sizes the arena to 25% of the detected PSRAM
         cg.add(tb.set_size(config.get("psram_transfer_buffer_size", 0)))
@@ -571,9 +580,7 @@ async def to_code(config):
         if data.worker_task_safe:
             cg.add_define("USE_STORAGE_WORKER_TASK")
 
-        worker_id = ID(f"{var}_worker", is_declaration=True, type=StorageWorker)
-        CORE.component_ids.add(str(worker_id))
-        worker_var = cg.new_Pvariable(worker_id)
+        worker_var = cg.new_Pvariable(config[CONF_WORKER_ID])  # Local change #3
         await cg.register_component(worker_var, {})
 
         cg.add(worker_var.set_task_stack_size(config[CONF_TASK_STACK_SIZE]))
