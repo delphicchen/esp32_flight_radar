@@ -19,7 +19,7 @@ substitutions:
   plane_px: "28"
 
   # 韌體版本,顯示在 SYS 頁最後一行。發版時改這裡(tools/build_release.sh 會核對跟 VERSION 一致)
-  fw_version: "v1.6.25"
+  fw_version: "v1.6.26"
 
 esphome:
   name: flight-radar
@@ -337,6 +337,7 @@ esphome:
           #ifdef PERF_SLOW_LOG
           perf::hook();   // DIAG:開機就接上,不必等打開 SYS 面板
           #endif
+      - script.execute: { id: view_excl, who: 3 }
       - script.execute: atc_panel_sync
       - script.execute: sweep_apply
       - script.execute: sweep_per_apply
@@ -1035,6 +1036,7 @@ globals:
   - { id: alt_color_on, type: bool, restore_value: true, initial_value: 'true' }   # 依高度上色(ATC CONF 的 FL COLOR;雷達目標與 strip 色條一起換)
   - { id: ppi_on, type: bool, restore_value: true, initial_value: 'false' }       # PPI 模式(ATC CONF 的 PPI):圓點、掃描線掃到才更新位置、餘暉殘影(PLAN_PPI.md)
   - { id: lbl_all_on, type: bool, restore_value: true, initial_value: 'true' }   # #34 FLT LABEL:全部飛機顯示資料標籤;關掉 = 只顯示選中的(ATC 衝突告警者例外)
+  - { id: ppi_hid_lbl, type: bool, restore_value: true, initial_value: 'false' }   # PPI 打開時把 FLT LABEL 關掉了:離開 PPI 要還原(view_excl)
   - id: data_src
     type: int
     restore_value: true
@@ -1554,6 +1556,37 @@ script:
             lambda: 'return wificfg::target_up();'
           timeout: 30s
       - lambda: 'wificfg::report(id(cfg_status));'
+
+  # ATC、PPI、FLT LABEL 互斥的規則都在這裡,各版面的按鈕改好自己的開關後呼叫(who:0=ATC 1=PPI 2=FLT LABEL 3=開機):
+  #   打開 ATC → 關 PPI;打開 PPI → 關 ATC 與 FLT LABEL(PPI 只顯示選中那架的標籤);PPI 中打開 FLT LABEL → 關 PPI。
+  #   FLT LABEL 若是被 PPI 關掉的,離開 PPI 就還原。開機也整理一次:舊版可能存下「ATC 與 PPI 同時開」。
+  - id: view_excl
+    mode: single
+    parameters:
+      who: int
+    then:
+      - lambda: |-
+          const bool atc0 = id(atc_on);
+          if (who == 1) { if (id(ppi_on)) id(atc_on) = false; }
+          else if (id(atc_on) || (who == 2 && id(lbl_all_on))) id(ppi_on) = false;
+          if (id(ppi_on)) {
+            if (id(lbl_all_on)) { id(ppi_hid_lbl) = true; id(lbl_all_on) = false; }
+          } else if (id(ppi_hid_lbl)) {
+            id(ppi_hid_lbl) = false;
+            id(lbl_all_on) = true;
+          }
+          auto paint = [](lv_obj_t *b, lv_obj_t *l, bool on, uint32_t c_on, uint32_t c_off) {
+            if (on) lv_obj_add_state(b, LV_STATE_CHECKED);
+            else    lv_obj_clear_state(b, LV_STATE_CHECKED);
+            lv_obj_set_style_text_color(l, lv_color_hex(on ? c_on : c_off), 0);
+          };
+          paint((lv_obj_t *) id(atc_btn), id(atc_btn_l), id(atc_on), 0x04180C, 0x00C060);
+          paint((lv_obj_t *) id(ppi_btn), id(ppi_btn_l), id(ppi_on), 0x201200, 0xE8A020);
+          paint((lv_obj_t *) id(lbl_btn), id(lbl_btn_l), id(lbl_all_on), 0x201200, 0xE8A020);
+          if (atc0 && !id(atc_on)) {      // PPI 把 ATC 關掉了:等同按一下工具列的 ATC 鈕
+            id(rebuild_base).execute();
+            id(atc_panel_sync).execute();
+          }
 
   - id: atc_panel_sync         # 右下面板同步:ATC 圖層面板、SYS 分頁列、亮度滑桿
     mode: single

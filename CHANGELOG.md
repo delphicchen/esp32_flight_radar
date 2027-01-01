@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.26] — 2027-01-01
+
+All seven S3 boards, and beta13 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
+changes in `v1.6.26-p4`.
 
 ### Added
 - **Aircraft icons by type and size.** In the normal view every aircraft is drawn with the outline of its own type,
@@ -14,6 +17,10 @@ out first, because that is the part that costs you time.
 ### Changed
 - Until the first aircraft arrive the status line says `WAITING FOR AIRCRAFT`. It used to say
   `SET OPENSKY CREDENTIALS`, even when the account was already set.
+
+### Fixed
+- **PPI, ATC and FLT LABEL now switch each other off.** Turning PPI on leaves ATC mode and turns FLT LABEL off; pressing
+  ATC, or turning FLT LABEL on, leaves PPI. Before, the buttons could be lit together although only one had an effect.
 
 ## [v1.6.25] — 2026-12-30
 

@@ -1813,7 +1813,7 @@ inline bool ensure_ctl_tasks() {
 inline bool q_put(QueueHandle_t q, LaneStat &L, Job *j, bool front) {
   j->t_q = millis();
   if ((front ? xQueueSendToFront(q, &j, 0) : xQueueSend(q, &j, 0)) == pdTRUE) return true;
-  if (j->type > 0 && j->type < 17) L.drop[j->type]++;
+  if (j->type > 0 && j->type < 18) L.drop[j->type]++;
   return false;
 }
 inline bool q_main(Job *j, bool front = false) {
