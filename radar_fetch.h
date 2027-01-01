@@ -22,6 +22,25 @@
 #ifndef SCREEN_H
 #define SCREEN_H 480
 #endif
+// 小面板(480x272):版面由 tools/make_ui_480x272.py 產生,字級不能照比例縮,少數地方要另外排
+#define RADAR_SMALL (SCREEN_H < 400)
+#if RADAR_SMALL
+#define PLANE_HALF 10                      // 入口檔 plane_px 的一半
+#define MARK_LBL_W 62                      // 10px 字的「FL238↑329kts」比 RS(88) 寬
+#define MARK_LX (MARK_LBL_W + RS(20))      // 標籤在左側時,飛機中心在容器裡的 x
+#define STRIP_H 30
+#define STRIP_SEL_H 44
+#define STRIP_GAP 2
+#define MAP_FONT (&lv_font_montserrat_10)
+#else
+#define PLANE_HALF 14
+#define MARK_LBL_W RS(88)
+#define MARK_LX RS(108)
+#define STRIP_H RS(46)
+#define STRIP_SEL_H RS(68)
+#define STRIP_GAP RS(4)
+#define MAP_FONT lv_font_default()
+#endif
 #ifndef RADAR_DISPLAY_RGB
 #define RADAR_DISPLAY_RGB 1
 #endif
@@ -334,7 +353,7 @@ inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(
 // 撞到回 429;繼續用固定間隔撞牆只會讓限速更久才解除,所以收到 429 就指數退避。
 inline volatile uint32_t g_v2_cooldown_until[4] = {0, 0, 0, 0};   // 索引對齊 src(0 不用)
 inline uint32_t g_v2_penalty_s[4] = {60, 60, 60, 60};
-inline uint8_t g_v2_consec_fail[4] = {0, 0, 0, 0};  // 連續連線失敗數(成功歸零)
+inline uint8_t g_v2_consec_fail[4] = {0, 0, 0, 0};  // 連續失敗數(連不上、5xx、內容壞掉;成功歸零)
 // 冷卻原因(狀態列用):0 = 沒有 / 短暫退避,1 = 每日額度用完(回應帶 x-ratelimit-reset),2 = 403 拒絕
 inline volatile uint8_t g_v2_why[4] = {0, 0, 0, 0};
 inline bool g_want_v2rl = false;          // 只在免費來源 states 請求期間擷取 x-ratelimit-reset
@@ -560,7 +579,9 @@ inline void v2_cool(int src, uint32_t secs, uint8_t why) {
   g_v2_why[src] = why;
 }
 
-// 依 HTTP 狀態記帳冷卻。冷卻中的來源不發請求(手選來源也一樣),被拒的請求也算額度。
+// 依結果記帳冷卻(st = HTTP 狀態;200 但內容空的 / 只有一半傳 V2_BAD_BODY)。
+// 冷卻中的來源不發請求(手選來源也一樣),被拒的請求也算額度。
+static const int V2_BAD_BODY = -4;
 inline void v2_note_status(int src, int st) {
   if (src < 1 || src > 3) return;
   if (st == 429 && g_v2_rl_reset > 0) {
@@ -582,11 +603,13 @@ inline void v2_note_status(int src, int st) {
     g_v2_consec_fail[src] = 0;
     g_v2_why[src] = 0;
   }
-  if (st <= 0 && ++g_v2_consec_fail[src] >= 2) {
-    // 連線層失敗(st<=0)連續兩次也退避:伺服器切線式限速不會給 429。
+  if (st != 200 && st != 429 && st != 403 && ++g_v2_consec_fail[src] >= 2) {
+    // 其他失敗(連不上、5xx、200 但內容壞掉)連續兩次也退避:伺服器切線式限速不會給 429。
+    // 手選的來源一退避,do_states 就改抓 adsb.fi
     v2_cool(src, g_v2_penalty_s[src], 0);
-    ESP_LOGW("radar_bg", "v2 states(src %d) connect fail x%u -- backing off %us",
-             src, (unsigned) g_v2_consec_fail[src], (unsigned) g_v2_penalty_s[src]);
+    ESP_LOGW("radar_bg", "v2 states(src %d) failed x%u (%d) -- backing off %us",
+             src, (unsigned) g_v2_consec_fail[src], st, (unsigned) g_v2_penalty_s[src]);
+    if (g_v2_consec_fail[src] > 200) g_v2_consec_fail[src] = 200;   // uint8_t 繞回 0 會多凍住一輪
     g_v2_penalty_s[src] = std::min<uint32_t>(g_v2_penalty_s[src] * 2, 600);
   }
 }
@@ -614,8 +637,8 @@ inline bool do_states_v2(const Job &j, int src) {
   g_want_v2rl = true;
   std::string r = http_req(url, false, "", nullptr, "", st, 131072);
   g_want_v2rl = false;
-  v2_note_status(src, st);
   if (st != 200 || r.empty()) {
+    v2_note_status(src, st == 200 ? V2_BAD_BODY : st);
     ESP_LOGW("radar_bg", "v2 states(src %d) failed: %d (%u bytes)", src, st, (unsigned) r.size());
     return false;
   }
@@ -657,6 +680,7 @@ inline bool do_states_v2(const Job &j, int src) {
     }
     return true;
   });
+  v2_note_status(src, whole ? 200 : V2_BAD_BODY);
   if (!whole) {   // 只收到一半(連線中斷):畫面留著上一次的飛機
     ESP_LOGW("radar_bg", "states: incomplete reply (%u bytes), keeping the last one", (unsigned) r.size());
     return false;
@@ -674,8 +698,9 @@ inline bool do_states_v2(const Job &j, int src) {
 inline void do_states(const Job &j) {
   if (j.src >= 1 && j.src <= 3) {
     if (do_states_v2(j, j.src)) return;
-    // 手選的來源今天額度用完或拒絕服務(403):改抓 adsb.fi(沒有每日上限),恢復後自動切回
-    if (j.src != 3 && v2_hold_left(j.src) > 0) do_states_v2(j, 3);
+    // 手選的來源退避中(額度用完、403、連續失敗兩次,不管哪一種):改抓 adsb.fi(沒有每日上限),
+    // 恢復後自動切回。以前只認前兩種,adsb.lol 直接斷線時飛機就一直停在舊位置(#18)
+    if (j.src != 3 && up_s() < g_v2_cooldown_until[j.src]) do_states_v2(j, 3);
     return;
   }
   // OpenSky 主線:冷卻中直接走免費來源;失敗設 10 分鐘冷卻,到期自動回試
@@ -2292,7 +2317,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     fxd.width = 1;
     lv_draw_label_dsc_t fld;
     lv_draw_label_dsc_init(&fld);
-    fld.font = lv_font_default();
+    fld.font = MAP_FONT;
     fld.color = lv_color_hex(0x50805E);
     for (int i = 0; i < FIXES_LEN; i++) {
       float e, n;
@@ -2304,7 +2329,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
                            {(lv_coord_t)(p.x - 3), (lv_coord_t)(p.y + 3)},
                            {(lv_coord_t)(p.x), (lv_coord_t)(p.y - 3)}};
       lv_canvas_draw_line(cv, tri, 4, &fxd);
-      lv_canvas_draw_text(cv, p.x + 5, p.y - 6, 60, &fld, FIXES[i].name);
+      lv_canvas_draw_text(cv, p.x + 5, p.y - (RADAR_SMALL ? 5 : 6), 60, &fld, FIXES[i].name);
     }
     }
     // 機場:實心小方塊 + ICAO 代碼(最上層)
@@ -2315,7 +2340,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
     apd.bg_opa = LV_OPA_COVER;
     lv_draw_label_dsc_t ald;
     lv_draw_label_dsc_init(&ald);
-    ald.font = lv_font_default();
+    ald.font = MAP_FONT;
     ald.color = lv_color_hex(0x9AC8E0);
     for (int i = 0; i < AIRPORTS_LEN; i++) {
       float e, n;
@@ -2323,7 +2348,7 @@ inline void radar_rebuild_base(lv_obj_t *cv, float lat0, float lon0, float rng,
       prj(AIRPORTS[i].lat, AIRPORTS[i].lon, e, n, p);
       if (e * e + n * n > r2) continue;
       lv_canvas_draw_rect(cv, p.x - 2, p.y - 2, 5, 5, &apd);
-      lv_canvas_draw_text(cv, p.x + 5, p.y - 14, 60, &ald, AIRPORTS[i].icao);
+      lv_canvas_draw_text(cv, p.x + 5, p.y - (RADAR_SMALL ? 10 : 14), 60, &ald, AIRPORTS[i].icao);
     }
     }
   }
@@ -2694,14 +2719,15 @@ extern "C" void lv_image_header_cache_drop(const void *src);
 #define RADAR_ANIM_DEL(var, cb) lv_anim_del((var), (cb))
 #endif
 
-inline constexpr int RADAR_SIL_MIN_PX = 32;   // 太小會糊成一團,翼展數字仍照實印
+inline constexpr int RADAR_SIL_MIN_PX = RADAR_SMALL ? 20 : 32;         // 太小會糊成一團,翼展數字仍照實印
+inline constexpr int RADAR_SIL_MAX_PX = RADAR_SMALL ? 54 : AC_SIL_W;   // 480x272 的外框只有 54 高
 
 // 輪廓依「真實翼展」等比縮放:A380(79.8 m)佔滿整格、C172(11 m)只有一小塊。
 inline int radar_sil_px(uint16_t span_dm) {
   const float span_m = span_dm ? span_dm * 0.1f : 30.0f;   // 未知翼展 → 中等大小
-  int px = (int) (AC_SIL_W * span_m / 80.0f + 0.5f);       // 80 m ≈ A380,對到滿格
+  int px = (int) (RADAR_SIL_MAX_PX * span_m / 80.0f + 0.5f);       // 80 m ≈ A380,對到滿格
   if (px < RADAR_SIL_MIN_PX) px = RADAR_SIL_MIN_PX;
-  if (px > AC_SIL_W) px = AC_SIL_W;
+  if (px > RADAR_SIL_MAX_PX) px = RADAR_SIL_MAX_PX;
   return px;
 }
 

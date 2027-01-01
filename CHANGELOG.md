@@ -3,6 +3,34 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.6.25] — 2026-12-30
+
+All seven S3 boards, and beta12 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
+changes in `v1.6.25-p4`, except for the new board, which is an S3 board.
+
+### Added
+- **Sunton / Jingcai ESP32-4827S043R** (4.3", 480×272, resistive touch): `radar-s3-4827r.yaml` (#35, by @todateman).
+  Build it from source: every touch film differs, so the taps may need calibrating, see `docs/BOARDS.md`. It is not in
+  the web installer.
+- **Japanese names from Home Assistant** are now readable on the sensor and control cards; they were drawn as empty
+  boxes. Kanji shared with Chinese keep their Chinese shapes (#37, by @todateman).
+
+### Fixed
+- **Home Assistant did not add the Location Presets text sensor.** Its category was not allowed for a read-only
+  entity (#36, by @todateman). After updating, reload the board's ESPHome entry in Home Assistant once, or restart
+  Home Assistant; it does not try a refused entity again by itself.
+- **Subscript digits in Home Assistant names**, for example CO₂ and PM₂.₅, were drawn as empty boxes.
+
+## [v1.6.24] — 2026-12-30
+
+All seven S3 boards, and beta11 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same
+fix in `v1.6.24-p4`.
+
+### Fixed
+- **Aircraft could stay frozen when the chosen source stopped answering.** The board only changed to adsb.fi when
+  the source said its daily limit was used up, or refused the request. It now also changes after two failures in a
+  row of any kind (no connection, server error, broken reply), and goes back when the source works again.
+
 ## [v1.6.23] — 2026-12-29
 
 All seven S3 boards, and beta10 for the Guition ESP32-S3-4848S040 (square, 480×480). The 5B and 7B already had

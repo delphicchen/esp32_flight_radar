@@ -23,6 +23,7 @@ radar-s3-5.yaml       entry: Waveshare ESP32-S3-Touch-LCD-5   (800×480 RGB)
 radar-s3-5b.yaml      entry: Waveshare ESP32-S3-Touch-LCD-5B  (1024×600 RGB)
 radar-s3-7.yaml       entry: Waveshare ESP32-S3-Touch-LCD-7   (800×480 RGB)
 radar-s3-7b.yaml      entry: Waveshare ESP32-S3-Touch-LCD-7B  (1024×600 RGB)
+radar-s3-4827r.yaml   entry: Sunton / Jingcai ESP32-4827S043R (480×272 RGB, resistive touch)
 radar-s3-4848.yaml    entry: Guition ESP32-S3-4848S040 (480×480 square RGB, `square-480` branch)
 radar-p4-7b.yaml      entry: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (1024×600 MIPI-DSI)
 radar-p4-jc8012-v*.yaml entry: Guition JC8012P4A1 10.1" V1/V2/V3 (800×1280 MIPI-DSI, shown 1280×800)
@@ -34,6 +35,7 @@ components/*          local overrides of two ESPHome components, pulled in by th
                       Waveshare board files (see "Local component overrides")
 ui/ui_800x480.yaml    LVGL layout at 800×480  ← edit this one
 ui/ui_1024x600.yaml   LVGL layout at 1024×600  (generated; re-run tools/scale_layout.py)
+ui/ui_480x272.yaml    LVGL layout at 480×272   (generated; re-run tools/make_ui_480x272.py)
 ```
 
 Each entry file just picks a resolution (via `substitutions`) and a `board` + `ui`
@@ -68,6 +70,26 @@ with `python3 tools/scale_layout.py ui/ui_800x480.yaml ui/ui_<w>x<h>.yaml <facto
 and set `radar_canvas`/font sizes to match. **`ui/ui_800x480.yaml` is the source of
 truth** — the other layouts are generated, so edit the 800×480 file and re-run the
 script instead of touching the generated one.
+
+### ESP32-4827S043R (480×272, resistive touch)
+
+- **Only the R model.** The C model has the same panel wiring but a GT911; the N model has no touch.
+- **Layout.** 480×272 is wider than 800×480 in proportion, so `tools/make_ui_480x272.py` scales heights and the radar
+  by 258/456 and stretches the right column and the other pages to the full width. Fonts use 4 bits per pixel
+  (`f_bpp`), because 10–13 px text is hard to read with 1.
+- **RGB driver.** ESPHome uses a bounce buffer of 10 rows, and ESP-IDF needs the panel height to be a multiple of
+  that. 272 is not, so `rgb_bounce_8.h` changes it to 8 rows for this board. Without it the screen stays black.
+- **Touch.** One finger only, so no three-finger screenshot (the web address still works). The calibration was measured
+  on one board (13 points, largest error 7.6 px) and resistive films differ. If taps land beside the finger, watch the
+  USB log: every press prints `[touch] x=.. y=.. raw=..,..`. Press near the four corners and change `calibration:` in
+  `boards/sunton_4827s043r.yaml`. If x also changes along a vertical line, or y along a horizontal one, change
+  `TOUCH_SKEW_X` / `TOUCH_SKEW_Y` in the same file (see `touch_skew.h`); set both to 0 to see the uncorrected values.
+- **Backlight.** Keep the PWM at 200 Hz. The circuit needs about 0.2–0.3 ms per pulse before it lights, so at higher
+  frequencies more of the brightness range is black (up to about 60% of the slider at 1220 Hz, 90% at 18 kHz and
+  above). 1220 Hz also makes an audible whine.
+- **microSD is not used:** the card shares its SPI bus with the touch controller.
+- **I²C sensors:** SDA GPIO19 and SCL GPIO20 on connector P3, 3.3 V and GND on P4.
+- **USB:** the CH340 link was unreliable at 921600 baud on the test board; 460800 works for flashing.
 
 ### Flipping the display 180°
 
@@ -208,6 +230,7 @@ radar-s3-5.yaml       入口:微雪 ESP32-S3-Touch-LCD-5(800×480 RGB)
 radar-s3-5b.yaml      入口:微雪 ESP32-S3-Touch-LCD-5B(1024×600 RGB)
 radar-s3-7.yaml       入口:微雪 ESP32-S3-Touch-LCD-7(800×480 RGB)
 radar-s3-7b.yaml      入口:微雪 ESP32-S3-Touch-LCD-7B(1024×600 RGB)
+radar-s3-4827r.yaml   入口:Sunton / 晶彩 ESP32-4827S043R(480×272 RGB,電阻式觸控)
 radar-s3-4848.yaml    入口:Guition ESP32-S3-4848S040(480×480 方形 RGB,在 `square-480` 分支)
 radar-p4-7b.yaml      入口:微雪 ESP32-P4-WIFI6-Touch-LCD-7B(1024×600 MIPI-DSI)
 radar-p4-jc8012-v*.yaml 入口:Guition JC8012P4A1 10.1" V1/V2/V3(800×1280 MIPI-DSI,轉成 1280×800)
@@ -218,6 +241,7 @@ boards/*.yaml         各板硬體:MCU / PSRAM / 螢幕 / 觸控 / 背光
 components/*          兩個 ESPHome 元件的本地覆寫,由微雪板檔載入(見「本地元件覆寫」)
 ui/ui_800x480.yaml    800×480 的 LVGL 版面 ← 改這一份
 ui/ui_1024x600.yaml   1024×600 版面(生成檔;改完來源要重跑 tools/scale_layout.py)
+ui/ui_480x272.yaml    480×272 版面(生成檔;改完來源要重跑 tools/make_ui_480x272.py)
 ```
 
 入口檔只用 `substitutions` 選解析度,再挑 `board` + `ui` 兩個 package。解析度會流進字型、
@@ -246,6 +270,23 @@ RGB 板共同需求:**≥8 MB octal PSRAM**(quad 餵不動 RGB 屏)、**GT911** 
 換新解析度時用 `python3 tools/scale_layout.py ui/ui_800x480.yaml ui/ui_<w>x<h>.yaml <倍率>`
 生成版面,並把 `radar_canvas`/字型大小對應調整。**`ui/ui_800x480.yaml` 是唯一來源** ——
 其他解析度的版面都是生成檔,要改請改 800×480 那份再重跑腳本,不要動生成檔。
+
+### ESP32-4827S043R(480×272,電阻式觸控)
+
+- **只適用尾碼 R。** C 的面板接線相同但觸控是 GT911,N 沒有觸控。
+- **版面。** 480×272 比 800×480 扁,`tools/make_ui_480x272.py` 讓高度與雷達用 258/456 倍,右欄與其他頁面橫向拉滿。
+  字型用 4 bpp(`f_bpp`),10–13 px 的字用 1 bpp 看不清楚。
+- **RGB 驅動。** ESPHome 的 bounce buffer 固定 10 行,ESP-IDF 要求面板高度是它的倍數;272 不是,所以這塊板用
+  `rgb_bounce_8.h` 改成 8 行,否則畫面全黑。
+- **觸控。** 只有單點,沒有三指截圖(網址截圖可用)。校正值是在一片實機上量的(13 點,最大誤差 7.6 px),每片電阻膜
+  不同。點擊位置有偏差時看 USB log:每次按下會印 `[touch] x=.. y=.. raw=..,..`,依序點四個角附近,修改
+  `boards/sunton_4827s043r.yaml` 的 `calibration:`。如果沿垂直線 x 也會變、或沿水平線 y 也會變,改同一個檔案的
+  `TOUCH_SKEW_X` / `TOUCH_SKEW_Y`(見 `touch_skew.h`);兩個都設 0 可以看到未修正的值。
+- **背光。** PWM 請維持 200 Hz。背光電路每個脈衝要約 0.2–0.3 ms 才會發光,頻率越高,全黑的亮度段越多(1220 Hz 時
+  滑桿約 60% 以下,18 kHz 以上時約 90% 以下);1220 Hz 還聽得到嘯叫。
+- **不支援 microSD:** 卡座與觸控晶片共用 SPI。
+- **I²C 感測器:** SDA GPIO19、SCL GPIO20 在 P3,3.3 V 與 GND 在 P4。
+- **USB:** 測試板的 CH340 在 921600 baud 不穩,燒錄用 460800。
 
 ### 把畫面轉 180°
 
