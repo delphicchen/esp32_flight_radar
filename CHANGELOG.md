@@ -3,7 +3,10 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.6.27] — 2027-01-01
+
+All seven S3 boards, and beta14 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the snooze
+fix and the name switch in `v1.6.27-p4`.
 
 ### Added
 - **Unique Device Name** (web page and Home Assistant, off by default): adds the last 6 characters of the MAC address
