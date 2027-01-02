@@ -3,6 +3,23 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [Unreleased]
+
+### Upgrading
+- **Turn on "Allow the device to perform Home Assistant actions"** for the radar (Home Assistant → ESPHome entry → options) if
+  you have not done so for the alarm. The CTRL cards and every list on the screen need it now. Home Assistant 2025.11 or
+  later is required. See [Connecting Home Assistant](docs/USAGE.md#connecting-home-assistant).
+- **Delete the old long-lived token in Home Assistant.** The firmware no longer uses it, but a copy can remain in the
+  board's flash.
+
+### Changed
+- ***HA URL* and *HA Token* are gone.** Sensors, CTRL cards, speakers, the media library and TTS engines now use the
+  ESPHome connection that Home Assistant opens itself. The REST API is no longer used, including `/api/template`, which
+  is for administrators only. Entities can still be changed at any time on the screen or in the web UI, and your
+  settings are kept.
+- **Sensor values and CTRL states arrive as soon as they change** instead of every 15 and 5 seconds.
+- *Control Last Call* shows the result (or Home Assistant's error message) instead of an HTTP status.
+
 ## [v1.6.27] — 2027-01-01
 
 All seven S3 boards, and beta14 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the snooze

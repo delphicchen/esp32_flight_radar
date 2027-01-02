@@ -13,7 +13,7 @@
 #   tools/sim.sh --fps 60 --tag hkg      錄影每秒格數、輸出檔名前綴
 #   tools/sim.sh --record 12 --fast      錄影不等真實時間(資料不會更新;只拍掃描線時用)
 #   tools/sim.sh --script sim/demo/x.txt 照腳本點畫面 / 改設定 / 截圖 / 錄影(格式見 sim/sim_host.h 的 simscript)
-#   tools/sim.sh --ha                    背景開假的 Home Assistant(tools/sim_ha.py,127.0.0.1:8123)
+#   tools/sim.sh --ha                    背景開假的 Home Assistant(tools/sim_ha.py,會自己連到模擬器);用真的 HA 就不加
 #   tools/sim.sh --echo 22.63,120.30     背景開合成雨區回波(tools/sim_echo.py),以該點為中心;晴天也拍得到 ECHO
 #   tools/sim.sh --fresh                 用全新的設定開機(暫時的 HOME;不讀也不改 ~/.esphome/prefs 存的)
 #   tools/sim.sh --no-build              直接執行上次編好的程式
@@ -52,10 +52,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-if [ "$BUILD" = 1 ]; then
+if [ "$BUILD" = 1 ] || [ "$HA" = 1 ]; then   # 假 HA 用 ESPHome 環境裡的 aioesphomeapi、jinja2
   # shellcheck disable=SC1091
   source "$HOME/miniconda3/etc/profile.d/conda.sh"
   conda activate esphome
+fi
+if [ "$BUILD" = 1 ]; then
   esphome compile "$CFG"
 fi
 

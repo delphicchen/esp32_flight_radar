@@ -39,6 +39,7 @@ esphome:
     - web_pw.h             # 網頁密碼(選用)
     - dev_name.h           # 名稱加 MAC 尾碼(選用):家裡不只一台時分辨用
     - radar_fetch.h
+    - ha_link.h            # Home Assistant 往來(原生 API):狀態訂閱、動作、清單;不需要 HA URL / token
     - alarm.h
     - track_hist.h         # #22 選中航班的完整航跡歷史
     - sensors_hub.h        # #24 時鐘/感測器頁:數值登記 + 24h 曲線 + 卡片排版
@@ -56,7 +57,6 @@ esphome:
       - lambda: |-
           webpw::boot();
           webpw::attach(lv_obj_get_parent(id(tab_sys_l)));   // 按住 SYSTEM 分頁 5 秒 = 清除網頁密碼
-          secrets::ha_boot(id(ha_token), id(ha_url).state);   // 設定都還原了,核對 token 綁定的網址
           // 先把地圖從 maps 分割區載進來,再重建底圖 —— 順序不能反,否則第一張
           // 底圖會是空的,要等下一次座標/半徑變動才補上。沒有地圖(還沒下載過、
           // 或分割區是舊表)時陣列是空的,繪製迴圈自然不畫,不需要額外判斷。
@@ -122,7 +122,6 @@ esphome:
                         lv_obj_get_style_text_font(id(cp_midfont_l), LV_PART_MAIN),
                         lv_obj_get_style_text_font(id(cp_tinyfont_l), LV_PART_MAIN),
                         lv_obj_get_style_text_font(id(wifi_icon), LV_PART_MAIN));
-            ctrl::set_ha(!secrets::ha_token.empty());
             // 選單挑好(或移除)→ 寫網頁的 Control N(存 NVS);on_value 再交回 ctrl::set_ent
             ctrl::g_on_pick = [](int slot, const std::string &eid) {
               text::Text *T[6] = { id(ctl_ent0), id(ctl_ent1), id(ctl_ent2), id(ctl_ent3), id(ctl_ent4), id(ctl_ent5) };
@@ -131,24 +130,20 @@ esphome:
               call.set_value(eid);
               call.perform();
             };
-            ctrl::g_on_list_req = []() {
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              radar_bg::request_ctl_list(url, secrets::ha_token);
-            };
+            ctrl::g_on_list_req = []() { halink::list(halink::L_CTL, ctrl::show_list); };
             ctrl::g_on_poll = []() { id(ctl_poll).execute(); };
-            // 操作:排進控制通道(兩條並行,radar_bg::ctl_queue);佇列滿回 false,ctrl::tick() 下一輪重送
-            ctrl::g_send = [](int src, const std::string &path, const std::string &body) -> bool {
-              if (secrets::ha_token.empty() || !wifi::global_wifi_component->is_connected()) return false;
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              return radar_bg::request_ctl_call(url, secrets::ha_token, path, body, src);
+            // 操作:同 homeassistant.action,多了成功 / 失敗的回報;HA 沒連回 false,ctrl::tick() 下一輪重送
+            ctrl::g_send = [](int src, const std::string &action, const ctrl::Args &args) -> bool {
+              const bool sent = halink::call(action, args, {}, 30000, [src](const halink::Reply &r) {
+                ctrl::call_done(src, r.ok, !r.timeout ? r.err : halink::g_allowed ? std::string("no reply in 30 s (see the Home Assistant log)")
+                    : std::string("not allowed: turn on 'Allow the device to perform Home Assistant actions'"));
+                if (id(ctl_call_ts).state != ctrl::g_call_dbg) id(ctl_call_ts).publish_state(ctrl::g_call_dbg);
+              });
+              // 沒開權限時 HA 不會回應,跟「裝置慢」、「自動化還在跑」分不出來 → 順便問一次(知道有開就不問)
+              if (sent) halink::ping();
+              return sent;
             };
-            ctrl::g_started = [](int src) -> uint32_t {
-              const int s = src / 1000;
-              if (s < 0 || s >= radar_bg::CTL_SLOTS || radar_bg::g_ctl_run_src[s] != src) return 0;
-              return (uint32_t) radar_bg::g_ctl_run_ms[s];
-            };
+            ctrl::g_delivered = []() { return halink::g_allowed; };
             {
               text::Text *T[6] = { id(ctl_ent0), id(ctl_ent1), id(ctl_ent2), id(ctl_ent3), id(ctl_ent4), id(ctl_ent5) };
               for (int i = 0; i < 6; i++) ctrl::set_ent(i, T[i]->state);
@@ -176,20 +171,20 @@ esphome:
               call.set_value(v);
               call.perform();
             };
-            alarmui::g_req_spk = []() {
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              radar_bg::request_speakers(url, secrets::ha_token);
-            };
-            alarmui::g_req_tts = []() {
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              radar_bg::request_tts_list(url, secrets::ha_token);
-            };
+            alarmui::g_req_spk = []() { halink::list(halink::L_SPK, alarmui::on_speakers); };
+            alarmui::g_req_tts = []() { halink::list(halink::L_TTS, alarmui::on_tts); };
             alarmui::g_req_browse = [](const std::string &spk, const std::string &cid, const std::string &ctype) {
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              radar_bg::request_browse(url, secrets::ha_token, spk, cid, ctype);
+              halink::browse(spk, cid, ctype, [](halink::Browse &b) {
+                std::vector<alarmui::Item> items;
+                items.reserve(b.items.size());
+                for (auto &m : b.items) {
+                  alarmui::Item it;
+                  it.title = m.title; it.cls = m.cls; it.id = m.id; it.type = m.type;
+                  it.play = m.play; it.expand = m.expand;
+                  items.push_back(std::move(it));
+                }
+                alarmui::on_browse(std::move(items), b.title, b.req, b.more, b.status);
+              });
             };
             alarmui::g_test = [](int i, bool start) {
               if (start) id(alarm_arm).execute(i, true);
@@ -214,13 +209,8 @@ esphome:
               call.set_index((size_t) val);
               call.perform();
             };
-            // HA SENSORS:發清單請求
-            shub::g_ha_enabled = !secrets::ha_token.empty();
-            shub::g_on_ha_list_req = []() {
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              radar_bg::request_ha_list(url, secrets::ha_token);
-            };
+            // HA SENSORS:向 HA 要清單
+            shub::g_on_ha_list_req = []() { halink::list(halink::L_SENS, shub::show_ha_list); };
             // 挑好 HA 實體 → 放進 HA 1~4(同一實體沿用;該格原本就是 HA k 就換掉它;
             // 否則找空位,再不然找沒有任何格指定的)→ 該格指定成它 → 立刻抓值
             shub::g_on_ha_pick = [](int slot, const shub::HaEnt &e) {
@@ -398,6 +388,16 @@ api:
   # 這樣預編韌體裡不含任何金鑰,每台機器的金鑰也各不相同。
   # (作法出自 ESPHome 維護者 jesserockz 的回覆。)
   encryption:
+  # 狀態訂閱在執行中才決定看哪個實體(ha_link.h),yaml 裡沒有 platform: homeassistant,要自己打開
+  homeassistant_states: true
+  actions:
+    # ha_link.h 的清單用:裝置請 HA 用 data_template 渲染一頁文字,再呼叫這個動作送回來。不是給人用的
+    - action: ha_text
+      variables:
+        req: int
+        part: string
+      then:
+        - lambda: 'halink::on_text(req, part);'
 
 ota:
   - platform: esphome
@@ -482,15 +482,6 @@ text:
     entity_category: config
     on_value:
       - lambda: 'webpw::take(id(web_password));'
-  - platform: template
-    name: HA URL                # HA 位址;空值=http://homeassistant.local:8123,不通請填 IP
-    id: ha_url
-    mode: text
-    optimistic: true
-    restore_value: true
-    entity_category: config
-    on_value:                   # 換了網址就先停用 token,重新貼上才綁到新網址(radar_fetch.h 的 secrets)
-      - lambda: 'secrets::ha_gate(id(ha_token), x);'
   - platform: template
     name: HA Sensor 1            # #24 時鐘頁 HA 1 的 entity_id(也可在卡片齒輪 → HA SENSORS 挑)
     id: ha_sens0
@@ -619,15 +610,6 @@ text:
     on_value:
       - lambda: 'ctrl::set_ent(5, x);'
       - script.execute: ctl_poll
-  - platform: template
-    name: HA Token              # HA 長期存取權杖(個人資料頁→安全性),供喇叭掃描用
-    id: ha_token
-    mode: password
-    optimistic: true
-    restore_value: true
-    entity_category: config
-    on_value:
-      - lambda: 'secrets::ha_take(id(ha_token), id(ha_url).state);'   # 網頁與 HA 只看得到 ********
   - platform: template
     name: Alarm Speaker         # 預設喇叭(media_player 實體);各組鬧鐘未指定時用它
     id: alarm_speaker
@@ -1104,7 +1086,7 @@ globals:
   - { id: ring_mtype, type: std::string }                    # MUSIC 的 media_content_type
   - { id: ring_voice, type: int, initial_value: '15' }       # VOICE 播報項目
   - { id: ring_msg, type: std::string }                      # 最近一次播報的內容(log / 除錯)
-  - { id: spk_poll_ms, type: uint32_t, initial_value: '0' }  # MUSIC 響鈴中上次查喇叭狀態的 millis
+  - { id: spk_poll_ms, type: uint32_t, initial_value: '0' }  # MUSIC 響鈴中上次看喇叭狀態的 millis
 
 script:
   - id: fetch_flights            # 丟給 core 1 背景 task,UI 不阻塞
@@ -1407,24 +1389,33 @@ script:
           // sel_l5(SQUAWK 列)由 radar_show_sysinfo 填入 MAP 狀態,不清空
           radar_type_badge(id(sel_type_l), "");   // 隱藏機型徽章(標題列改顯示面板名稱)
 
-  - id: shub_ha_poll           # #24 讀 HA 1~4 選定實體的數值(背景,一次請求)
+  - id: shub_ha_poll           # #24 HA 1~4:換了實體就改訂閱,並套用 HA 目前的數值(每 15 秒再套用一次,數值才不會變成過期)
     mode: single
     then:
       - lambda: |-
-          if (secrets::ha_token.empty() || !wifi::global_wifi_component->is_connected()) return;
-          std::string ids;
-          std::string E[4] = { id(ha_sens0).state, id(ha_sens1).state, id(ha_sens2).state, id(ha_sens3).state };
-          for (auto &e : E) {
-            bool ok = !e.empty() && e.find('.') != std::string::npos;
-            for (char c : e) if (!(isalnum((unsigned char) c) || c == '_' || c == '.')) ok = false;
-            if (!ok) continue;   // 只接受合法 entity_id,模板裡直接用單引號包起來
-            if (!ids.empty()) ids += ",";
-            ids += e;
+          text::Text *T[4] = { id(ha_sens0), id(ha_sens1), id(ha_sens2), id(ha_sens3) };
+          for (int k = 0; k < 4; k++) {
+            halink::watch(halink::T_SENS + k, T[k]->state);
+            for (auto &h : shub::parse_ha(halink::sens_line(k))) {
+              const shub::Key key = (shub::Key) (shub::HA1 + k);
+              shub::describe(key, h.name.c_str(), "HA", h.unit.c_str(), shub::decimals_of(h.state));
+              char *end = nullptr;
+              float v = strtof(h.state.c_str(), &end);
+              if (end && end != h.state.c_str() && *end == 0) shub::set(key, v);
+            }
           }
-          if (ids.empty()) return;
-          std::string url = id(ha_url).state;
-          if (url.empty()) url = "http://homeassistant.local:8123";
-          radar_bg::request_ha_vals(url, secrets::ha_token, ids);
+
+  # 不會被執行:ESPHome 要在 yaml 看到 capture_response 才把「動作的回應」編進去,ha_link.h 靠它
+  # 知道操作成功 / 失敗、拿媒體庫的內容(entity_id 與欄位是執行中才決定的,所以在 C++ 送)
+  - id: ha_action_responses
+    then:
+      - homeassistant.action:
+          action: media_player.browse_media
+          data:
+            entity_id: ""
+          capture_response: true
+          on_success:
+            - lambda: '(void) response;'
 
   - id: sweep_per_apply        # 掃描轉速套用:掃描線與飛機餘暉、設定頁按鈕字、網頁選單
     mode: single
@@ -1438,18 +1429,22 @@ script:
           lv_label_set_text(id(sweep_per_l), TXT[p]);
           id(sweep_per_sel)->publish_state((size_t) p);
 
-  - id: ctl_poll               # 時鐘頁 CTRL:讀選定實體的狀態(只在 CTRL 顯示中;背景請求)
+  - id: ctl_poll               # 時鐘頁 CTRL:換了實體就改訂閱,並把 HA 目前的狀態套到卡片
     mode: single
     then:
       - lambda: |-
-          ctrl::set_ha(!secrets::ha_token.empty());
-          if (!ctrl::g_ha_ok || !shub::g_ctrl || !wifi::global_wifi_component->is_connected()) return;
-          if (lv_scr_act() != id(clock_page)->obj) return;
-          std::string ids = ctrl::ids_csv();
-          if (ids.empty()) return;
-          std::string url = id(ha_url).state;
-          if (url.empty()) url = "http://homeassistant.local:8123";
-          radar_bg::request_ctl_states(url, secrets::ha_token, ids);
+          ctrl::set_ha(halink::ok());
+          std::string raw;
+          for (int i = 0; i < 6; i++) {
+            halink::watch(halink::T_CTL + i, ctrl::g_ent[i].id);
+            const std::string ln = halink::ctl_line(i);
+            if (!ln.empty()) raw += ln + "\n";
+          }
+          if (raw.empty()) return;
+          ctrl::apply(raw);
+          // 診斷用的 Control States 只在看得到 CTRL 時更新,不要每次變化都回送 HA
+          if (shub::g_ctrl && lv_scr_act() == id(clock_page)->obj && id(ctl_raw_ts).state != raw)
+            id(ctl_raw_ts).publish_state(raw);
 
   - id: preset_sync            # #18 目前座標 → 網頁 select / 名稱 / 面板下拉同步
     mode: queued
@@ -1472,7 +1467,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          shub::g_ha_enabled = !secrets::ha_token.empty();
+          shub::g_ha_enabled = halink::ok();
           if (lv_scr_act() != id(clock_page)->obj) return;
           shub::layout(id(shub_mode), id(shub_pin).data());
           shub::refresh(id(units_imperial));
@@ -1816,7 +1811,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          alarmui::sync(id(alarm_speaker).state, id(tts_engine).state, !secrets::ha_token.empty(),
+          alarmui::sync(id(alarm_speaker).state, id(tts_engine).state, halink::ok(),
                         RADAR_LOCAL_SPK != 0);
 
 # ---- 掃描線開關(網頁版):與設定頁 RADAR SWEEP 按鈕是同一個設定(#21)----
@@ -1977,26 +1972,18 @@ interval:
             if (kind != alarmpk::SND_MUSIC && millis() - id(ring_last_ms) >= itv) {
               id(ring_last_ms) = millis();
               id(fire_alarm).execute();
-            } else if (kind == alarmpk::SND_MUSIC && !secrets::ha_token.empty() &&
-                       millis() - id(ring_last_ms) >= 10000 && millis() - id(spk_poll_ms) >= itv) {
-              id(spk_poll_ms) = millis();
-              std::string url = id(ha_url).state;
-              if (url.empty()) url = "http://homeassistant.local:8123";
-              radar_bg::request_spk_state(url, secrets::ha_token,
-                                          id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk));
-            }
-          }
-          if (radar_bg::g_spk_state_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_spk_state_ready = false;
-            std::string ss = radar_bg::g_spk_state;
-            xSemaphoreGive(radar_bg::mtx());
-            // 查不到(空字串)就不動作,避免 HA 斷線時一直重送
-            if (id(alarm_ringing) && id(ring_kind) == alarmpk::SND_MUSIC && !ss.empty() &&
-                ss != "playing" && ss != "buffering") {
-              ESP_LOGI("alarm", "speaker %s -> replay", ss.c_str());
-              id(ring_last_ms) = millis();
-              id(fire_alarm).execute();
+            } else if (kind == alarmpk::SND_MUSIC) {
+              halink::watch(halink::T_SPK, id(ring_spk).empty() ? id(alarm_speaker).state : id(ring_spk));
+              if (millis() - id(ring_last_ms) >= 10000 && millis() - id(spk_poll_ms) >= itv) {
+                id(spk_poll_ms) = millis();
+                const std::string ss = halink::state(halink::T_SPK);
+                // 不知道(空字串:HA 斷線)就不動作,避免一直重送
+                if (!ss.empty() && ss != "playing" && ss != "buffering") {
+                  ESP_LOGI("alarm", "speaker %s -> replay", ss.c_str());
+                  id(ring_last_ms) = millis();
+                  id(fire_alarm).execute();
+                }
+              }
             }
           }
           // 貪睡到期 → 重新響(斷電重開過的要先重新解析那一組,見 alarm_ui.h 的 snooze_due)
@@ -2141,10 +2128,8 @@ interval:
           }
           if (secrets::g_resave) {   // 網頁送來的字串帶著遮罩 → 快閃裡改回真值
             secrets::g_resave = false;
-            secrets::save(id(ha_token), secrets::ha_saved);
             secrets::save(id(opensky_client_secret), secrets::os_secret);
           }
-          if (secrets::g_bind_save) secrets::bind_store();
           if (webpw::g_resave) {
             webpw::g_resave = false;
             secrets::save(id(web_password), webpw::pw);
@@ -2155,12 +2140,6 @@ interval:
             lv_label_set_text(id(status_label), "WEB PASSWORD CLEARED");
           }
           webpw::tick();
-          if (secrets::g_changed) {   // token 可用 / 停用:控制卡片、感測器、鬧鐘的提示馬上換
-            secrets::g_changed = false;
-            id(ctl_poll).execute();
-            id(shub_refresh).execute();
-            id(alarm_sync).execute();
-          }
           if (!radar_bg::g_route_want.empty()) radar_bg::request_route(id(sel_cs_g));   // 上次佇列滿沒排進去
           if (radar_bg::g_route_ready) {
             xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
@@ -2204,92 +2183,6 @@ interval:
             shub::set(shub::OUT_P, wp);
             if (id(sel_cs_g).empty())
               id(show_weather).execute();
-          }
-          // #24 HA 感測器清單(齒輪 → HA SENSORS)
-          if (radar_bg::g_ha_list_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_ha_list_ready = false;
-            std::string raw = radar_bg::g_ha_list;
-            int st3 = radar_bg::g_ha_list_status;
-            xSemaphoreGive(radar_bg::mtx());
-            shub::show_ha_list(raw, st3);
-          }
-          // #24 HA 感測器數值 → HA 1~4
-          if (radar_bg::g_ha_vals_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_ha_vals_ready = false;
-            std::string raw = radar_bg::g_ha_vals;
-            xSemaphoreGive(radar_bg::mtx());
-            std::string E[4] = { id(ha_sens0).state, id(ha_sens1).state, id(ha_sens2).state, id(ha_sens3).state };
-            for (auto &h : shub::parse_ha(raw)) {
-              for (int k = 0; k < 4; k++) {
-                if (E[k] != h.id) continue;
-                shub::describe((shub::Key) (shub::HA1 + k), h.name.c_str(), "HA", h.unit.c_str(),
-                               shub::decimals_of(h.state));
-                char *end = nullptr;
-                float v = strtof(h.state.c_str(), &end);
-                if (end && end != h.state.c_str() && *end == 0) shub::set((shub::Key) (shub::HA1 + k), v);
-              }
-            }
-          }
-          // 時鐘頁 CTRL:控制實體清單(挑選中)與狀態
-          if (radar_bg::g_ctl_list_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_ctl_list_ready = false;
-            std::string raw = radar_bg::g_ctl_list;
-            int st4 = radar_bg::g_ctl_list_status;
-            xSemaphoreGive(radar_bg::mtx());
-            ctrl::show_list(raw, st4);
-          }
-          if (radar_bg::g_ctl_states_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_ctl_states_ready = false;
-            std::string raw = radar_bg::g_ctl_states;
-            xSemaphoreGive(radar_bg::mtx());
-            ctrl::apply(raw);
-            if (id(ctl_raw_ts).state != raw) id(ctl_raw_ts).publish_state(raw);
-          }
-          if (radar_bg::g_ctl_calls_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_ctl_calls_ready = false;
-            auto calls = std::move(radar_bg::g_ctl_calls);
-            radar_bg::g_ctl_calls.clear();
-            xSemaphoreGive(radar_bg::mtx());
-            for (auto &c : calls) ctrl::call_done(c.first, c.second);
-            if (!calls.empty()) id(ctl_call_ts).publish_state(ctrl::g_call_dbg);
-          }
-          // 喇叭掃描結果 / 媒體庫一層 / TTS 引擎清單 → 鬧鐘設定頁(alarm_ui.h)
-          if (radar_bg::g_speakers_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_speakers_ready = false;
-            std::string raw = radar_bg::g_speakers;
-            int st2 = radar_bg::g_spk_status;
-            xSemaphoreGive(radar_bg::mtx());
-            alarmui::on_speakers(raw, st2);
-          }
-          if (radar_bg::g_browse_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_browse_ready = false;
-            std::vector<alarmui::Item> items;
-            items.reserve(radar_bg::g_browse.size());
-            for (auto &m : radar_bg::g_browse) {
-              alarmui::Item it;
-              it.title = m.title; it.cls = m.cls; it.id = m.id; it.type = m.type;
-              it.play = m.play; it.expand = m.expand;
-              items.push_back(std::move(it));
-            }
-            std::string title = radar_bg::g_browse_title, req = radar_bg::g_browse_req;
-            int more = radar_bg::g_browse_more, st3 = radar_bg::g_browse_status;
-            xSemaphoreGive(radar_bg::mtx());
-            alarmui::on_browse(std::move(items), title, req, more, st3);
-          }
-          if (radar_bg::g_tts_ready) {
-            xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
-            radar_bg::g_tts_ready = false;
-            std::string raw = radar_bg::g_tts_list;
-            int st4 = radar_bg::g_tts_status;
-            xSemaphoreGive(radar_bg::mtx());
-            alarmui::on_tts(raw, st4);
           }
           if (radar_bg::g_area_ready) {      // 整區機型到了:目前畫面上這批先補,不用等下一輪航班
             xSemaphoreTake(radar_bg::mtx(), portMAX_DELAY);
@@ -3010,10 +2903,22 @@ interval:
           then:
             - script.execute: echo_refresh
   # #24 I2C 本地感測器:開機 3 秒後探測一次,之後每 100ms 讓到時間的裝置走一步
-  # 時鐘頁 CTRL:送到期的操作、逾時還原、操作後回讀狀態
+  # Home Assistant(ha_link.h):連線變化、推來的狀態;時鐘頁 CTRL:送到期的操作、逾時還原
   - interval: 100ms
     then:
-      - lambda: 'ctrl::tick();'
+      - lambda: |-
+          if (halink::tick()) {   // HA 連上 / 斷線:控制卡片、感測器、鬧鐘的提示馬上換
+            id(ctl_poll).execute();
+            id(shub_ha_poll).execute();
+            id(shub_refresh).execute();
+            id(alarm_sync).execute();
+          }
+          bool c = false, s = false;
+          for (int i = 0; i < halink::CTL_N; i++) c |= halink::changed(halink::T_CTL + i);
+          for (int i = 0; i < halink::SENS_N; i++) s |= halink::changed(halink::T_SENS + i);
+          if (c) id(ctl_poll).execute();
+          if (s) id(shub_ha_poll).execute();
+          ctrl::tick();
       - lambda: |-
           if (!isens::g_probed) {
             if (millis() > 3000) isens::probe(id(sens_i2c));
@@ -3024,7 +2929,7 @@ interval:
   - interval: 60s
     then:
       - lambda: 'shub::sample();'
-  # #24 HA 感測器數值:每 15 秒(只抓選中的最多 4 個,一次請求)
+  # #24 HA 感測器數值:有變化 HA 會推過來;沒變化的每 15 秒再登記一次,卡片才不會當成過期
   - interval: 15s
     then:
       - script.execute: shub_ha_poll

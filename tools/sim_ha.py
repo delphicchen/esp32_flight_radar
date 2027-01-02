@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
 """電腦模擬器用的假 Home Assistant(PLAN_SIM.md):tools/sim.sh --ha 會在背景開它。
 
-只回應韌體實際會發的請求(radar_fetch.h):
-  POST /api/template               依模板內容認出是哪一種(感測器清單 / 數值、控制清單 / 狀態、喇叭清單、
-                                   TTS 引擎清單),回跟 HA 渲染後一樣格式的純文字(每行 | 分隔)
-  POST /api/services/<domain>/<service>   改這裡的狀態,下一次輪詢就讀得到(燈、窗簾、冷氣、風扇、開關、腳本、自動化)
-  POST /api/services/media_player/browse_media?return_response
-                                   假的媒體庫(PLAN_ALARM.md):同 HA media source 的樹狀結構與回傳格式
-不解析 Jinja;實體是一個虛構的高雄住家。只聽 127.0.0.1。
-環境變數 SIM_HA_SLOW=light=2.5,fan=2:這些 domain 的服務呼叫延遲幾秒才回(模擬雲端整合,測控制通道用)。
+跟真的 HA 一樣,由它主動連到模擬器的 ESPHome 原生 API(127.0.0.1:6053),做韌體(ha_link.h)用得到的四件事:
+  狀態訂閱      裝置要哪個實體的 state / 屬性就送過去,之後有變化再送
+  執行動作      改這裡的狀態(燈、窗簾、冷氣、風扇、開關、腳本、自動化),做完回成功 / 失敗
+  data_template 用 jinja2 渲染(清單:感測器、控制、喇叭、TTS),再呼叫裝置的動作 ha_text 把文字送回去
+  browse_media  假的媒體庫(PLAN_ALARM.md):同 HA media source 的樹狀結構,回應套用裝置給的 response_template
+實體是一個虛構的高雄住家。要用 ESPHome 的 Python 環境跑(aioesphomeapi、jinja2 都在裡面)。
+只連沒有加密金鑰的模擬器:用真的 HA 加過這台模擬器的話,prefs 裡會有金鑰 → 加 --fresh。
+環境變數 SIM_HA_SLOW=light=2.5,fan=2:這些 domain 的動作延遲幾秒才回(模擬雲端整合,測控制通道用)。
+        SIM_HA_DENY=1:模擬沒打開「允許裝置執行 Home Assistant 動作」(不執行、不回應)。
 """
 import argparse
+import asyncio
 import itertools
 import json
 import math
-import re
-import sys
-import threading
-import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 import os
+import sys
+import time
+
+from aioesphomeapi import APIClient, APIConnectionError, ReconnectLogic
+from jinja2.sandbox import SandboxedEnvironment
 
 SLOW = {k: float(v) for k, v in (kv.split("=") for kv in os.environ.get("SIM_HA_SLOW", "").split(",") if "=" in kv)}
 
@@ -46,7 +47,7 @@ SENSORS = {
     "sensor.water_heater_temperature": ("熱水器水溫", "°C", "temperature", 52, 0.8, 900, 0),
 }
 
-LOCK = threading.Lock()
+DENY = os.environ.get("SIM_HA_DENY") == "1"
 # 控制實體:屬性名稱同 HA
 CTRL = {
     "light.living_room": {
@@ -83,6 +84,10 @@ CTRL = {
 SPEAKERS = [("media_player.living_room_speaker", "客廳音響"), ("media_player.bedroom_speaker", "主臥 Nest Mini")]
 TTS = [("tts.google_translate_zh_tw", "Google Translate zh-tw"), ("tts.home_assistant_cloud", "Home Assistant Cloud"),
        ("tts.piper", "Piper")]
+
+
+class ActionError(Exception):
+    """HA 會回給裝置的錯誤"""
 
 
 # ---- 媒體庫(browse_media):欄位同 HA BrowseMedia.as_dict;曲名、電台都是虛構的 ----
@@ -143,19 +148,18 @@ MEDIA["media-source://media_source/local/."] = MEDIA["media-source://media_sourc
 
 
 def browse(body):
-    """回 (HTTP 狀態, JSON);service_response 以 entity_id 為鍵,同 HA"""
+    """回 {entity_id: 這一層},同 HA 動作的回應;找不到就丟例外"""
     eid = body.get("entity_id")
     if eid not in dict(SPEAKERS):
-        return 400, {"message": f"Referenced entities {eid} are missing or not currently available"}
+        raise ActionError(f"Referenced entities {eid} are missing or not currently available")
     cid = body.get("media_content_id") or "media-source://"
     n = MEDIA.get(cid)
     if n is None:
-        return 500, {"message": f"Media not found: {cid}"}
-    strip = lambda x: {k: v for k, v in x.items() if k != "_children"}
-    out = strip(n)
-    out["not_shown"] = 0
-    out["children"] = [strip(c) for c in n["_children"]]
-    return 200, {"changed_states": [], "service_response": {eid: out}}
+        raise ActionError(f"Media not found: {cid}")
+
+    def strip(x):
+        return {k: v for k, v in x.items() if k != "_children"}
+    return {eid: {**strip(n), "not_shown": 0, "children": [strip(c) for c in n["_children"]]}}
 
 
 def sensor_state(eid):
@@ -164,178 +168,234 @@ def sensor_state(eid):
     return f"{v:.{dec}f}" if dec else str(int(round(v)))
 
 
-def jinja_val(v):
-    """模仿 HA 模板輸出:None → 空字串,list → 逗號接起來,bool → True/False"""
-    if v is None:
-        return ""
-    if isinstance(v, (list, tuple)):
-        return ",".join(str(x) for x in v)
-    return str(v)
+PLAYING = {}   # 喇叭:entity_id → 播到什麼時候(真的喇叭播完會回 idle,鬧鐘 MUSIC 靠這個重播)
 
 
-def ctl_line(eid):
-    a = CTRL[eid]
-    f = lambda k: jinja_val(a.get(k))
-    return "|".join([
-        eid, a["friendly_name"], a["state"], f("brightness"), f("current_position"), f("current_temperature"),
-        f("temperature"), f("hvac_modes"), f("min_temp"), f("max_temp"), f("target_temp_step"), f("percentage"),
-        f("percentage_step"), f("oscillating"), f("supported_features"), f("supported_color_modes"),
-        f("color_temp_kelvin"), f("min_color_temp_kelvin"), f("max_color_temp_kelvin"),
-        ";".join(a.get("effect_list") or []), f("effect"),
-    ])
+def lookup(eid):
+    """(state, 屬性);沒有這個實體 = None"""
+    if eid in SENSORS:
+        name, unit, dc = SENSORS[eid][:3]
+        return sensor_state(eid), {"friendly_name": name, "unit_of_measurement": unit, "device_class": dc}
+    if eid in CTRL:
+        a = dict(CTRL[eid])
+        return a.pop("state"), a
+    for table in (SPEAKERS, TTS):
+        if eid in dict(table):
+            st = "playing" if PLAYING.get(eid, 0) > time.time() else "idle"
+            return st if table is SPEAKERS else "unknown", {"friendly_name": dict(table)[eid]}
+    return None
 
 
-def render(tpl):
-    """依模板裡的特徵字認出是哪一種請求(對照 radar_fetch.h 的 do_* 函式)"""
-    ids = re.findall(r"'([a-z0-9_]+\.[a-z0-9_]+)'", tpl)
-    m = re.search(r"states\('(media_player\.[a-z0-9_]+)'\)", tpl)       # 鬧鐘 MUSIC:喇叭還在播嗎
-    if m:
-        # 響鈴的 play_media 走 ESPHome 原生 API,這裡收不到 → 一律 idle(韌體會每 15 秒重播,log 看得到)
-        return "idle" if m.group(1) in dict(SPEAKERS) else "unknown"
-    if "states.tts" in tpl:                                            # TTS 引擎清單(PLAN_ALARM.md)
-        return "".join(f"{e}|{n}\n" for e, n in TTS)
-    if "states.media_player" in tpl:                                   # do_speakers
-        return "".join(f"{e}|{n}\n" for e, n in SPEAKERS)
-    if "states.sensor" in tpl:                                         # do_ha_list
-        rows = sorted(SENSORS.items(), key=lambda kv: kv[1][0])
-        return "".join(f"{e}|{s[0]}|{s[1]}|{sensor_state(e)}|{s[2]}\n" for e, s in rows)
-    if "states.light" in tpl:                                          # do_ctl_list
-        with LOCK:
-            late = {"script": 1, "automation": 2, "switch": 3}         # 順序同韌體的模板
-            rows = sorted(CTRL.items(), key=lambda kv: (late.get(kv[0].split(".")[0], 0), kv[1]["friendly_name"]))
-            return "".join(f"{e}|{a['friendly_name']}|{a['state']}\n" for e, a in rows)
-    if "hvac_modes" in tpl:                                            # do_ctl_states
-        with LOCK:
-            return "".join(ctl_line(e) + "\n" for e in ids if e in CTRL)
-    if "unit_of_measurement" in tpl:                                   # do_ha_vals
-        out = []
-        for e in ids:
-            if e in SENSORS:
-                s = SENSORS[e]
-                out.append(f"{e}|{s[0]}|{s[1]}|{sensor_state(e)}\n")
-            else:
-                out.append(f"{e}|{e}||unknown\n")
-        return "".join(out)
-    return ""
+# ---- 模板:只有韌體用到的 HA 功能(states.<domain>、is_number)----
+class Obj:
+    def __init__(self, eid):
+        st, attrs = lookup(eid)
+        self.entity_id, self.state, self.attributes = eid, st, attrs
+        self.name = attrs["friendly_name"]
+
+
+class States:
+    def __getattr__(self, domain):
+        return [Obj(e) for e in [*SENSORS, *CTRL, *dict(SPEAKERS), *dict(TTS)] if e.startswith(domain + ".")]
+
+
+def is_number(v):
+    try:
+        return math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
+ENV = SandboxedEnvironment()
+ENV.tests["is_number"] = ENV.filters["is_number"] = is_number
+ENV.globals["states"] = States()
+
+
+def render(tpl, **variables):
+    return ENV.from_string(tpl).render(**variables).strip()   # HA 也會去掉頭尾空白
 
 
 def call_service(domain, service, body):
+    """data 的值全是字串(ESPHome 原生 API 就是這樣送),跟 HA 一樣在這裡轉型"""
     eid = body.get("entity_id")
+    if domain == "media_player" and eid in dict(SPEAKERS):
+        PLAYING[eid] = time.time() + 12 if service == "play_media" else 0
+        return
+    if domain == "tts" and service == "speak":
+        PLAYING[body.get("media_player_entity_id")] = time.time() + 6
+        return
     if eid not in CTRL:
-        return False
-    with LOCK:
-        a = CTRL[eid]
-        if domain == "light":
-            if service == "toggle":
-                service = "turn_off" if a["state"] == "on" else "turn_on"
-            if service == "turn_off":
-                a["state"] = "off"
-                if "brightness" in a:
-                    a["brightness"] = None
-            elif service == "turn_on":
-                a["state"] = "on"
-                if "brightness_pct" in body:
-                    a["brightness"] = round(body["brightness_pct"] * 255 / 100)
-                elif "brightness" in a and a["brightness"] is None:
-                    a["brightness"] = 255
-                for k in ("color_temp_kelvin", "effect"):
-                    if k in body:
-                        a[k] = body[k]
-        elif domain == "cover":
-            pos = {"open_cover": 100, "close_cover": 0}.get(service)
-            if service == "set_cover_position":
-                pos = body.get("position", a["current_position"])
-            if pos is not None:
-                a["current_position"] = pos
-                a["state"] = "closed" if pos == 0 else "open"
-        elif domain == "climate":
-            if service == "set_temperature":
-                a["temperature"] = body.get("temperature", a["temperature"])
-            elif service == "set_hvac_mode":
-                a["state"] = body.get("hvac_mode", a["state"])
-            elif service in ("turn_on", "turn_off"):
-                a["state"] = "cool" if service == "turn_on" else "off"
-        elif domain == "fan":
-            if service == "toggle":
-                service = "turn_off" if a["state"] == "on" else "turn_on"
-            if service == "turn_off":
-                a["state"] = "off"
-            elif service == "turn_on":
-                a["state"] = "on"
-            elif service == "set_percentage":
-                p = int(body.get("percentage", 0))
-                a["percentage"] = p
-                a["state"] = "on" if p > 0 else "off"
-            elif service == "oscillate":
-                a["oscillating"] = bool(body.get("oscillating"))
-        elif domain == "switch" and service == "toggle":
-            a["state"] = "off" if a["state"] == "on" else "on"
-        elif domain == "script" and service == "turn_on":          # 執行 8 秒:卡片看得到 RUNNING
+        raise ActionError(f"Referenced entities {eid} are missing or not currently available")
+    a = CTRL[eid]
+    if domain == "light":
+        if service == "toggle":
+            service = "turn_off" if a["state"] == "on" else "turn_on"
+        if service == "turn_off":
+            a["state"] = "off"
+            if "brightness" in a:
+                a["brightness"] = None
+        elif service == "turn_on":
             a["state"] = "on"
-            threading.Timer(8, lambda: a.update(state="off")).start()
-    return True
+            if "brightness_pct" in body:
+                a["brightness"] = round(float(body["brightness_pct"]) * 255 / 100)
+            elif "brightness" in a and a["brightness"] is None:
+                a["brightness"] = 255
+            if "color_temp_kelvin" in body:
+                a["color_temp_kelvin"] = int(float(body["color_temp_kelvin"]))
+            if "effect" in body:
+                a["effect"] = body["effect"]
+    elif domain == "cover":
+        pos = {"open_cover": 100, "close_cover": 0}.get(service)
+        if service == "set_cover_position":
+            pos = int(float(body.get("position", a["current_position"])))
+        if pos is not None:
+            a["current_position"] = pos
+            a["state"] = "closed" if pos == 0 else "open"
+    elif domain == "climate":
+        if service == "set_temperature":
+            a["temperature"] = float(body.get("temperature", a["temperature"]))
+        elif service == "set_hvac_mode":
+            a["state"] = body.get("hvac_mode", a["state"])
+        elif service in ("turn_on", "turn_off"):
+            a["state"] = "cool" if service == "turn_on" else "off"
+    elif domain == "fan":
+        if service == "toggle":
+            service = "turn_off" if a["state"] == "on" else "turn_on"
+        if service == "turn_off":
+            a["state"] = "off"
+        elif service == "turn_on":
+            a["state"] = "on"
+        elif service == "set_percentage":
+            p = int(float(body.get("percentage", 0)))
+            a["percentage"] = p
+            a["state"] = "on" if p > 0 else "off"
+        elif service == "oscillate":
+            a["oscillating"] = str(body.get("oscillating")).lower() in ("true", "on", "yes", "1")
+    elif domain == "switch" and service == "toggle":
+        a["state"] = "off" if a["state"] == "on" else "on"
+    elif domain == "script" and service == "turn_on":          # 執行 8 秒:卡片看得到 RUNNING
+        a["state"] = "on"
+        asyncio.get_running_loop().call_later(8, lambda: a.update(state="off"))
 
 
-class Handler(BaseHTTPRequestHandler):
-    server_version = "SimHA/1.0"
+def text_of(v):
+    """屬性送給裝置時的文字,同 HA:布林是 on / off,其他是 Python 的 str()"""
+    return ("on" if v else "off") if isinstance(v, bool) else str(v)
 
-    def reply(self, code, text, ctype="text/plain; charset=utf-8"):
-        data = text.encode()
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
 
-    def do_GET(self):
-        self.reply(200, '{"message": "API running."}', "application/json")
+class Link:
+    """跟模擬器的一條連線"""
 
-    def do_POST(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(n).decode("utf-8", "replace")
+    def __init__(self, cli):
+        self.cli = cli
+        self.subs = {}       # (entity_id, 屬性或 None) → 上次送的文字
+        self.actions = {}    # 裝置自己的動作
+        self.tasks = set()
+
+    async def connected(self):
+        self.subs.clear()
+        _, services = await self.cli.list_entities_services()
+        self.actions = {s.name: s for s in services}
+        # 同 HA:連裝置自己的狀態也訂閱(韌體用這個分辨 HA 跟單純看 log 的連線)
+        self.cli.subscribe_home_assistant_states_and_services(
+            on_state=lambda _: None, on_service_call=self.on_call, on_state_sub=self.on_sub)
+        print("sim_ha: connected", file=sys.stderr)
+
+    async def disconnected(self, expected):
+        self.subs.clear()
+
+    def push(self, key):
+        eid, attr = key
+        got = lookup(eid)
+        if got is None or (attr and attr not in got[1]):
+            return
+        v = text_of(got[1][attr] if attr else got[0])
+        if self.subs[key] != v:
+            self.subs[key] = v
+            self.cli.send_home_assistant_state(eid, attr, v)
+
+    def on_sub(self, eid, attr):
+        self.subs[(eid, attr or None)] = None   # 重新訂閱也要再送一次目前的值
+        self.push((eid, attr or None))
+
+    def push_all(self):
+        for key in list(self.subs):
+            self.push(key)
+
+    def on_call(self, call):
+        t = asyncio.create_task(self.run(call))
+        self.tasks.add(t)
+        t.add_done_callback(self.tasks.discard)
+
+    async def run(self, call):
+        domain, service = call.service.split(".", 1)
+        body = dict(call.data)
         try:
-            body = json.loads(raw) if raw else {}
-        except ValueError:
-            self.reply(400, "bad json")
+            body.update({k: render(v) for k, v in call.data_template.items()})   # HA 先渲染才看權限
+        except Exception as e:   # noqa: BLE001  HA 只記 log,不回應
+            print(f"sim_ha: template error: {e}", file=sys.stderr)
             return
-        url = urlsplit(self.path)
-        want_resp = "return_response" in parse_qs(url.query, keep_blank_values=True)
-        if url.path == "/api/template":
-            self.reply(200, render(body.get("template", "")))
+        if DENY:
+            print(f"sim_ha: {call.service} rejected (SIM_HA_DENY)", file=sys.stderr)
             return
-        m = re.fullmatch(r"/api/services/([a-z_]+)/([a-z_]+)", url.path)
-        if m and (m.group(1), m.group(2)) == ("media_player", "browse_media"):
-            if not want_resp:   # 同 HA:只回傳資料的動作一定要帶 ?return_response
-                self.reply(400, json.dumps({"message": "Service call requires responses but caller did not ask "
-                                            "for responses. Add ?return_response to query parameters."}),
-                           "application/json")
-                return
-            code, out = browse(body)
-            self.reply(code, json.dumps(out, ensure_ascii=False), "application/json")
-            return
-        if m and want_resp:
-            self.reply(400, json.dumps({"message": "Service does not support responses. "
-                                        "Remove return_response from request."}), "application/json")
-            return
-        if m:
-            time.sleep(SLOW.get(m.group(1), 0))   # 模擬雲端整合:HA 等裝置做完才回
-            ok = call_service(m.group(1), m.group(2), body)
-            self.reply(200 if ok else 400, "[]" if ok else "unknown entity", "application/json")
-            return
-        self.reply(404, "not found")
+        shown = {k: v if len(v) < 80 else f"<{len(v)} chars>" for k, v in body.items()}
+        print(f"sim_ha: {call.service} {json.dumps(shown, ensure_ascii=False)}", file=sys.stderr)
+        await asyncio.sleep(SLOW.get(domain, 0))   # 模擬雲端整合:HA 等裝置做完才回
+        data, err = b"", ""
+        try:
+            if domain == "esphome":
+                own = [a for n, a in self.actions.items() if service.endswith("_" + n)]
+                if not own:
+                    raise ActionError(f"Action {call.service} not found")
+                await self.cli.execute_service(own[0], {
+                    "req": int(body["req"]), "part": body["part"]})
+            elif (domain, service) == ("media_player", "browse_media"):
+                if not call.wants_response:
+                    raise ActionError("The action requires responses and must be called with return_response=True")
+                r = browse(body)
+                if call.response_template:
+                    r = render(call.response_template, response=r)
+                data = json.dumps({"response": r}, ensure_ascii=False).encode()
+            else:
+                call_service(domain, service, body)
+                self.push_all()
+        except ActionError as e:
+            err = str(e)
+            print(f"sim_ha: error: {err}", file=sys.stderr)
+        if call.call_id:
+            self.cli.send_homeassistant_action_response(call.call_id, not err, err, data)
 
-    def log_message(self, fmt, *args):
-        if self.path.startswith("/api/services/"):
-            sys.stderr.write("sim_ha: " + (fmt % args) + "\n")
+
+async def run(host, port):
+    cli = APIClient(host, port, None, client_info="sim_ha")
+    link = Link(cli)
+
+    async def on_error(e):
+        # 模擬器還沒開好 = 正常,會自己重試;有金鑰就不可能連上,講清楚
+        if "ncryption" in type(e).__name__ or "ncryption" in str(e):
+            print(f"sim_ha: {e} -- the saved settings hold a real HA's encryption key, use --fresh", file=sys.stderr)
+
+    logic = ReconnectLogic(client=cli, on_connect=link.connected, on_disconnect=link.disconnected,
+                           name="sim", on_connect_error=on_error)
+    print(f"sim_ha: fake Home Assistant, connecting to {host}:{port}", file=sys.stderr)
+    await logic.start()
+    while True:
+        await asyncio.sleep(1)
+        try:
+            link.push_all()
+        except APIConnectionError:
+            pass   # 剛斷線
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--port", type=int, default=8123)
-    port = ap.parse_args().port
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    sys.stderr.write(f"sim_ha: fake Home Assistant on http://127.0.0.1:{port}\n")
-    srv.serve_forever()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=6053)
+    a = ap.parse_args()
+    try:
+        asyncio.run(run(a.host, a.port))
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

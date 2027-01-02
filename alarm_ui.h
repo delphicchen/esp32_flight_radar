@@ -3,7 +3,7 @@
 // 可新增 / 刪除)、strip 形式的設定頁、SCAN 清單。跟 ctrl_hub.h 一樣由 C++ 建 LVGL 物件,
 // 共用 sensors_hub.h 的卡片區、字型與 S() 倍率,800x480 / 1024x600 同一份。
 // 每組鬧鐘的設定存在這裡的 preferences 表(網頁 / HA 沒有每組的欄位);預設喇叭、TTS 引擎等
-// 仍是 yaml 的實體,yaml 每秒用 sync() 交進來。網路請求一律由 yaml 丟背景 task,
+// 仍是 yaml 的實體,yaml 每秒用 sync() 交進來。喇叭 / TTS / 媒體庫由 yaml 向 HA 要(ha_link.h),
 // 結果回來時 yaml 呼叫 on_speakers / on_tts / on_browse。
 #include <memory>
 #include <string>
@@ -27,7 +27,7 @@ struct Cfg {
 inline Cfg g_cfg[MAX];
 inline int g_n = 0;                       // 目前幾組
 inline std::string g_def_spk, g_engine;   // 預設喇叭、TTS 引擎(entity_id)
-inline bool g_ha_ok = false;              // 有 HA token:掃描、MUSIC、VOICE 才能用
+inline bool g_ha_ok = false;              // HA 連著:掃描、MUSIC、VOICE 才能用
 inline bool g_local = false;              // 板子有板載喇叭(RADAR_LOCAL_SPK)
 inline bool g_local_ok = true;            // 外接的喇叭(USB 音效卡)沒插時是 false
 inline int g_ring = -1;                   // 正在響 / 貪睡中的那組(-1 = 沒有)
@@ -172,7 +172,7 @@ inline void migrate(const uint32_t *a, const std::string *spk, int n) {
 
 typedef std::vector<std::pair<std::string, std::string>> IdNames;   // entity_id, 名稱
 inline IdNames g_spks;                    // HA 喇叭清單
-inline int g_spk_st = 0;                  // 0 = 還沒掃、1 = 掃描中、-2 = 佇列滿待重送、200 = 好、其他 = 失敗碼
+inline int g_spk_st = 0;                  // 0 = 還沒掃、1 = 掃描中、-2 = 沒送出去待重送、200 = 好、其他見 halink 的結果碼
 inline int g_spk_retry = 0;
 inline uint32_t g_spk_ms = 0;
 inline IdNames g_tts;                     // TTS 引擎清單
@@ -721,11 +721,10 @@ inline void render_edit() {
   }
   show(g_sp_prev, pages > 1);
   show(g_sp_next, pages > 1);
-  if (!g_ha_ok) text(g_sp_msg, "SET HA URL / TOKEN IN WEB UI");
+  if (!g_ha_ok) text(g_sp_msg, halink::status_text(halink::ST_OFFLINE));
   else if (g_spk_st == 1) text(g_sp_msg, "SCANNING ...");
   else if (g_spk_st == -2) text(g_sp_msg, "BUSY  -  RETRYING ...");
-  else if (g_spk_st == 401 || g_spk_st == 403) text(g_sp_msg, "TOKEN INVALID");
-  else if (g_spk_st != 0 && g_spk_st != 200) text(g_sp_msg, "HA UNREACHABLE");
+  else if (g_spk_st != 0 && g_spk_st != 200) text(g_sp_msg, halink::status_text(g_spk_st));
   else if (pages > 1) { snprintf(b, sizeof(b), "%d / %d", g_sp_page + 1, pages); text(g_sp_msg, b); }
   else text(g_sp_msg, "");
   show(g_sp_scan, g_ha_ok);
@@ -737,7 +736,7 @@ inline void render_edit() {
   std::string info;
   if (local) info = g_local_ok ? std::string(alarmpk::LOCAL_SPK_NAME) + " PLAYS THE BUILT-IN TONE ONLY"
                                : std::string("NO USB SOUND CARD FOUND");
-  else if (!g_ha_ok && c.sound != alarmpk::SND_DEFAULT) info = "SET HA URL / TOKEN IN WEB UI";
+  else if (!g_ha_ok && c.sound != alarmpk::SND_DEFAULT) info = halink::status_text(halink::ST_OFFLINE);
   else if (music) info = c.media.empty() ? "NO TRACK  -  TAP SCAN" : media_title(c);
   else if (c.sound == alarmpk::SND_DEFAULT) info = "PLAYS THE ALARM SOUND URL (WEB UI)";
   show(g_s_info, !voice || local || !g_ha_ok);
@@ -1018,7 +1017,7 @@ inline lv_obj_t *g_sc = nullptr;
 inline int g_sc_kind = SC_MEDIA;
 inline std::vector<Level> g_stack;          // 瀏覽路徑;BACK 退一層
 inline std::vector<Item> g_items;
-inline int g_sc_st = 0;                     // 0 = 掃描中,其他 = HTTP 狀態
+inline int g_sc_st = 0;                     // 0 = 掃描中,200 = 好,其他見 halink 的結果碼
 inline int g_sc_more = 0, g_sc_page = 0, g_sc_retry = 0, g_reveal = 0;
 inline uint32_t g_sc_ms = 0;
 static const int SC_ROWS = 7;
@@ -1060,9 +1059,7 @@ inline void render_scan() {
   else if (g_sc_st == -2) text(g_sc_wait, "BUSY  -  RETRYING ...");
   else if (g_sc_st == 200 && g_items.empty()) text(g_sc_wait, "EMPTY");
   if (loading) text(g_sc_stat, "");
-  else if (g_sc_st == 401 || g_sc_st == 403) text(g_sc_stat, "TOKEN INVALID");
-  else if (g_sc_st != 200) { snprintf(b, sizeof(b), "HA UNREACHABLE (%d)", g_sc_st); text(g_sc_stat, b); }
-  else if (g_sc_more < 0) { snprintf(b, sizeof(b), "FIRST %d", (int) g_items.size()); text(g_sc_stat, b); }   // 讀到上限截斷
+  else if (g_sc_st != 200) text(g_sc_stat, halink::status_text(g_sc_st));
   else if (g_sc_more > 0) {
     snprintf(b, sizeof(b), "FIRST %d OF %d", (int) g_items.size(), (int) g_items.size() + g_sc_more);
     text(g_sc_stat, b);
@@ -1277,7 +1274,7 @@ inline IdNames parse_lines(const std::string &raw) {   // "id|name" 每行一筆
 }
 
 inline void on_speakers(const std::string &raw, int st) {
-  g_spk_st = (st == -2 && g_spk_retry >= 5) ? -1 : st;   // -2 = 佇列滿:tick() 稍後重送
+  g_spk_st = (st == -2 && g_spk_retry >= 5) ? -1 : st;   // -2 = 沒送出去:tick() 稍後重送
   if (st == 200) g_spks = parse_lines(raw);
   render();
 }
@@ -1297,7 +1294,7 @@ inline void on_tts(const std::string &raw, int st) {
 
 inline void on_browse(std::vector<Item> items, const std::string &title, const std::string &req, int more, int st) {
   if (!g_sc || g_sc_kind != SC_MEDIA || g_stack.empty() || req != g_stack.back().id) return;   // 過時的結果
-  if (st == -2 && g_sc_retry < 5) { g_sc_st = -2; render_scan(); return; }   // 佇列滿:tick() 稍後重送
+  if (st == -2 && g_sc_retry < 5) { g_sc_st = -2; render_scan(); return; }   // 沒送出去:tick() 稍後重送
   g_sc_st = st;
   g_sc_more = more;
   g_items.clear();
@@ -1319,10 +1316,10 @@ inline void tick(int wd, int hour, int minute) {
     calc_next();
     render();
   }
-  if (g_sc && g_sc_st == -2 && millis() - g_sc_ms > 3000) {   // 背景佇列滿(多半是剛開機):隔 3 秒再送
+  if (g_sc && g_sc_st == -2 && millis() - g_sc_ms > 3000) {   // 上次沒送出去:隔 3 秒再送
     g_sc_retry++;
     scan_request();
-  } else if (g_sc && g_sc_st == 0 && millis() - g_sc_ms > 30000) {   // http 逾時是 20 秒,再多就是沒回來
+  } else if (g_sc && g_sc_st == 0 && millis() - g_sc_ms > 30000) {   // halink::browse 最多等 20 秒,再多就是沒回來
     g_sc_st = -1;
     render_scan();
   }

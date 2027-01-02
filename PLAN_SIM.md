@@ -54,9 +54,9 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
   - 手勢一個個依序做、每個至少讓 LVGL 讀到兩次按下:截圖會讓主迴圈卡 ~0.6 秒,0.12 秒的點擊會被跳過。
   - drag 的「停留」:到終點按住不動再放開,捲輪才不會帶慣性多滾。
   - 「+秒」是相對上一行的**開始**時間;拖曳後馬上點會點在回彈中的清單上(LVGL 當成停止捲動)。
-- **假 HA**(`tools/sim_ha.py`,`--ha`):只回應韌體實際發的 `/api/template`(依模板特徵字認種類,
-  回 HA 渲染後的同格式文字)與 `/api/services/...`(改狀態,下次輪詢讀得到)。虛構的高雄住家:
-  10 個感測器、6 個燈 / 冷氣 / 窗簾 / 風扇、2 個喇叭、3 個 TTS 引擎;`browse_media?return_response`
+- **假 HA**(`tools/sim_ha.py`,`--ha`):跟真的 HA 一樣主動連到模擬器的原生 API(6053),送狀態、執行動作、
+  渲染韌體給的 data_template / response_template。用 ESPHome 環境的 aioesphomeapi 與 jinja2。虛構的高雄住家:
+  10 個感測器、6 個燈 / 冷氣 / 窗簾 / 風扇、2 個喇叭、3 個 TTS 引擎;`browse_media`
   回一棵假媒體庫(鬧鈴音效、120 首的音樂資料夾、廣播電台,格式同 HA media source)。
 - **鬧鐘 hook**(PLAN_ALARM.md):`ring1`..`ring4` 直接觸發該組鬧鐘,`scan_root` / `scan_music` / `scan_tts`
   發鬧鐘 SCAN 的背景請求;響鈴的 HA 動作走原生 API,模擬器只看得到韌體的 log(sim/demo/alarm_backend.txt)。
@@ -86,7 +86,7 @@ tools/sim_export.sh sim/out/xxx.mkv --start 2 --len 8 --width 640   # 母帶 →
 - main 分支的 conda 環境 `esphome`(2026.3.3)。
 
 ## 已知限制
-- 沒有 I2C 感測器、喇叭、SD 卡;HA 整合要在畫面上填 HA URL / token 才會連(跟實機一樣)。
+- 沒有 I2C 感測器、喇叭、SD 卡;HA 整合用 `--ha`,或在真的 HA 用 ESPHome 整合加入這台電腦的 IP。
 - `--http replay` 放完錄到的回應後會一直給最後一份(飛機靠外插繼續飛);要長片段就錄久一點。
 - 腳本座標是螢幕像素,畫面配置改了就要重量(先用 `shot` 拍下來看);1024x600 要另寫一份。
 - 不加 `--echo` 時回波是當下真實天氣;`--http replay` 不經過合成回波(只重播錄到的)。

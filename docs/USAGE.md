@@ -10,6 +10,38 @@ and using the radar outside Taiwan.
 [English](#english) · [中文](#中文)
 
 ## English
+## Connecting Home Assistant
+
+HA sensors, the CTRL cards and alarm speakers all use the ESPHome connection that Home Assistant opens to the device.
+There is no URL, token or administrator account to enter. Home Assistant **2025.11 or later** is needed.
+
+1. In Home Assistant open **Settings → Devices & services**. The radar is discovered as an **ESPHome** device; add it.
+   If it is not discovered, choose **Add integration → ESPHome** and enter the device's IP address.
+2. On that ESPHome entry open the options (**Configure** / ⚙) and turn on **"Allow the device to perform Home Assistant actions."**
+
+| | Without step 2 | With step 2 |
+|---|---|---|
+| Values of HA sensors and state of CTRL cards you typed into the web UI | yes | yes |
+| Operating devices, alarm speakers | no | yes |
+| Picking from a list on the screen (sensors, devices, speakers, media, TTS engines) | no | yes |
+
+You can change what the device watches or operates at any time, on the screen or in *HA Sensor 1–4*, *Control 1–6*
+and *Alarm Speaker*. Nothing has to be compiled or restarted.
+
+| On the screen | Meaning |
+|---|---|
+| `HA NOT CONNECTED` / `HA OFFLINE` | Home Assistant is not connected to the device: step 1, or Home Assistant is restarting |
+| `NOT ALLOWED` / `NO REPLY - ALLOW ACTIONS IN HA` | step 2 is missing, or Home Assistant is older than 2025.11 |
+| `NO RESPONSE` | Home Assistant did not finish the action within 4 seconds, or it failed there: see the Home Assistant log |
+
+> **Security note:** Home Assistant does not limit which actions a device may perform once step 2 is on. Turn it on only
+> for a device you trust and keep the device on a trusted network. Without a [web password](#web-password-optional), anyone on that
+> network can change its settings or install other firmware.
+>
+> **Coming from v1.6.27 or older:** the *HA URL* and *HA Token* fields are gone. Your sensors, cards and alarms are kept.
+> The firmware no longer uses the old token, but a copy can remain in the device's flash, so delete the token in Home Assistant under
+> **your profile → Security → Long-lived access tokens**.
+
 ## Alarm clock
 
 From v1.6.0 on the S3 boards and v1.6.1-p4 on the P4. Earlier versions have an alarm page with four fixed
@@ -34,7 +66,7 @@ alarms; see [its guide](https://github.com/delphicchen/esp32_flight_radar/blob/v
   **TTS Language**.
 - **Upgrading from v1.5.x:** your four alarms and their speakers move into the list on the first
   boot. The *Alarm 1–4 Speaker* entities disappear from Home Assistant.
-- In Home Assistant, open the device page and enable **"Allow the device to perform Home Assistant actions."** Otherwise the ESP32 cannot command the speaker.
+- Home Assistant speakers need the device to be [connected and allowed to perform actions](#connecting-home-assistant).
 - When an alarm fires, a **SNOOZE 9m / DISMISS** panel appears on screen and the sound keeps
   coming back until you press DISMISS: DEFAULT re-plays every 15 s, MUSIC when the speaker stops,
   VOICE every 60 s.
@@ -50,7 +82,7 @@ alarms; see [its guide](https://github.com/delphicchen/esp32_flight_radar/blob/v
 Spotify or Music Assistant speakers, their library. A radar sweep turns while it loads. Tap a folder
 to open it and a track to pick it; **USE ALL** picks a whole playable folder. Up to 50 items per
 folder are listed (the header says *FIRST 50 OF 120*). What appears depends on the speaker's
-integration. Needs *HA URL* and *HA Token* (see Speaker auto-discovery below).
+integration. Needs [Home Assistant with actions allowed](#connecting-home-assistant).
 
 ### VOICE: a spoken briefing
 
@@ -62,7 +94,7 @@ strip and the engine with **SCAN** next to it (or set *TTS Engine*, e.g. `tts.go
 
 ### LOCAL SPEAKER (boards with onboard audio)
 
-On boards that have an audio codec and a speaker header, the speaker list (SPKR) shows **LOCAL SPEAKER** as an entry. Pick it and the alarm beeps from the board itself — no Home Assistant, no token, no network involved. It is the only entry you get without an HA token, and it always plays the built-in tone (MUSIC and VOICE need a Home Assistant speaker).
+On boards that have an audio codec and a speaker header, the speaker list (SPKR) shows **LOCAL SPEAKER** as an entry. Pick it and the alarm beeps from the board itself — no Home Assistant and no network involved. It is the only entry you get without Home Assistant, and it always plays the built-in tone (MUSIC and VOICE need a Home Assistant speaker).
 
 The beep is a synthesised RTTTL tone (three short 1 kHz chirps per group, ~9 s, repeated every 15 s until DISMISS). To change the melody, edit the `rtttl.play` string in that board's file under `boards/`.
 
@@ -99,23 +131,11 @@ without Home Assistant and plays the built-in tone only. **TEST** under **SOUND*
 
 ### Speaker auto-discovery (SCAN button)
 
-Instead of typing the entity id by hand, an alarm's SPKR strip can list every `media_player` in your Home Assistant. The same setup also enables MUSIC and VOICE. One-time setup:
+Instead of typing the entity id by hand, open an alarm and its **SPKR** strip: it lists every `media_player` in your Home Assistant (press **SCAN** to load the list again). Pick one for this alarm, or **DEF** to use the default speaker, which can also be typed into **Alarm Speaker**. The list, MUSIC and VOICE need [Home Assistant with actions allowed](#connecting-home-assistant).
 
-1. In Home Assistant open your **profile (bottom-left avatar) → Security → Long-lived access tokens → Create token**. Copy it — it is shown only once.
-2. Open the device's web page at `http://flight-radar.local` (or the device page in HA) and paste the token into **HA Token**. **HA URL** can stay empty — it defaults to `http://homeassistant.local:8123`; if the scan later reports `HA UNREACHABLE`, set it to your HA address by IP instead (e.g. `http://192.168.1.10:8123` — mDNS name resolution is unreliable on some networks). Both fields are saved to flash and survive reboots.
-3. Open an alarm and its **SPKR** strip: it **scans automatically** once the token is set (or press **SCAN**). The list shows friendly names; pick one for this alarm, or **DEF** to use the default speaker. The default speaker can also be typed into **Alarm Speaker** by hand.
+**If the alarm screen appears but nothing plays**, check **"Allow the device to perform Home Assistant actions"** ([step 2](#connecting-home-assistant)). With it off, the ESP32 sends the action, Home Assistant drops it, and the alarm screen still comes up. To confirm the alarm fired at all, look for `[I][alarm]: alarm N fired -> media_player.…` in the logs.
 
-**If the alarm screen appears but nothing plays**, check **"Allow the device to perform Home Assistant actions"** on the device page in Home Assistant (step above). With it off, nothing reports an error: the ESP32 sends the action, Home Assistant drops it, and the alarm screen still comes up. To confirm the alarm fired at all, look for `[I][alarm]: alarm N fired -> media_player.…` in the logs.
-
-Troubleshooting: `SET HA URL / TOKEN IN WEB UI` = step 2 not done yet; `TOKEN INVALID` = the token is wrong or was revoked; `HA UNREACHABLE` = wrong HA URL / use the IP; an empty list = HA has no `media_player` entities (add the Google Cast / Sonos / etc. integration first).
-
-> **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the alarm only uses it for read-only queries (speaker list, media library, TTS engines, speaker state).
->
-> From v1.6.20 the web page and Home Assistant only get `********` for **HA Token** and **OpenSky Client Secret**, never the saved value. To change one, type or paste the new value; to remove it, clear the field. Up to v1.6.19 anyone on your LAN could read both from `http://<device>/events`. If people you don't trust use your network, revoke the old token in Home Assistant after updating and create a new one. The web page itself has no password unless you set one: see [Web password](#web-password-optional).
->
-> From v1.6.21 the board only sends the token to the **HA URL** it was saved with. If you change **HA URL**, the **HA Token** field goes blank and the screen asks for it again: paste the token once more, *after* changing the URL. Changing the URL back also works. Up to v1.6.20 anyone on your LAN could point **HA URL** at their own computer and receive the token.
->
-> This does not make the board safe on a network you don't trust: without a password, anyone on it can still change settings or install other firmware.
+An empty list means Home Assistant has no `media_player` entities: add the Google Cast, Sonos or similar integration first.
 
 ## Clock & sensor page
 
@@ -153,11 +173,11 @@ came in v1.4.1 (S3) and v1.4.4-p4 (P4).
     the values as *Indoor Temperature / Humidity / Pressure / CO2*. When several chips measure the
     same thing, SHT/AHT is preferred over BME/BMP, and the SCD4x's own temperature is used only if
     nothing else measures it.
-  - **Home Assistant sensors** need *HA URL* and *HA Token* (see Alarm clock). Tap ⚙ →
+  - **Home Assistant sensors** need the [Home Assistant connection](#connecting-home-assistant). Tap ⚙ →
     **HA SENSORS ...**, pick a category (temperature, humidity, CO2, PM, pressure, power,
     energy, battery, illuminance, other, or all), then a sensor. The list shows numeric sensors
     with a unit, 30 per page. Sensors without a device class are sorted by their unit. Up to 4 HA sensors can be in use; they are
-    stored as *HA Sensor 1–4* in the web UI and refreshed every 15 seconds.
+    stored as *HA Sensor 1–4* in the web UI. Home Assistant sends each change as it happens.
 - **Thresholds and colors:** ⚙ → **ALERT ...** sets a HIGH and a LOW limit (− / +, hold to
   repeat, OFF to clear) and the color for normal, above HIGH and below LOW. Outside the limits
   the value, the curve and the card border change color. Nothing sounds and the screen does not
@@ -165,7 +185,7 @@ came in v1.4.1 (S3) and v1.4.4-p4 (P4).
 
 ## Home Assistant control (CTRL)
 
-From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Token* in the web UI.
+From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs [Home Assistant with actions allowed](#connecting-home-assistant).
 
 - **Switch:** **SENSOR** / **CTRL** / **ALARM** under the time (top-left in large-clock mode), or swipe
   the cards left and right to step through them. Web UI: *Clock Cards*. GRID sets the card count for
@@ -189,9 +209,9 @@ From v1.5.0 on the S3 boards and v1.5.0-p4 on the P4. Needs *HA URL* and *HA Tok
 - Only what the device supports is shown. Sliders send when you let go.
 - The card changes at once and shows `...` until Home Assistant confirms. If the call fails or
   nothing comes back within 4 seconds, the card returns to its old state and shows the error in red.
-- While the CTRL cards are on screen, states are read every 5 seconds.
+- Home Assistant sends state changes as they happen, so the cards follow changes made elsewhere right away.
 - **Something missing or wrong?** The web UI's *Control States* shows what Home Assistant reports
-  for each card, and *Control Last Call* the last command with its HTTP status. Include both in an issue.
+  for each card, and *Control Last Call* the last command with its result. Include both in an issue.
 
 ## Aircraft type silhouettes and specs
 
@@ -492,6 +512,36 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 ```
 
 ## 中文
+## 連接 Home Assistant
+
+HA 感測器、CTRL 卡片、鬧鐘喇叭都走 Home Assistant 連到裝置的那條 ESPHome 連線,不必填網址、權杖,也不需要管理員帳號。
+Home Assistant 要 **2025.11 以上**。
+
+1. 在 Home Assistant 開啟 **設定 → 裝置與服務**,雷達會以 **ESPHome** 裝置出現,把它加進來。
+   沒有自動出現的話,選 **新增整合 → ESPHome**,填裝置的 IP。
+2. 在那個 ESPHome 項目的選項(**設定** / ⚙)打開「**允許此裝置執行 Home Assistant 動作**」。
+
+| | 沒做第 2 步 | 做了第 2 步 |
+|---|---|---|
+| 在網頁上填好的 HA 感測器數值、CTRL 卡片狀態 | 可以 | 可以 |
+| 操作裝置、鬧鐘喇叭 | 不行 | 可以 |
+| 在螢幕上從清單挑選(感測器、裝置、喇叭、媒體、TTS 引擎) | 不行 | 可以 |
+
+要看、要操作哪些實體隨時可以改,在螢幕上選,或改網頁的 *HA Sensor 1–4*、*Control 1–6*、*Alarm Speaker*;
+不必重新編譯,也不必重開機。
+
+| 螢幕顯示 | 意思 |
+|---|---|
+| `HA NOT CONNECTED` / `HA OFFLINE` | Home Assistant 沒連到裝置:還沒做第 1 步,或 HA 正在重開 |
+| `NOT ALLOWED` / `NO REPLY - ALLOW ACTIONS IN HA` | 還沒做第 2 步,或 Home Assistant 比 2025.11 舊 |
+| `NO RESPONSE` | Home Assistant 4 秒內沒做完,或在那邊失敗了:看 Home Assistant 的記錄 |
+
+> **安全性提醒:** 第 2 步打開後,Home Assistant 不限制裝置能執行哪些動作。只對信任的裝置打開,並把它留在信任的網路;
+> 沒有設[網頁密碼](#網頁密碼選用)的話,同一個網路裡的人能改設定或安裝別的韌體。
+>
+> **從 v1.6.27 或更早的版本更新:** *HA URL* 與 *HA Token* 欄位拿掉了,感測器、卡片、鬧鐘的設定都會保留。韌體不再使用舊權杖,
+> 但裝置的 flash 裡可能還留著一份,請到 Home Assistant 的 **個人資料 → 安全性 → 長期存取權杖** 把它刪掉。
+
 ## 鬧鐘
 
 S3 板子從 v1.6.0、P4 從 v1.6.1-p4 起提供。更早的版本是舊版的鬧鐘頁(固定 4 組),說明見
@@ -514,7 +564,7 @@ S3 板子從 v1.6.0、P4 從 v1.6.1-p4 起提供。更早的版本是舊版的�
   **Alarm Sound URL**(mp3)、**TTS Engine**、**TTS Language**。
 - **從 v1.5.x 升級:** 舊的 4 組鬧鐘與各自的喇叭,第一次開機會自動搬進列表;Home Assistant 裡的
   *Alarm 1–4 Speaker* 實體會消失。
-- 在 Home Assistant 的裝置頁開啟「**允許此裝置執行 Home Assistant 動作**」,否則 ESP32 無法命令喇叭。
+- 用 Home Assistant 的喇叭,要先[連接 HA 並允許執行動作](#連接-home-assistant)。
 - 鬧鐘響時,螢幕會出現 **SNOOZE 9m / DISMISS** 面板,聲音會一直回來直到你按下 DISMISS:DEFAULT 每 15 秒重播、
   MUSIC 在喇叭停下時重播、VOICE 每 60 秒播報一次。
 - 貪睡不怕重開機或斷電。如果復電時已經過了時間,對時後會馬上響;過了超過 30 分鐘就取消。
@@ -525,7 +575,7 @@ S3 板子從 v1.6.0、P4 從 v1.6.1-p4 起提供。更早的版本是舊版的�
 SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `media_player.browse_media`):*媒體 → My media*
 裡你自己的檔案、廣播電台,Spotify 或 Music Assistant 的喇叭還有它們的曲庫。載入時掃描線轉圈。點資料夾往下一層、
 點曲目就選定;**USE ALL** 選整個可播放的資料夾。每層最多列 50 筆(標題列會寫 *FIRST 50 OF 120*)。
-看得到什麼取決於喇叭的整合。需要 *HA URL* 與 *HA Token*(見下方「自動搜尋喇叭」)。
+看得到什麼取決於喇叭的整合。需要[連接 Home Assistant 並允許執行動作](#連接-home-assistant)。
 
 ### VOICE:語音播報
 
@@ -536,7 +586,7 @@ SOUND 欄的 **SCAN** 瀏覽這組喇叭能播的內容(Home Assistant 的 `medi
 
 ### LOCAL SPEAKER(板載喇叭的板子)
 
-板子上有音訊 codec 與喇叭座時,喇叭清單(SPKR)會多出 **LOCAL SPEAKER** 這一項。選它,鬧鐘就由板子自己發聲——不經 Home Assistant、不用權杖、不用網路。沒填 HA Token 時,清單裡也只有這一項;它一律播內建提示音(MUSIC 與 VOICE 要用 Home Assistant 的喇叭)。
+板子上有音訊 codec 與喇叭座時,喇叭清單(SPKR)會多出 **LOCAL SPEAKER** 這一項。選它,鬧鐘就由板子自己發聲——不經 Home Assistant、不用網路。沒連 Home Assistant 時,清單裡也只有這一項;它一律播內建提示音(MUSIC 與 VOICE 要用 Home Assistant 的喇叭)。
 
 聲音是 RTTTL 合成音(每組三聲約 1 kHz 短鳴,約 9 秒,每 15 秒重播直到 DISMISS)。想換旋律直接改該板子 `boards/` 檔案裡的 `rtttl.play` 字串。
 
@@ -571,23 +621,11 @@ Panda Touch 沒有音訊硬體,但它的 USB-A 孔可以接 **USB 音效卡**。
 
 ### 自動搜尋喇叭(SCAN 鈕)
 
-不必手打 entity id,鬧鐘的 SPKR 欄可以直接列出 HA 裡所有的 `media_player`;MUSIC 與 VOICE 也靠同一組設定。一次性設定:
+不必手打 entity id:打開一組鬧鐘的 **SPKR** 欄,就會列出 HA 裡所有的 `media_player`(按 **SCAN** 重新載入)。挑一個給這組用,或選 **DEF** 用預設喇叭;預設喇叭也可以手動填進 **Alarm Speaker**。清單、MUSIC、VOICE 都需要[連接 Home Assistant 並允許執行動作](#連接-home-assistant)。
 
-1. 在 Home Assistant 開啟**個人資料(左下角頭像)→ 安全性 → 長期存取權杖 → 建立權杖**,複製起來——它只會顯示這一次。
-2. 開啟裝置網頁 `http://flight-radar.local`(或 HA 的裝置頁),把權杖貼進 **HA Token**。**HA URL** 可以留空——預設 `http://homeassistant.local:8123`;若之後掃描顯示 `HA UNREACHABLE`,請改填 HA 的 IP(如 `http://192.168.1.10:8123`,mDNS 名稱解析在部分網路不可靠)。兩個欄位都會存進 flash,重開機不會消失。
-3. 打開一組鬧鐘的 **SPKR** 欄——權杖填好後**會自動掃描**(也可按 **SCAN**)。清單列出友善名稱,挑一個給這組用,或選 **DEF** 用預設喇叭。預設喇叭也可以手動填進 **Alarm Speaker**。
+**如果鬧鐘畫面有跳出來、卻沒有聲音**,請檢查「**允許此裝置執行 Home Assistant 動作**」([第 2 步](#連接-home-assistant))。這個開關關著的時候,ESP32 送出動作、Home Assistant 丟棄,鬧鐘畫面照樣跳出來。要確認鬧鐘到底有沒有觸發,看 log 裡有沒有 `[I][alarm]: alarm N fired -> media_player.…`。
 
-**如果鬧鐘畫面有跳出來、卻沒有聲音**,請檢查 Home Assistant 裝置頁的「**允許此裝置執行 Home Assistant 動作**」(見前面步驟)。這個開關關著的時候三邊都不會報錯:ESP32 送出動作、Home Assistant 靜默丟棄,鬧鐘畫面照樣跳出來。要確認鬧鐘到底有沒有觸發,看 log 裡有沒有 `[I][alarm]: alarm N fired -> media_player.…`。
-
-疑難排解:`SET HA URL / TOKEN IN WEB UI` = 還沒做第 2 步;`TOKEN INVALID` = 權杖錯誤或已撤銷;`HA UNREACHABLE` = HA URL 不對,改用 IP;清單是空的 = HA 裡沒有任何 `media_player` 實體(先新增 Google Cast / Sonos 等整合)。
-
-> **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;鬧鐘只會用它做唯讀的查詢(喇叭清單、媒體庫、TTS 引擎、喇叭狀態)。
->
-> 從 v1.6.20 起,網頁和 Home Assistant 只會拿到 **HA Token** 與 **OpenSky Client Secret** 的 `********`,拿不到已存的內容。要換就直接輸入或貼上新值,要刪除就把欄位清空。v1.6.19 以前,同一區網上的任何人都能從 `http://<裝置>/events` 讀到這兩項;如果你的網路有不信任的人在用,更新後請到 Home Assistant 撤銷舊權杖、另建一個。網頁本身預設沒有密碼,可以自己設,見[網頁密碼](#網頁密碼選用)。
->
-> 從 v1.6.21 起,權杖只會送到儲存它時的那個 **HA URL**。改了 **HA URL** 之後,**HA Token** 欄位會變成空白,畫面也會要你重新設定:請在改完網址**之後**再貼一次權杖。把網址改回原本的也可以。v1.6.20 以前,同一區網上的任何人都能把 **HA URL** 改成自己的電腦,收到你的權杖。
->
-> 這不代表可以放在不信任的網路上:沒有設網頁密碼的話,同一個網路裡的人仍然能改設定或安裝別的韌體。
+清單是空的 = HA 裡沒有任何 `media_player` 實體,先新增 Google Cast / Sonos 等整合。
 
 ## 時鐘/感測器頁
 
@@ -617,17 +655,17 @@ S3 板子從 v1.4.0、P4 從 v1.4.3-p4 起提供;大時鐘與室外氣壓是 v1.
     所以不能用 AHT20。網頁介面的 *I2C Sensors* 顯示偵測結果(例:`SHT4x@44 BME280@76`),數值在
     *Indoor Temperature / Humidity / Pressure / CO2*。同一種量有多顆晶片時,SHT/AHT 優先於
     BME/BMP;SCD4x 自己量的溫濕度只在沒有其他來源時才用。
-  - **Home Assistant 感測器**需要填 *HA URL* 和 *HA Token*(見「鬧鐘」)。點 ⚙ → **HA SENSORS ...**,
+  - **Home Assistant 感測器**需要[連接 Home Assistant](#連接-home-assistant)。點 ⚙ → **HA SENSORS ...**,
     先選類別(溫度、濕度、CO2、PM、氣壓、功率、電能、電量、照度、其他或全部),再選感測器。
     清單列出有單位的數值感測器,每頁 30 筆;沒有 device class 的依單位分類。最多同時用 4 個,存在網頁介面的
-    *HA Sensor 1–4*,每 15 秒更新一次。
+    *HA Sensor 1–4*,數值一有變化 Home Assistant 就會送過來。
 - **門檻與顏色:** ⚙ → **ALERT ...** 設定上限 HIGH 和下限 LOW(− / +,按住連續調,OFF 取消),
   以及正常、超過上限、低於下限各自的顏色。超出範圍時,數值、曲線和卡片外框會換色,不會發聲也不會
   亮屏。設定跟著數值走,不跟著格子。CO2 預設上限 1200、紅色。
 
 ## Home Assistant 裝置控制(CTRL)
 
-S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA URL* 與 *HA Token*。
+S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要[連接 Home Assistant 並允許執行動作](#連接-home-assistant)。
 
 - **切換:** 時間下方的 **SENSOR** / **CTRL** / **ALARM**(大時鐘模式在左上角),或把卡片區左右滑動
   依序切換。網頁介面是 *Clock Cards*。SENSOR 與 CTRL 共用 GRID 格數(ALARM 是列表,見「[鬧鐘](#鬧鐘)」)。
@@ -649,9 +687,9 @@ S3 板子從 v1.5.0、P4 從 v1.5.0-p4 起提供。需要在網頁介面填 *HA 
 
 - 只顯示裝置支援的功能。滑桿放開才送出。
 - 卡片會立刻變化並標 `...`,等 Home Assistant 確認;呼叫失敗或 4 秒沒回應,卡片恢復原狀並以紅字顯示錯誤。
-- CTRL 卡片顯示中,每 5 秒讀一次狀態。
+- 狀態一有變化 Home Assistant 就會送過來,在別處操作時卡片也會馬上跟著變。
 - **功能沒出現或不對?** 網頁介面的 *Control States* 是 Home Assistant 回報的各卡片原始屬性,
-  *Control Last Call* 是最後一次指令與 HTTP 狀態碼。開 issue 時請附上這兩項。
+  *Control Last Call* 是最後一次指令與結果。開 issue 時請附上這兩項。
 
 ## 機型輪廓與規格
 

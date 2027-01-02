@@ -2,8 +2,6 @@
 #   tools/sim.sh --headless --ha --fresh --script sim/demo/khh_clock.txt
 #   → sim/out/khh-large-clock.mkv(轉檔見 PLAN_SIM.md 的 README 素材)
 # 只用到假 HA(tools/sim_ha.py),不需要航班與地圖。座標是大時鐘模式的卡片位置。
-0 set HA URL = http://127.0.0.1:8123
-0 set HA Token = sim-demo
 0 set Control 1 = light.living_room
 0 set Control 2 = climate.bedroom_ac
 0 set Control 3 = cover.living_room_curtain
