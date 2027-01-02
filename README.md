@@ -105,7 +105,9 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 1. Join the **`Radar-Setup`** hotspot (password `12345678`) and pick your Wi-Fi.
 2. Tap the coordinates line to set your latitude, longitude and range. Aircraft appear within a minute.
-3. For Home Assistant sensors, controls or alarm speakers, enter *HA URL* and *HA Token* in the device's web UI.
+3. For Home Assistant sensors, controls or alarm speakers, add the device to Home Assistant (ESPHome integration) and
+   turn on **"Allow the device to perform Home Assistant actions"** for it. No URL or token is needed; see
+   [Connecting Home Assistant](docs/USAGE.md#connecting-home-assistant).
 
 **More:** [Usage guide](docs/USAGE.md) · [Boards & internals](docs/BOARDS.md) · [Changelog](CHANGELOG.md)
 
@@ -144,7 +146,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 1. 連上 **`Radar-Setup`** 熱點(密碼 `12345678`)並選擇你的 Wi-Fi。
 2. 點座標列設定經緯度與範圍,一分鐘內就會出現航班。
-3. 要用 Home Assistant 感測器、裝置控制或鬧鐘喇叭,在裝置網頁填入 *HA URL* 與 *HA Token*。
+3. 要用 Home Assistant 感測器、裝置控制或鬧鐘喇叭,把裝置加進 Home Assistant(ESPHome 整合),並打開它的
+   「**允許此裝置執行 Home Assistant 動作**」。不需要網址或權杖,見[連接 Home Assistant](docs/USAGE.md#連接-home-assistant)。
 
 **更多:** [使用說明](docs/USAGE.md) · [板子與內部細節](docs/BOARDS.md) · [更新紀錄](CHANGELOG.md)
 
@@ -183,7 +186,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 
 1. 连上 **`Radar-Setup`** 热点(密码 `12345678`)并选择你的 Wi-Fi。
 2. 点坐标列设置经纬度与范围,一分钟内就会出现航班。
-3. 要用 Home Assistant 传感器、设备控制或闹钟音箱,在设备网页填入 *HA URL* 与 *HA Token*。
+3. 要用 Home Assistant 传感器、设备控制或闹钟音箱,把设备加进 Home Assistant(ESPHome 集成),并打开它的
+   “**允许此设备执行 Home Assistant 操作**”。不需要网址或令牌,见[连接 Home Assistant](docs/USAGE.md#連接-home-assistant)(繁体中文)。
 
 **更多:** [使用指南](docs/USAGE.md) · [板子与内部细节](docs/BOARDS.md) · [更新记录](CHANGELOG.md)
 

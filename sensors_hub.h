@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "esp_heap_caps.h"
+#include "ha_link.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
 #include "esphome/core/time.h"
@@ -252,7 +253,7 @@ inline int g_W = 800, g_H = 480;
 inline void (*g_on_pick)(int slot, int val) = nullptr;
 inline lv_obj_t *g_page = nullptr, *g_pick = nullptr;
 inline const lv_font_t *g_f_name = nullptr;
-// HA 感測器挑選:按「HA SENSORS」→ yaml 發背景請求 → 結果回來呼叫 show_ha_list()
+// HA 感測器挑選:按「HA SENSORS」→ yaml 向 HA 要清單 → 結果回來呼叫 show_ha_list()
 struct HaEnt { std::string id, name, unit, state, dc; };   // dc = device_class(清單才有)
 inline std::string g_ha_raw;                      // 清單原文(大於 16KB 時在 PSRAM)
 inline std::vector<uint32_t> g_ha_off;            // 每一筆在 g_ha_raw 的起點
@@ -261,7 +262,7 @@ inline std::vector<uint8_t> g_ha_catv;            // 每一筆的類別
 inline std::vector<uint16_t> g_ha_idx;            // 目前類別篩出的筆(g_ha_off 的索引)
 inline int g_ha_cat = -1;                         // 目前類別,-1 = ALL
 static const int HA_PAGE = 30;
-inline bool g_ha_enabled = false;                 // 有填 HA token 才顯示 HA SENSORS 鈕
+inline bool g_ha_enabled = false;                 // HA 連著才顯示 HA SENSORS 鈕
 inline int g_ha_pick_slot = -1;                   // 正在挑 HA 感測器的那一格(-1 = 沒在挑)
 inline void (*g_on_ha_list_req)() = nullptr;      // yaml:發出清單請求
 inline void (*g_on_ha_pick)(int slot, const HaEnt &e) = nullptr;   // yaml:寫入 HA 1~4 並指定該格
@@ -703,8 +704,7 @@ inline void show_ha_list(const std::string &raw, int status) {
     lv_obj_set_style_text_font(l, g_f_name, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(0xFF7800), 0);
     lv_obj_set_pos(l, 0, y);
-    if (status == 401) snprintf(b, sizeof(b), "HA TOKEN REJECTED (401)");
-    else if (status != 200) snprintf(b, sizeof(b), "HA NOT REACHABLE (%d)", status);
+    if (status != 200) snprintf(b, sizeof(b), "%s", halink::status_text(status));
     else snprintf(b, sizeof(b), "NO NUMERIC SENSORS");
     lv_label_set_text(l, b);
     g_ha_pick_slot = -1;

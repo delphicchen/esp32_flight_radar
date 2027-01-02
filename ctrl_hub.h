@@ -3,12 +3,11 @@
 // 格子位置由 shub::layout_ctrl() 算好後交給 ctrl::place();卡片全部在 C++ 建立,
 // 字型、縮放 S()、選單外框沿用 sensors_hub.h。兩個分支共用(LVGL 8 / 9)。
 //
-// 第 i 格固定對應網頁的 *Control 1..6*(text,存 entity_id;可寫成「entity_id|短名稱」)。網路一律走 radar_bg 背景 task:
-// 清單 = Job 11,狀態 = Job 12(頁面顯示中每 5 秒);結果由主迴圈交給 show_list() / apply()。
-// 操作 = Job 13(服務呼叫):act() 先改畫面(樂觀更新)、排進 g_pend,tick() 到時間才送(− / + 去抖動),
-// 結果回來 call_done():成功 → 0.7 秒後回讀確認;失敗或送出後 4 秒沒回應 → 恢復原狀並在卡片上顯示錯誤。
-// Job 12 走 HA 專用的背景 task(radar_bg::ha_queue),Job 13 走兩條並行的控制通道(radar_bg::ctl_queue),
-// 都不跟航班、回波、底圖的下載排隊。同一格一次只送一個指令(inflight),上一個回來才送下一個。
+// 第 i 格固定對應網頁的 *Control 1..6*(text,存 entity_id;可寫成「entity_id|短名稱」)。
+// 跟 Home Assistant 的往來都在 ha_link.h(原生 API):狀態由 HA 推過來 → apply();清單 → show_list()。
+// 操作 = Home Assistant 動作:act() 先改畫面(樂觀更新)、排進 g_pend,tick() 到時間才送(− / + 去抖動),
+// 結果回來 call_done():成功 → 0.7 秒後套用 HA 目前的狀態;失敗或送出後 4 秒沒回應 → 恢復原狀並在卡片上顯示錯誤。
+// 同一格一次只送一個指令(inflight),上一個回來才送下一個;不同格的指令同時送。
 #include "sensors_hub.h"
 
 namespace ctrl {
@@ -25,7 +24,7 @@ inline Dom dom_of(const std::string &id) {
   return D_NONE;
 }
 
-// 一個實體目前的狀態(Job 12 的一行);數值沒有就是 NAN
+// 一個實體目前的狀態(halink::ctl_line 的一行);數值沒有就是 NAN
 struct Ent {
   std::string id, name, state, modes, cmodes;   // modes = hvac_modes,cmodes = supported_color_modes
   Dom dom = D_NONE;
@@ -57,11 +56,11 @@ inline bool g_built = false;
 inline int g_n = 0;                          // 目前排出的格數
 inline const lv_font_t *g_f_val = nullptr, *g_f_mid = nullptr, *g_f_tiny = nullptr;
 
-inline bool g_ha_ok = false;                                 // 有 HA URL / token
+inline bool g_ha_ok = false;                                 // HA 連著(原生 API)
 inline void (*g_on_pick)(int slot, const std::string &id) = nullptr;   // yaml:寫 Control N(空字串 = 移除)
 inline void (*g_on_list_req)() = nullptr;                    // yaml:發清單請求
-inline void (*g_on_poll)() = nullptr;                        // yaml:立刻抓一次狀態
-inline uint32_t (*g_started)(int src) = nullptr;             // yaml:這個呼叫開始送的 millis(),0 = 還在排隊
+inline void (*g_on_poll)() = nullptr;                        // yaml:套用 HA 目前的狀態
+inline bool (*g_delivered)() = nullptr;                      // yaml:HA 確定有收下我們的動作(權限有開)
 
 // AUTO 格數 = 最後一個有設定的格 + 1,再多留一格「+ ADD」(最多 6)
 inline void recount() {
@@ -70,24 +69,6 @@ inline void recount() {
   int n = last + 2;
   shub::g_ctl_n = n > shub::SLOT_MAX ? shub::SLOT_MAX : n;
   shub::g_ctl_shown = -1;
-}
-
-// 逗號分隔的已設定 entity_id(給 Job 12)
-inline std::string ids_csv() {
-  std::string s;
-  for (auto &e : g_ent) {
-    if (e.id.empty()) continue;
-    if (!s.empty()) s += ",";
-    s += e.id;
-  }
-  return s;
-}
-
-// entity_id 合法字元(模板裡直接用單引號包,不能放進引號或跳脫字元)
-inline bool id_ok(const std::string &id) {
-  if (id.empty() || id.find('.') == std::string::npos) return false;
-  for (char c : id) if (!(isalnum((unsigned char) c) || c == '_' || c == '.')) return false;
-  return true;
 }
 
 // ---------------- 功能旗標(HA supported_features)----------------
@@ -103,27 +84,30 @@ inline bool cov_close(const Ent &e) { return !e.feat || (e.feat & 2); }   // CLO
 inline bool cov_pos(const Ent &e) { return (e.feat & 4) || (!e.feat && !std::isnan(e.pos)); }   // SET_POSITION
 inline bool cov_stop(const Ent &e) { return !e.feat || (e.feat & 8); }    // STOP
 
-// ---------------- 操作(Job 13)----------------
+// ---------------- 操作(Home Assistant 動作)----------------
+using Args = std::vector<std::pair<std::string, std::string>>;   // 動作的 data;值都用字串,HA 會轉型
 struct Pend {
   bool active = false;     // 有操作還沒確認(期間狀態輪詢不覆寫這格)
-  bool inflight = false;   // 已送出、HA 還沒回(兩條控制通道並行,同一格要等它回來才送下一個,順序才不會反)
+  bool inflight = false;   // 已送出、HA 還沒回(同一格要等它回來才送下一個,順序才不會反)
   Ent snap;                // 操作前的狀態,失敗時還原
-  std::string path, body;  // 最新一次要送的服務與 JSON
+  std::string action;      // 最新一次要送的動作,如 light.turn_on
+  Args args;
   uint32_t seq = 0, sent_seq = 0, due = 0, sent_ms = 0;
+  std::string sent_txt;    // 送出去的內容(Control Last Call)
 };
 inline Pend g_pend[shub::SLOT_MAX];
 inline uint32_t g_poll_due = 0;   // 操作成功後回讀狀態的時間(0 = 沒排)
-// yaml:把呼叫排進背景 task(插隊);佇列滿回 false,tick() 下一輪重送
-inline bool (*g_send)(int src, const std::string &path, const std::string &body) = nullptr;
+// yaml:送出動作;送不出去(HA 沒連)回 false,tick() 下一輪重送
+inline bool (*g_send)(int src, const std::string &action, const Args &args) = nullptr;
 
 inline void render(int i);
 
 // 排一個操作:delay_ms 內再來一次只送最後一次(− / + 連按、滑桿)。呼叫端接著改 g_ent 做樂觀更新。
-inline void act(int slot, const char *path, const std::string &body, uint32_t delay_ms = 0) {
+inline void act(int slot, const std::string &action, const Args &args, uint32_t delay_ms = 0) {
   Pend &p = g_pend[slot];
   if (!p.active) { p.snap = g_ent[slot]; p.active = true; }
-  p.path = path;
-  p.body = body;
+  p.action = action;
+  p.args = args;
   p.seq++;
   p.due = millis() + delay_ms;
   g_ent[slot].err.clear();
@@ -136,22 +120,28 @@ inline void rollback(int slot, const char *why) {
   g_ent[slot].err = why;
   g_ent[slot].err_ms = millis();
   p.active = false;
+  g_poll_due = millis() | 1;   // 操作期間 HA 推來的變化沒有套用,補上
   render(slot);
 }
 
-// 背景 task 回報(主迴圈呼叫):src = 格號*1000 + 序號
+// HA 回報(主迴圈呼叫):src = 格號*1000 + 序號
 inline std::string g_call_dbg;   // 給網頁 Control Last Call 看
-inline void call_done(int src, int status) {
+inline void call_done(int src, bool ok, const std::string &err) {
   int slot = src / 1000;
   if (slot < 0 || slot >= shub::SLOT_MAX) return;
   Pend &p = g_pend[slot];
+  const bool mine = p.inflight && (uint32_t) (src % 1000) == p.sent_seq % 1000;   // 10 秒後才回來的舊指令不算
+  if (!mine) return;
   p.inflight = false;
-  g_call_dbg = p.path + " " + p.body + " -> HTTP " + std::to_string(status);
+  g_call_dbg = p.sent_txt + " -> " + (ok ? "OK" : err);
+  if (g_call_dbg.size() > 250) {   // HA 的狀態最長 255 字元;不切在 UTF-8 字的中間
+    size_t n = 250;
+    while (n > 0 && ((unsigned char) g_call_dbg[n] & 0xC0) == 0x80) n--;
+    g_call_dbg.resize(n);
+  }
   if (!p.active) return;
-  if (status != 200 && status != 201) {
-    char b[24];
-    snprintf(b, sizeof(b), status == 401 ? "TOKEN REJECTED" : "FAILED (%d)", status);
-    rollback(slot, b);
+  if (!ok) {
+    rollback(slot, "FAILED");   // 完整的錯誤訊息在 Control Last Call
     return;
   }
   if ((uint32_t) (src % 1000) != p.seq % 1000) return;   // 之後還有更新的操作,等它
@@ -166,24 +156,25 @@ inline void tick() {
   for (int i = 0; i < shub::SLOT_MAX; i++) {
     Pend &p = g_pend[i];
     if (p.active && p.sent_seq != p.seq && (int32_t) (now - p.due) >= 0) {
-      // 這格上一個指令還在 HA 那邊跑(HA 最多 10 秒一定會回):等它回來再送
+      // 這格上一個指令還在 HA 那邊跑:等它回來再送,最多等 10 秒
       const bool busy = p.inflight && now - p.sent_ms < 10000;
-      if (!busy && g_send && g_send(i * 1000 + (int) (p.seq % 1000), p.path, p.body)) {
+      if (!busy && g_send && g_send(i * 1000 + (int) (p.seq % 1000), p.action, p.args)) {
+        p.sent_txt = p.action;
+        for (auto &a : p.args) p.sent_txt += " " + a.first + "=" + a.second;
         p.sent_seq = p.seq;
         p.sent_ms = now;
         p.inflight = true;
       } else if (now - p.due > 4000) {
-        rollback(i, busy ? "NO RESPONSE" : "NOT SENT");   // 上一個卡住 / 沒網路 / 沒 token / 佇列一直滿
+        rollback(i, busy ? "NO RESPONSE" : "NOT SENT");   // 上一個卡住 / HA 沒連
       }
-    } else if (p.active && p.sent_seq == p.seq) {
-      // 逾時從背景真的開始送算起(HA 慢或連不上);還在排隊的話最多等 8 秒
-      const uint32_t t0 = g_started ? g_started(i * 1000 + (int) (p.seq % 1000)) : 0;
-      if (t0 && now - t0 > 4000 && g_ent[i].dom == D_AUTO) {
+    } else if (p.active && p.sent_seq == p.seq && now - p.sent_ms > 4000) {
+      if (g_ent[i].dom == D_AUTO && g_delivered && g_delivered()) {
         p.active = false;                // HA 等自動化整個跑完才回應,4 秒沒回是常態:已送達,不算失敗
-        g_poll_due = now;
+        g_poll_due = now | 1;
         render(i);
-      } else if (t0 ? now - t0 > 4000 : now - p.sent_ms > 8000) {
-        rollback(i, "NO RESPONSE");
+      } else {
+        // NOT ALLOWED = 沒開「允許裝置執行 Home Assistant 動作」(連不做事的 ping 都沒回)
+        rollback(i, g_delivered && !g_delivered() ? "NOT ALLOWED" : "NO RESPONSE");
       }
     }
     Ent &e = g_ent[i];
@@ -196,10 +187,10 @@ inline void tick() {
   }
 }
 
-inline std::string body_id(const Ent &e, const char *extra = nullptr) {
-  std::string b = "{\"entity_id\":\"" + e.id + "\"";
-  if (extra) { b += ","; b += extra; }
-  return b + "}";
+inline Args args_of(const Ent &e, const char *key = nullptr, const std::string &val = "") {
+  Args a{{"entity_id", e.id}};
+  if (key) a.push_back({key, val});
+  return a;
 }
 
 // 這張卡片要不要滑桿(功能支援、有狀態、空調要在有設定溫度的模式)
@@ -310,7 +301,7 @@ inline void render(int i) {
     place_buttons(i, 0);
     lv_obj_add_flag(t.sl, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(t.add, LV_OBJ_FLAG_HIDDEN);
-    shub::set_text(t.add, g_ha_ok ? "+ ADD" : "SET HA URL / TOKEN");
+    shub::set_text(t.add, g_ha_ok ? "+ ADD" : "HA NOT CONNECTED");
     if (t.c_box != 0x1E4A32) { lv_obj_set_style_border_color(t.box, lv_color_hex(0x1E4A32), 0); t.c_box = 0x1E4A32; }
     return;
   }
@@ -323,44 +314,45 @@ inline void render(int i) {
   b[0] = 0;
   bool on = false, na = !e.valid || e.state == "unavailable" || e.state == "unknown";
   char st[32];
-  upper_state(e.valid ? e.state : std::string(g_ha_ok ? "..." : "SET HA TOKEN"), st, sizeof(st));
+  upper_state(e.valid ? e.state : std::string(g_ha_ok ? "..." : "HA OFFLINE"), st, sizeof(st));
+  // na(HA 斷線、unavailable)時 e 裡還留著上一次的值:不要畫出來,會跟 HA OFFLINE 疊在一起
   switch (e.dom) {
     case D_LIGHT:
-      on = e.state == "on";
+      on = !na && e.state == "on";
       if (on && !std::isnan(e.bri)) { snprintf(b, sizeof(b), "%.0f", e.bri); strcpy(u, "%"); }
       if (on && !e.effect.empty()) snprintf(sub, sizeof(sub), "%s", e.effect.c_str());   // 目前模式優先
       else if (on && !std::isnan(e.ct)) snprintf(sub, sizeof(sub), "%.0fK", e.ct);
       break;
     case D_COVER:
-      on = e.state == "open" || e.state == "opening";
+      on = !na && (e.state == "open" || e.state == "opening");
       // 下方是按鈕:位置 % 接在狀態後面(同一行)
-      if (!std::isnan(e.pos)) {
+      if (!na && !std::isnan(e.pos)) {
         size_t L = strlen(st);
         snprintf(st + L, sizeof(st) - L, "  %.0f%%", e.pos);
       }
       break;
     case D_CLIMATE: {
-      on = !e.state.empty() && e.state != "off";
+      on = !na && !e.state.empty() && e.state != "off";
       bool half = !std::isnan(e.tstep) && e.tstep < 1.0f;
       // 下方是模式按鈕:設定溫度併在狀態那一行。字型沒有 ° 字形,單位照感測卡片寫 C / F
-      if (!std::isnan(e.tgt_t)) {
+      if (!na && !std::isnan(e.tgt_t)) {
         size_t L = strlen(st);
         snprintf(st + L, sizeof(st) - L, half ? "  %.1f%s" : "  %.0f%s", e.tgt_t, shub::imperial_now ? "F" : "C");
       }
-      if (!std::isnan(e.cur_t)) snprintf(sub, sizeof(sub), "NOW %.1f", e.cur_t);
+      if (!na && !std::isnan(e.cur_t)) snprintf(sub, sizeof(sub), "NOW %.1f", e.cur_t);
       break;
     }
     case D_FAN:
-      on = e.state == "on";
+      on = !na && e.state == "on";
       if (on && !std::isnan(e.pct)) { snprintf(b, sizeof(b), "%.0f", e.pct); strcpy(u, "%"); }
-      if (e.osc == 1) strcpy(sub, "OSC");
+      if (!na && e.osc == 1) strcpy(sub, "OSC");
       break;
     case D_SWITCH:
-      on = e.state == "on";
+      on = !na && e.state == "on";
       break;
     case D_SCRIPT:
     case D_AUTO:         // 自動化的 on / off 是「有沒有啟用」,不是正在執行
-      on = e.dom == D_SCRIPT && e.state == "on";
+      on = !na && e.dom == D_SCRIPT && e.state == "on";
       if (!na) snprintf(st, sizeof(st), "%s", on ? "RUNNING" : e.run_ms ? "SENT" : "TAP TO RUN");
       if (!e.err.empty()) st[0] = 0;   // 錯誤訊息在同一行右邊,窄卡片會疊在一起
       break;
@@ -428,7 +420,7 @@ inline void render(int i) {
   if (t.c_box != cb) { lv_obj_set_style_border_color(t.box, lv_color_hex(cb), 0); t.c_box = cb; }
 }
 
-// ---------------- 狀態(Job 12)----------------
+// ---------------- 狀態(halink::ctl_line)----------------
 inline float fnum(const std::string &s) {
   if (s.empty()) return NAN;
   char *end = nullptr;
@@ -482,7 +474,7 @@ inline void apply(const std::string &raw) {
       x.pct = fnum(f[11]);
       x.pstep = fnum(f[12]);
       x.osc = f[13] == "True" ? 1 : f[13] == "False" ? 0 : -1;
-      // 新版 HA 的 supported_features 是 IntFlag,模板的 join 會輸出成 "1,2,4,8":全部 OR 起來
+      // 一個數字;也收 "1,2,4,8" 這種寫法(全部 OR 起來)
       x.feat = 0;
       for (size_t q = 0; q < f[14].size();) {
         char *end = nullptr;
@@ -502,7 +494,7 @@ inline void apply(const std::string &raw) {
   }
 }
 
-// HA token 能不能用變了(填好、清掉、或網址改了被停用):卡片跟著換提示,停用時不留舊狀態
+// HA 連上 / 斷線:卡片跟著換提示,斷線時不留舊狀態
 inline void set_ha(bool ok) {
   if (ok == g_ha_ok) return;
   g_ha_ok = ok;
@@ -523,7 +515,7 @@ inline void set_ent(int slot, const std::string &id) {
   const size_t bar = id.find('|');
   const std::string eid = trim(id.substr(0, bar));
   std::string label = bar == std::string::npos ? std::string() : trim(id.substr(bar + 1));
-  std::string nid = id_ok(eid) && dom_of(eid) != D_NONE ? eid : std::string();
+  std::string nid = halink::ent_ok(eid) && dom_of(eid) != D_NONE ? eid : std::string();
   if (nid.empty()) label.clear();
   if (e.id == nid) {
     if (e.label == label) return;
@@ -651,7 +643,7 @@ inline void msg(const char *title, const char *text, uint32_t col) {
 inline void open_slot(int slot) {
   if (millis() - shub::g_gesture_ms < 600) return;   // 剛滑完的那次放開不算點
   if (!g_ha_ok) {
-    msg("HOME ASSISTANT", "SET HA URL AND HA TOKEN\nIN THE WEB UI FIRST", 0xFF7800);
+    msg("HOME ASSISTANT", "NOT CONNECTED\nADD THIS DEVICE IN HA (ESPHOME)", 0xFF7800);
     return;
   }
   g_pick_slot = slot;
@@ -674,8 +666,7 @@ inline void show_list(const std::string &raw, int status) {
   }
   if (status != 200 || g_list_off.empty()) {
     char b[64];
-    if (status == 401) snprintf(b, sizeof(b), "HA TOKEN REJECTED (401)");
-    else if (status != 200) snprintf(b, sizeof(b), "HA NOT REACHABLE (%d)", status);
+    if (status != 200) snprintf(b, sizeof(b), "%s", halink::status_text(status));
     else snprintf(b, sizeof(b), "NO DEVICES FOUND");
     msg("HOME ASSISTANT", b, 0xFF7800);
     g_pick_slot = -1;
@@ -695,11 +686,11 @@ inline void tap(int i) {
   if (!e.valid || e.state == "unavailable") return;
   if (e.dom == D_SCRIPT || e.dom == D_AUTO) {
     if (g_pend[i].active) return;       // 上一次還沒確認:不要連點就跑兩次
-    act(i, e.dom == D_SCRIPT ? "script/turn_on" : "automation/trigger", body_id(e));
+    act(i, e.dom == D_SCRIPT ? "script.turn_on" : "automation.trigger", args_of(e));
     e.run_ms = millis() | 1;
     render(i);
   } else if (e.dom == D_LIGHT || e.dom == D_FAN || e.dom == D_SWITCH) {
-    act(i, e.dom == D_LIGHT ? "light/toggle" : e.dom == D_FAN ? "fan/toggle" : "switch/toggle", body_id(e));
+    act(i, e.dom == D_LIGHT ? "light.toggle" : e.dom == D_FAN ? "fan.toggle" : "switch.toggle", args_of(e));
     e.state = e.state == "on" ? "off" : "on";
     if (e.state == "on" && std::isnan(e.bri)) e.bri = e.bri_on;   // HA 開燈沿用上次亮度,滑桿先畫上去
     render(i);
@@ -711,18 +702,14 @@ inline void press(int i, int k) {
   if (just_swiped()) return;
   Ent &e = g_ent[i];
   if (!e.valid) return;
-  char x[48];
   const std::string &cmd = g_tile[i].bcmd[k];
   if (e.dom == D_COVER) {
-    std::string path = "cover/" + cmd;
-    act(i, path.c_str(), body_id(e));
+    act(i, "cover." + cmd, args_of(e));
     if (cmd == "open_cover") e.state = "opening";
     else if (cmd == "close_cover") e.state = "closing";
   } else if (e.dom == D_CLIMATE) {
-    if (cmd == e.state || cmd.size() > 24) return;
-    for (char c : cmd) if (!(isalnum((unsigned char) c) || c == '_')) return;   // 放進 JSON 字串
-    snprintf(x, sizeof(x), "\"hvac_mode\":\"%s\"", cmd.c_str());
-    act(i, "climate/set_hvac_mode", body_id(e, x));
+    if (cmd == e.state) return;
+    act(i, "climate.set_hvac_mode", args_of(e, "hvac_mode", cmd));
     e.state = cmd;
   } else {
     return;
@@ -758,36 +745,33 @@ inline void slide_preview(int i, int32_t v) {
 
 inline void slide_send(int i, int32_t v) {
   Ent &e = g_ent[i];
-  char x[48];
+  char x[16];
   if (e.dom == D_CLIMATE) {
     float lo, hi, step;
     clim_range(e, lo, hi, step);
     float tv = roundf(v / 10.0f / step) * step;   // 對齊 HA 的步進(例如 0.5)
     tv = tv < lo ? lo : tv > hi ? hi : tv;
-    snprintf(x, sizeof(x), "\"temperature\":%.1f", tv);
-    act(i, "climate/set_temperature", body_id(e, x));
+    snprintf(x, sizeof(x), "%.1f", tv);
+    act(i, "climate.set_temperature", args_of(e, "temperature", x));
     e.tgt_t = tv;
   } else if (e.dom == D_FAN) {
     float step = (!std::isnan(e.pstep) && e.pstep > 0) ? e.pstep : 1.0f;
     float pv = roundf(v / step) * step;           // 對齊風扇的段數(例如 3 段 = 33.33%)
     pv = pv < 0 ? 0 : pv > 100 ? 100 : pv;
-    snprintf(x, sizeof(x), "\"percentage\":%d", (int) lroundf(pv));
-    act(i, "fan/set_percentage", body_id(e, x));   // 0 = 關
+    act(i, "fan.set_percentage", args_of(e, "percentage", std::to_string((int) lroundf(pv))));   // 0 = 關
     e.pct = pv;
     e.state = pv > 0 ? "on" : "off";
   } else if (e.dom == D_LIGHT) {
     if (v <= 0) {   // 拖到 0 = 關燈
-      act(i, "light/turn_off", body_id(e));
+      act(i, "light.turn_off", args_of(e));
       e.state = "off";
     } else {
-      snprintf(x, sizeof(x), "\"brightness_pct\":%d", (int) v);
-      act(i, "light/turn_on", body_id(e, x));
+      act(i, "light.turn_on", args_of(e, "brightness_pct", std::to_string((int) v)));
       e.state = "on";
       e.bri = (float) v;
     }
   } else if (e.dom == D_COVER) {
-    snprintf(x, sizeof(x), "\"position\":%d", (int) v);
-    act(i, "cover/set_cover_position", body_id(e, x));
+    act(i, "cover.set_cover_position", args_of(e, "position", std::to_string((int) v)));
     e.state = v > (std::isnan(e.pos) ? 0 : e.pos) ? "opening" : "closing";
     e.pos = (float) v;
   } else {
@@ -797,17 +781,6 @@ inline void slide_send(int i, int32_t v) {
 }
 
 // 齒輪 → 進階:燈的色溫 / 模式、空調模式、擺頭、換裝置
-// JSON 字串跳脫(模式名稱可能有空白、引號、中文)
-inline std::string json_str(const std::string &v) {
-  std::string o = "\"";
-  for (char c : v) {
-    if (c == '"' || c == '\\') { o += '\\'; o += c; }
-    else if ((unsigned char) c < 0x20) continue;
-    else o += c;
-  }
-  return o + "\"";
-}
-
 // 燈的色溫:齒輪 → COLOR TEMP,彈出滑桿,放開才送
 inline int g_ct_slot = -1;
 inline lv_obj_t *g_ct_lab = nullptr;
@@ -853,9 +826,7 @@ inline void ct_panel(int i) {
     if (i < 0) return;
     Ent &e = g_ent[i];
     int v = (int) lv_slider_get_value((lv_obj_t *) lv_event_get_target(ev));
-    char x[40];
-    snprintf(x, sizeof(x), "\"color_temp_kelvin\":%d", v);
-    act(i, "light/turn_on", body_id(e, x));
+    act(i, "light.turn_on", args_of(e, "color_temp_kelvin", std::to_string(v)));
     e.ct = (float) v;
     e.effect.clear();
     e.state = "on";
@@ -895,8 +866,7 @@ inline void effect_menu(int i) {
       Ent &e = g_ent[i];
       auto fx = light_effects(e);
       if (k >= (int) fx.size()) return;
-      std::string x = "\"effect\":" + json_str(fx[k]);
-      act(i, "light/turn_on", body_id(e, x.c_str()));
+      act(i, "light.turn_on", args_of(e, "effect", fx[k]));
       e.effect = fx[k];
       e.state = "on";
       render(i);
@@ -955,7 +925,7 @@ inline void gear(int i) {
       shub::close_picker();
       Ent &e = g_ent[i];
       bool on = e.osc != 1;
-      act(i, "fan/oscillate", body_id(e, on ? "\"oscillating\":true" : "\"oscillating\":false"));
+      act(i, "fan.oscillate", args_of(e, "oscillating", on ? "true" : "false"));
       e.osc = on ? 1 : 0;
       render(i);
     }, i);
@@ -978,7 +948,7 @@ inline void place(int n, const lv_area_t *r) {
     arrange(i);
     render(i);
   }
-  if (n > 0 && g_on_poll) g_on_poll();   // 一顯示就抓一次,不等 5 秒
+  if (n > 0 && g_on_poll) g_on_poll();   // 一顯示就更新一次,不等 5 秒
 }
 
 // shub::build()、shub::clock_init() 之後呼叫

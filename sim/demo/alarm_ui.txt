@@ -2,8 +2,6 @@
 # 指定喇叭 → MUSIC 用 SCAN 從 HA 媒體庫挑鬧鈴 → 回列表。
 #   tools/sim.sh --headless --ha --fresh --script sim/demo/alarm_ui.txt   → sim/out/alarm-ui.mkv
 # 座標是 800x480。HA 是假的(tools/sim_ha.py);每組鬧鐘沒有網頁實體,先用 hook 放好 4 組(sim/board_sdl.yaml)。
-0 set HA URL = http://127.0.0.1:8123
-0 set HA Token = sim-demo
 0 set Alarm Speaker = media_player.living_room_speaker
 0 set TTS Engine = tts.google_translate_zh_tw
 0 set TTS Language = zh-TW
