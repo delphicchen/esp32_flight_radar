@@ -3,22 +3,37 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
-## [Unreleased]
+## [v1.7.0] — 2027-01-02
 
-### Upgrading
-- **Turn on "Allow the device to perform Home Assistant actions"** for the radar (Home Assistant → ESPHome entry → options) if
-  you have not done so for the alarm. The CTRL cards and every list on the screen need it now. Home Assistant 2025.11 or
-  later is required. See [Connecting Home Assistant](docs/USAGE.md#connecting-home-assistant).
-- **Delete the old long-lived token in Home Assistant.** The firmware no longer uses it, but a copy can remain in the
-  board's flash.
+All seven S3 boards, and beta15 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the same change
+in `v1.7.0-p4`.
+
+### Security: no more Home Assistant token
+- **The board no longer stores or sends a Home Assistant token.** *HA URL* and *HA Token* are gone. Up to v1.6.27 the board
+  kept a long-lived token of an administrator and sent it with every request, unencrypted unless *HA URL* was `https://`.
+  Now everything goes through the encrypted ESPHome connection that Home Assistant opens to the board.
+  Designed and written by @todateman (#38). Thank you!
+
+### Upgrading (only if you use Home Assistant)
+1. **Add the board to Home Assistant** under ESPHome, if it isn't there yet. Home Assistant 2025.11 or later is required.
+2. **Turn on "Allow the device to perform Home Assistant actions"** in the options of that ESPHome entry. The CTRL cards, the
+   lists on the screen and Home Assistant speakers need it.
+3. **Delete the old long-lived token in Home Assistant** (your profile → Security). A copy can remain in the board's flash.
+
+If you compile the firmware yourself, delete the old build folder first (`rm -rf .esphome/rel-dev-*`, or `esphome clean`).
+Otherwise the build stops with `undefined reference to … to_service_arg_type`.
+
+Your sensors, cards and alarms are kept. See
+[Connecting Home Assistant](docs/USAGE.md#connecting-home-assistant).
 
 ### Changed
-- ***HA URL* and *HA Token* are gone.** Sensors, CTRL cards, speakers, the media library and TTS engines now use the
-  ESPHome connection that Home Assistant opens itself. The REST API is no longer used, including `/api/template`, which
-  is for administrators only. Entities can still be changed at any time on the screen or in the web UI, and your
-  settings are kept.
-- **Sensor values and CTRL states arrive as soon as they change** instead of every 15 and 5 seconds.
-- *Control Last Call* shows the result (or Home Assistant's error message) instead of an HTTP status.
+- **Sensor values and CTRL states arrive as soon as they change** instead of every 15 and 5 seconds (#38).
+- *Control Last Call* shows the result (or Home Assistant's error message) instead of an HTTP status (#38).
+- If Home Assistant sends a list to another radar with the same name, the screen says `2 RADARS WITH THE SAME NAME`;
+  turn on *Unique Device Name* on each board.
+
+### Documentation
+- ESP32-4827S043R: it needs a USB-A to USB-C cable; with a C-to-C cable it does not start (#39, by @todateman).
 
 ## [v1.6.27] — 2027-01-01
 

@@ -36,12 +36,13 @@ using esphome::millis;
 namespace api = esphome::api;
 
 // 清單 / 瀏覽的結果碼(200 = 好;畫面上的文字見 status_text)
-enum : int { ST_OK = 200, ST_OFFLINE = -1, ST_BUSY = -2, ST_NOREPLY = -3, ST_ERROR = -4 };
+enum : int { ST_OK = 200, ST_OFFLINE = -1, ST_BUSY = -2, ST_NOREPLY = -3, ST_ERROR = -4, ST_SAME_NAME = -5 };
 inline const char *status_text(int st) {
   switch (st) {
     case ST_OFFLINE: return "HA NOT CONNECTED";
     case ST_NOREPLY: return "NO REPLY - ALLOW ACTIONS IN HA";
     case ST_BUSY: return "BUSY";
+    case ST_SAME_NAME: return "2 RADARS WITH THE SAME NAME";
     default: return "HA RETURNED AN ERROR";
   }
 }
@@ -376,8 +377,10 @@ inline void list_page(int k) {
   const bool sent = call(self_action(), {{"req", std::to_string(req)}}, {{"part", page_tpl((Kind) k, f.from)}}, 8000,
                          [k, req](const Reply &r) {
                            if (g_fetch[k].req != req) return;   // 這一頁已經到了
-                           if (!r.timeout) ESP_LOGW("halink", "list %d: %s", k, r.ok ? "no text" : r.err.c_str());
-                           list_end(k, r.timeout ? ST_NOREPLY : ST_ERROR);
+                           // 做完了卻沒收到文字:文字一定比「做完了」先到,所以是送到另一台同名的雷達去了
+                           // (HA 用裝置名稱取動作名,同名時後登記的那台蓋掉前一台)→ 打開 Unique Device Name
+                           if (!r.timeout) ESP_LOGW("halink", "list %d: %s", k, r.ok ? "no text, another device uses this name" : r.err.c_str());
+                           list_end(k, r.timeout ? ST_NOREPLY : r.ok ? ST_SAME_NAME : ST_ERROR);
                          });
   if (!sent) list_end(k, ok() ? ST_BUSY : ST_OFFLINE);
 }

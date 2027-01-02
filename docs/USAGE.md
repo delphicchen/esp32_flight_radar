@@ -10,6 +10,7 @@ and using the radar outside Taiwan.
 [English](#english) · [中文](#中文)
 
 ## English
+
 ## Connecting Home Assistant
 
 HA sensors, the CTRL cards and alarm speakers all use the ESPHome connection that Home Assistant opens to the device.
@@ -33,6 +34,7 @@ and *Alarm Speaker*. Nothing has to be compiled or restarted.
 | `HA NOT CONNECTED` / `HA OFFLINE` | Home Assistant is not connected to the device: step 1, or Home Assistant is restarting |
 | `NOT ALLOWED` / `NO REPLY - ALLOW ACTIONS IN HA` | step 2 is missing, or Home Assistant is older than 2025.11 |
 | `NO RESPONSE` | Home Assistant did not finish the action within 4 seconds, or it failed there: see the Home Assistant log |
+| `2 RADARS WITH THE SAME NAME` | Home Assistant sent the list to another radar called `flight-radar`: turn on [Unique Device Name](#more-than-one-board-at-home) on each board and restart it |
 
 > **Security note:** Home Assistant does not limit which actions a device may perform once step 2 is on. Turn it on only
 > for a device you trust and keep the device on a trusted network. Without a [web password](#web-password-optional), anyone on that
@@ -512,6 +514,7 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 ```
 
 ## 中文
+
 ## 連接 Home Assistant
 
 HA 感測器、CTRL 卡片、鬧鐘喇叭都走 Home Assistant 連到裝置的那條 ESPHome 連線,不必填網址、權杖,也不需要管理員帳號。
@@ -535,6 +538,7 @@ Home Assistant 要 **2025.11 以上**。
 | `HA NOT CONNECTED` / `HA OFFLINE` | Home Assistant 沒連到裝置:還沒做第 1 步,或 HA 正在重開 |
 | `NOT ALLOWED` / `NO REPLY - ALLOW ACTIONS IN HA` | 還沒做第 2 步,或 Home Assistant 比 2025.11 舊 |
 | `NO RESPONSE` | Home Assistant 4 秒內沒做完,或在那邊失敗了:看 Home Assistant 的記錄 |
+| `2 RADARS WITH THE SAME NAME` | 清單被送到另一台也叫 `flight-radar` 的雷達:每塊板都打開 [Unique Device Name](#家裡不只一台) 再重開 |
 
 > **安全性提醒:** 第 2 步打開後,Home Assistant 不限制裝置能執行哪些動作。只對信任的裝置打開,並把它留在信任的網路;
 > 沒有設[網頁密碼](#網頁密碼選用)的話,同一個網路裡的人能改設定或安裝別的韌體。

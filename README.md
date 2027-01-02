@@ -11,6 +11,18 @@ Home Assistant 控制面板与闹钟。
 
 **[English](#english) · [繁體中文](#繁體中文) · [简体中文](#简体中文)**
 
+> [!IMPORTANT]
+> 🔐 **v1.7.0 — the radar no longer stores a Home Assistant token.** If you use it with Home Assistant, there are a
+> few things to do after the update: **[what changed and what to do](#updating-to-v170)**.
+>
+> 🔐 **v1.7.0 起,雷達不再存放 Home Assistant 權杖。** 有搭配 Home Assistant 的人,更新後要做幾件事:
+> **[差在哪裡、要做什麼](#更新到-v170)**。
+>
+> 🔐 **v1.7.0 起,雷达不再存放 Home Assistant 令牌。** 搭配 Home Assistant 使用的人,更新后要做几件事:
+> **[差在哪里、要做什么](#升级到-v170)**。
+>
+> Designed and written by [@todateman](https://github.com/todateman) ([#38](https://github.com/delphicchen/esp32_flight_radar/pull/38)) — thank you! 感謝 @todateman 設計並實作這項改動!
+
 ![ESP32 Flight Radar — the radar sweep over the Kaohsiung coastline, with rain echo from a squall line offshore (simulated weather)](docs/radar_sweep.gif)
 
 | 🆕 Home Assistant control / 裝置控制 | Flight strips / 航班列表 |
@@ -109,6 +121,33 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
    turn on **"Allow the device to perform Home Assistant actions"** for it. No URL or token is needed; see
    [Connecting Home Assistant](docs/USAGE.md#connecting-home-assistant).
 
+### Updating to v1.7.0
+
+The radar used to need an administrator's access token to talk to Home Assistant. Now it uses only the ESPHome
+connection that Home Assistant opens to the board.
+
+| | Up to v1.6.27 | From v1.7.0 |
+|---|---|---|
+| **Stored on the board** | a long-lived token of an administrator, which opens your whole Home Assistant | no Home Assistant token or password |
+| **On your network** | the token was sent with every request, unencrypted unless *HA URL* was `https://` | the ESPHome connection is encrypted, and there is no token in it |
+| **To cut the board off** | find and delete the token | turn off one option, or remove the board from Home Assistant |
+
+**After the update:**
+
+1. **Add the board to Home Assistant** under **ESPHome**, if it isn't there yet. Home Assistant **2025.11 or later** is needed.
+2. Open the options of that ESPHome entry and turn on **"Allow the device to perform Home Assistant actions"**. Without it
+   sensor values still arrive, but the CTRL cards, the lists on the screen and Home Assistant speakers don't work.
+3. **Delete the old token** in Home Assistant: your profile → **Security** → **Long-lived access tokens**. The radar no longer
+   uses it, but a copy can remain in the board's flash.
+
+Your sensors, cards and alarms are kept. If you don't use Home Assistant, there is nothing to do.
+
+If you compile the firmware yourself, delete the old build folder first (`rm -rf .esphome/rel-dev-*`, or `esphome clean`);
+otherwise the build stops with `undefined reference`.
+
+With step 2 on, Home Assistant does not limit *which* actions the board may perform. If people you don't trust use your
+network, also set a [web password](docs/USAGE.md#web-password-optional).
+
 **More:** [Usage guide](docs/USAGE.md) · [Boards & internals](docs/BOARDS.md) · [Changelog](CHANGELOG.md)
 
 ---
@@ -148,6 +187,31 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 2. 點座標列設定經緯度與範圍,一分鐘內就會出現航班。
 3. 要用 Home Assistant 感測器、裝置控制或鬧鐘喇叭,把裝置加進 Home Assistant(ESPHome 整合),並打開它的
    「**允許此裝置執行 Home Assistant 動作**」。不需要網址或權杖,見[連接 Home Assistant](docs/USAGE.md#連接-home-assistant)。
+
+### 更新到 v1.7.0
+
+以前雷達要拿一把管理員的存取權杖才能跟 Home Assistant 溝通。現在只走 Home Assistant 自己連到板子的那條 ESPHome 連線。
+
+| | v1.6.27 以前 | v1.7.0 起 |
+|---|---|---|
+| **板子裡存了什麼** | 管理員的長期存取權杖,拿到它就能進入整個 Home Assistant | 沒有任何 Home Assistant 權杖或密碼 |
+| **在你家網路上** | 每次查詢都會送出權杖;除非 *HA URL* 用 `https://`,否則沒有加密 | ESPHome 連線有加密,裡面也沒有權杖 |
+| **要切斷這塊板子** | 找出那把權杖並刪除 | 關掉一個選項,或在 Home Assistant 移除這塊板子 |
+
+**更新後要做的事:**
+
+1. 板子還沒加進 Home Assistant 的話,先用 **ESPHome** 整合**把它加進來**。Home Assistant 要 **2025.11 以上**。
+2. 打開那個 ESPHome 項目的選項,開啟「**允許此裝置執行 Home Assistant 動作**」。沒開的話感測器數值照樣會更新,
+   但 CTRL 卡片、螢幕上的清單和 Home Assistant 的喇叭都不能用。
+3. 到 Home Assistant 的 **個人資料 → 安全性 → 長期存取權杖**,**刪掉舊的權杖**。雷達不再使用它,但板子的快閃記憶體裡可能還留著一份。
+
+感測器、卡片、鬧鐘的設定都會保留。沒有搭配 Home Assistant 的人什麼都不用做。
+
+自己編譯韌體的人,請先刪掉舊的編譯資料夾(`rm -rf .esphome/rel-dev-*`,或 `esphome clean`),
+否則編譯會停在 `undefined reference`。
+
+第 2 步打開後,Home Assistant 不會限制板子能執行*哪些*動作。如果有不信任的人在用你的網路,請一併設定
+[網頁密碼](docs/USAGE.md#網頁密碼選用)。
 
 **更多:** [使用說明](docs/USAGE.md) · [板子與內部細節](docs/BOARDS.md) · [更新紀錄](CHANGELOG.md)
 
@@ -189,6 +253,31 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 3. 要用 Home Assistant 传感器、设备控制或闹钟音箱,把设备加进 Home Assistant(ESPHome 集成),并打开它的
    “**允许此设备执行 Home Assistant 操作**”。不需要网址或令牌,见[连接 Home Assistant](docs/USAGE.md#連接-home-assistant)(繁体中文)。
 
+### 升级到 v1.7.0
+
+以前雷达要拿一把管理员的访问令牌才能跟 Home Assistant 通信。现在只走 Home Assistant 自己连到板子的那条 ESPHome 连接。
+
+| | v1.6.27 以前 | v1.7.0 起 |
+|---|---|---|
+| **板子里存了什么** | 管理员的长期访问令牌,拿到它就能进入整个 Home Assistant | 没有任何 Home Assistant 令牌或密码 |
+| **在你家网络上** | 每次查询都会发送令牌;除非 *HA URL* 用 `https://`,否则没有加密 | ESPHome 连接有加密,里面也没有令牌 |
+| **要切断这块板子** | 找出那把令牌并删除 | 关掉一个选项,或在 Home Assistant 移除这块板子 |
+
+**更新后要做的事:**
+
+1. 板子还没加进 Home Assistant 的话,先用 **ESPHome** 集成**把它加进来**。Home Assistant 要 **2025.11 以上**。
+2. 打开那个 ESPHome 项目的选项,开启“**允许此设备执行 Home Assistant 操作**”。没开的话传感器数值照样会更新,
+   但 CTRL 卡片、屏幕上的列表和 Home Assistant 的音箱都不能用。
+3. 到 Home Assistant 的 **个人资料 → 安全 → 长期访问令牌**,**删掉旧的令牌**。雷达不再使用它,但板子的闪存里可能还留着一份。
+
+传感器、卡片、闹钟的设置都会保留。没有搭配 Home Assistant 的人什么都不用做。
+
+自己编译固件的人,请先删掉旧的编译文件夹(`rm -rf .esphome/rel-dev-*`,或 `esphome clean`),
+否则编译会停在 `undefined reference`。
+
+第 2 步打开后,Home Assistant 不会限制板子能执行*哪些*操作。如果有不信任的人在用你的网络,请一并设置
+[网页密码](docs/USAGE.md#網頁密碼選用)(繁体中文)。
+
 **更多:** [使用指南](docs/USAGE.md) · [板子与内部细节](docs/BOARDS.md) · [更新记录](CHANGELOG.md)
 
 ---
@@ -217,6 +306,8 @@ run can flash another board's stale image. Coming from v1.2.0 or older, flash on
 - microSD storage components (`lvgl9` branch) — [p1ngb4ck's ESPHome fork](https://github.com/p1ngb4ck/esphome)
 - Guition JC8012P4A1 pinout, panel timing and init sequence — [jtenniswood/espcontrol](https://github.com/jtenniswood/espcontrol);
   GSL3680 touch driver (`lvgl9` branch) — [kvj's ESPHome fork](https://github.com/kvj/esphome), via espcontrol
+- Home Assistant over the ESPHome connection instead of an access token (v1.7.0), the ESP32-4827S043R port and Japanese names —
+  [@todateman](https://github.com/todateman) (#35, #36, #37, #38, #39)
 - USB sound card driver (Panda Touch) — [Espressif usb_host_uac](https://components.espressif.com/components/espressif/usb_host_uac) (Apache 2.0); tested on real hardware by @dumdumbee
 - Panda Touch pinout and panel timing — [bigtreetech/PandaTouch_PlatformIO](https://github.com/bigtreetech/PandaTouch_PlatformIO), [theqkash/esp32flight](https://github.com/theqkash/esp32flight)
 - ESP32-4827S043R pinout and panel timing — [rzeldent/platformio-espressif32-sunton](https://github.com/rzeldent/platformio-espressif32-sunton);
