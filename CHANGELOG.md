@@ -3,6 +3,34 @@
 Notable changes per release. Anything that changes how you flash or upgrade is called
 out first, because that is the part that costs you time.
 
+## [v1.7.0] — 2027-01-02
+
+Square beta15 (`v1.7.0-sq480-beta15`), with the same change as the other S3 boards.
+
+### Security: no more Home Assistant token
+- **The board no longer stores or sends a Home Assistant token.** *HA URL* and *HA Token* are gone. Up to v1.6.27 the board
+  kept a long-lived token of an administrator and sent it with every request, unencrypted unless *HA URL* was `https://`.
+  Now everything goes through the encrypted ESPHome connection that Home Assistant opens to the board.
+  Designed and written by @todateman (#38). Thank you!
+
+### Upgrading (only if you use Home Assistant)
+1. **Add the board to Home Assistant** under ESPHome, if it isn't there yet. Home Assistant 2025.11 or later is required.
+2. **Turn on "Allow the device to perform Home Assistant actions"** in the options of that ESPHome entry. The CTRL cards, the
+   lists on the screen and Home Assistant speakers need it.
+3. **Delete the old long-lived token in Home Assistant** (your profile → Security). A copy can remain in the board's flash.
+
+If you compile the firmware yourself, delete the old build folder first (`rm -rf .esphome/rel-dev-*`, or `esphome clean`).
+Otherwise the build stops with `undefined reference to … to_service_arg_type`.
+
+Your sensors, cards and alarms are kept. See
+[Connecting Home Assistant](docs/USAGE.md#connecting-home-assistant).
+
+### Changed
+- **Sensor values and CTRL states arrive as soon as they change** instead of every 15 and 5 seconds (#38).
+- *Control Last Call* shows the result (or Home Assistant's error message) instead of an HTTP status (#38).
+- If Home Assistant sends a list to another radar with the same name, the screen says `2 RADARS WITH THE SAME NAME`;
+  turn on *Unique Device Name* on each board.
+
 ## [v1.6.27] — 2027-01-01
 
 All seven S3 boards, and beta14 for the Guition ESP32-S3-4848S040 (square, 480×480). The P4 boards get the snooze

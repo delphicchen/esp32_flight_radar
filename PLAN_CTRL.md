@@ -1,5 +1,8 @@
 # PLAN:時鐘頁 SENSOR / CTRL 切換 —— HA 裝置控制(燈光、窗簾、空調、風扇)
 
+> **HA 的連線方式已換掉:** 本文提到的 `/api/template`、`/api/services`、HA URL / HA Token 都不再使用,
+> 改走 ESPHome 原生 API(狀態訂閱 + 動作),見 `ha_link.h` 開頭的說明。以下保留當時的規劃。
+
 起點:v1.4.1(S3)/ v1.4.4-p4(P4)。時鐘頁下方的卡片區可切換成「控制卡片」,
 直接操作 Home Assistant 的 light / cover / climate / fan。
 

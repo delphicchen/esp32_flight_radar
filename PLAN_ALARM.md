@@ -1,5 +1,8 @@
 # 鬧鐘改版:卡片 + strip 設定 + 掃描 HA 音樂 / TTS 播報
 
+> **HA 的連線方式已換掉:** 本文提到的 `/api/template`、`/api/services`、HA URL / HA Token 都不再使用,
+> 改走 ESPHome 原生 API(狀態訂閱 + 動作),見 `ha_link.h` 開頭的說明。以下保留當時的規劃。
+
 狀態(2026-12-06):第 1~5 段完成,S3 發布 v1.6.0(看過第一版後改成「時鐘頁一組一列 strip、最多 10 組」,
 見下方 2026-12-06 決定)。剩第 6 段:移植 lvgl9(P4)。
 示範:`tools/sim.sh --headless --ha --fresh --script sim/demo/alarm_ui.txt`。先做 main(LVGL 8,S3),最後移植 lvgl9(P4)。

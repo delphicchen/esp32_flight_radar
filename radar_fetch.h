@@ -121,20 +121,11 @@ inline void radar_night_dim(int pct) {
 }
 #endif
 
-// ---- 金鑰欄位(HA Token、OpenSky Client Secret)----
+// ---- 金鑰欄位(OpenSky Client Secret、網頁密碼)----
 // web_server 對 mode: password 的實體只遮 state,JSON 的 value 仍是原文,而網頁沒有認證 → 區網上誰都讀得到。
 // 所以 on_value 時把真值收進這裡,實體上只留 ********(未設定 = 空白);快閃裡存的仍是真值,舊設定照用
-//
-// HA Token 只送到「存它的時候」的 HA URL:網頁沒有密碼,區網上誰都能把 HA URL 改成自己的位址,板子就會帶著
-// 真的 token 連過去。網址不符時 ha_token 是空的(等於沒設定)、網頁欄位變空白,重新貼上 token 才綁到新網址;
-// 改回原網址則自動恢復。比對用整串網址,不用雜湊(雜湊可以湊出相同值)
 namespace secrets {
-inline std::string ha_token, os_secret;      // ha_token = 現在可以送出去的;其他程式只用它
-inline std::string ha_saved, ha_bound;       // 存著的真值、它綁定的網址
-inline bool g_boot_ok = false;               // ha_boot() 跑過才放行:開機還原的順序不保證網址先到
-inline bool g_own = false;                   // 自己寫回真值 / 更新欄位顯示,不是使用者輸入
-inline bool g_changed = false;               // ha_token 變了,等主迴圈更新畫面上的提示
-inline bool g_bind_save = false;             // 等主迴圈把綁定寫進快閃(排在 token 後面,中途斷電也不會放行)
+inline std::string os_secret;
 inline bool g_resave = false;   // 快閃裡被存進遮罩字元,等主迴圈把真值寫回去(control() 是先發布才存檔)
 template<typename T> inline void take(T *t, std::string &dst) {
   const std::string raw = t->state;
@@ -147,60 +138,7 @@ template<typename T> inline void take(T *t, std::string &dst) {
 template<typename T> inline void save(T *t, const std::string &v) {
   auto c = t->make_call();
   c.set_value(v);
-  g_own = true;
   c.perform();
-  g_own = false;
-}
-
-inline std::string norm_url(std::string u) {
-  while (!u.empty() && (u.back() == '/' || isspace((unsigned char) u.back()))) u.pop_back();
-  while (!u.empty() && isspace((unsigned char) u.front())) u.erase(0, 1);
-  return u.empty() ? "http://homeassistant.local:8123" : u;
-}
-struct BindRec { char url[256]; };
-inline esphome::ESPPreferenceObject &bind_pref() {
-  static esphome::ESPPreferenceObject p =
-      esphome::global_preferences->make_preference<BindRec>(esphome::fnv1_hash("ha_token_bound_url"));
-  return p;
-}
-inline void bind_store() {
-  g_bind_save = false;
-  BindRec b{};
-  strncpy(b.url, ha_bound.c_str(), sizeof(b.url) - 1);
-  bind_pref().save(&b);
-}
-// 網址或 token 有變動就重算能不能送;欄位跟著顯示空白 / ********
-template<typename T> inline void ha_gate(T *t, const std::string &url) {
-  if (!g_boot_ok) return;
-  const bool ok = !ha_saved.empty() && norm_url(url) == ha_bound;
-  if (!ok && !ha_token.empty() && !ha_saved.empty())
-    ESP_LOGW("secrets", "HA URL changed: HA Token is on hold until it is entered again");
-  if (ha_token != (ok ? ha_saved : "")) g_changed = true;
-  ha_token = ok ? ha_saved : "";
-  const char *show = ok ? "********" : "";
-  if (t->state != show) { g_own = true; t->publish_state(show); g_own = false; }
-}
-// HA Token 的 on_value
-template<typename T> inline void ha_take(T *t, const std::string &url) {
-  if (g_own && t->state.find_first_not_of('*') == std::string::npos) return;   // ha_gate() 更新顯示
-  const bool typed = !g_own && t->state.find_first_not_of('*') != std::string::npos;
-  take(t, ha_saved);
-  if (!g_boot_ok) return;             // 開機還原:等 ha_boot()
-  if (typed) { ha_bound = norm_url(url); g_bind_save = true; }   // 只有真的輸入新值才綁定;整串 * 不算
-  ha_gate(t, url);
-}
-// 開機、所有設定都還原之後:讀綁定。沒有紀錄 = 從 v1.6.20 以前升級上來,綁到目前的網址
-template<typename T> inline void ha_boot(T *t, const std::string &url) {
-  BindRec b{};
-  if (bind_pref().load(&b)) {
-    b.url[sizeof(b.url) - 1] = 0;
-    ha_bound = b.url;
-  } else if (!ha_saved.empty()) {
-    ha_bound = norm_url(url);
-    g_bind_save = true;
-  }
-  g_boot_ok = true;
-  ha_gate(t, url);
 }
 }  // namespace secrets
 
@@ -228,20 +166,14 @@ inline std::string no_callsign(uint32_t hex) {
 }
 
 struct Job {
-  int type;  // 1 = states, 2 = route, 3 = echo, 4 = weather, 5 = speakers,
-             // 6 = route cache, 7 = 機型查詢(callsign 欄放 ICAO24 十六進位字串),
-             // 8 = 下載地圖圖磚,9 = HA 感測器清單(#24),10 = HA 感測器數值(callsign 欄放逗號分隔的 entity_id)
-             // 11 = HA 控制實體清單,12 = HA 控制實體狀態(callsign 同 10)(時鐘頁 CTRL,PLAN_CTRL.md)
-             // 13 = HA 服務呼叫(callsign = "domain/service\nJSON body",src = 格號*1000+序號)
-             // 5 / 9~16 是 Home Assistant 的工作,走自己的 ha task(見 ha_queue()),其餘走 radar_fetch
-             // 14 = HA 媒體庫瀏覽(callsign = "喇叭 entity_id\nmedia_content_id\nmedia_content_type")
-             // 15 = HA TTS 引擎清單(鬧鐘 VOICE,PLAN_ALARM.md)
-             // 16 = 喇叭目前狀態(callsign = entity_id;鬧鐘 MUSIC 播完才重播)
+  int type;  // 1 = states, 2 = route, 3 = echo, 4 = weather, 6 = route cache,
+             // 7 = 機型查詢(callsign 欄放 ICAO24 十六進位字串), 8 = 下載地圖圖磚
              // 17 = 整區機型(OpenSky 用,見 do_area_types)
+             // Home Assistant 不在這裡:走原生 API,在主迴圈(ha_link.h)
   std::string cid, sec, callsign;
   float lat, lon, range;
   int src;   // states 資料來源:0=OpenSky 1=airplanes.live 2=adsb.lol 3=adsb.fi
-  uint32_t t_q = 0;   // 排進佇列的 millis()(HA 控制的 log 印排隊多久)
+  uint32_t t_q = 0;   // 排進佇列的 millis()(量測排隊時間)
 };
 
 // ---- task → main 的結果(g_states_ready/g_route_ready 當柵欄)----
@@ -294,53 +226,9 @@ inline bool g_wx_valid = false;            // 曾成功抓過至少一次
 inline std::string g_tz_new;
 inline volatile bool g_tz_ready = false;
 inline std::string g_tz_auto;
-inline std::string g_speakers;             // HA 喇叭清單:每行 entity_id|friendly_name
-// #24 時鐘頁 HA 感測器:清單(挑選用)與數值(每 60 秒),格式皆為每行 entity_id|name|unit|state
-inline std::string g_ha_list;
-inline int g_ha_list_status = 0;
-inline volatile bool g_ha_list_ready = false;
-inline std::string g_ha_vals;
-inline volatile bool g_ha_vals_ready = false;
-// 時鐘頁 CTRL:控制實體清單(挑選用)與選定實體的狀態
-inline std::string g_ctl_list;
-inline int g_ctl_list_status = 0;
-inline volatile bool g_ctl_list_ready = false;
-inline std::string g_ctl_states;
-inline volatile bool g_ctl_states_ready = false;
-// 服務呼叫結果:(src, HTTP 狀態);可能連續好幾個才被主迴圈收,所以排成一列
-inline std::vector<std::pair<int, int>> g_ctl_calls;
-inline volatile bool g_ctl_calls_ready = false;
-// 每格正在送的服務呼叫(src)與開始的 millis():ctrl 的「沒回應」逾時從真的送出算起,不含排隊。
-// 兩條控制通道會同時送不同格的指令,所以一格一組(格號 = src / 1000)
-inline constexpr int CTL_SLOTS = 8;
-inline volatile int g_ctl_run_src[CTL_SLOTS] = {-1, -1, -1, -1, -1, -1, -1, -1};
-inline volatile uint32_t g_ctl_run_ms[CTL_SLOTS] = {};
-inline volatile bool g_speakers_ready = false;
-inline int g_spk_status = 0;               // HTTP 狀態:200 成功 / 401 token 錯 / <=0 連不上
-// 鬧鐘 MUSIC 的 SCAN:media_player.browse_media 的一層(PLAN_ALARM.md)
-struct MediaItem {
-  std::string title, cls, id, type;   // media_class / media_content_id / media_content_type
-  bool play, expand;                  // can_play / can_expand
-};
-static const size_t BROWSE_MAX = 50;          // 每層最多留幾筆(畫面一頁頁翻)
-static const size_t BROWSE_CAP = 48 * 1024;   // 一層最多讀這麼多;HA 沒有分頁,大曲庫一層可達數百 KB
-inline std::vector<MediaItem> g_browse;
-inline std::string g_browse_title;            // 這一層的標題(BACK 列顯示用)
-inline std::string g_browse_req;              // 這次瀏覽的 media_content_id(UI 對得上才收,丟掉過時的結果)
-inline int g_browse_more = 0;                 // 超出 BROWSE_MAX 的筆數;-1 = 讀到上限被截斷、確切數目不明
-inline int g_browse_status = 0;
-inline volatile bool g_browse_ready = false;
-// 鬧鐘 VOICE:TTS 引擎清單,每行 entity_id|name
-inline std::string g_tts_list;
-inline int g_tts_status = 0;
-inline volatile bool g_tts_ready = false;
-// 鬧鐘 MUSIC 響鈴中:喇叭的 state(playing / idle / paused …),空字串 = 查不到
-inline std::string g_spk_state;
-inline volatile bool g_spk_state_ready = false;
 
 inline volatile int g_os_remaining = -1;   // OpenSky X-Rate-Limit-Remaining(-1=未知)
-inline bool g_want_rl = false;             // 只在 states 請求期間擷取(bg task 序列執行,無競態;
-                                           // 同時在連線的 HA 控制 task 不會收到這個 header)
+inline bool g_want_rl = false;             // 只在 states 請求期間擷取(bg task 序列執行,無競態)
 inline volatile uint32_t g_os_cooldown_until = 0;  // OpenSky 失敗冷卻期限(millis 秒),期間走免費來源
 inline volatile int g_last_src = -1;       // 最近一次成功抓取的來源(0..3,-1=尚未成功)
 // 免費 v2 來源的 429 退避:冷卻期限(millis 秒)+ 目前的懲罰秒數(成功後歸位)。
@@ -400,8 +288,7 @@ inline bool can_alloc(size_t n) {
 // ---- 簡易 HTTP(直接用 esp_http_client,不經 ESPHome 元件)----
 inline std::string http_req(const std::string &url, bool post, const std::string &body,
                             const char *ctype, const std::string &bearer, int &status,
-                            size_t reserve_hint = 8192, size_t cap = HTTP_MAX_BODY,
-                            bool *trunc_out = nullptr) {
+                            size_t reserve_hint = 8192) {
   esp_http_client_config_t cfg = {};
   cfg.url = url.c_str();
   cfg.timeout_ms = 20000;
@@ -444,9 +331,9 @@ inline std::string http_req(const std::string &url, bool post, const std::string
     bool truncated = false;
     while ((n = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
       // 成長也會丟例外,所以上限之外再看一次剩餘空間,寧可截斷也不要 abort
-      if (out.size() > cap) {
+      if (out.size() > HTTP_MAX_BODY) {
         ESP_LOGW("radar_bg", "http: response over %uKB cap -- %.60s",
-                 (unsigned) (cap / 1024), url.c_str());
+                 (unsigned) (HTTP_MAX_BODY / 1024), url.c_str());
         truncated = true;
         break;
       }
@@ -461,10 +348,7 @@ inline std::string http_req(const std::string &url, bool post, const std::string
     // 結果只看得到一句 `Parse error: IncompleteInput` —— 完全指不出真正的原因
     // (使用者把半徑調到 250km、空域又密,航班清單就超過上限)。現在當成失敗
     // 回報,呼叫端本來就會退避重試,而 log 直接說出是哪個網址、超過多少。
-    // trunc_out:呼叫端自己能處理不完整的 body(例如逐筆解析媒體庫),保留讀到的部分
-    if (truncated && trunc_out) {
-      *trunc_out = true;
-    } else if (truncated) {
+    if (truncated) {
       status = -3;
       out.clear();
       out.shrink_to_fit();
@@ -1018,340 +902,6 @@ inline void do_weather(const Job &j) {
   xSemaphoreGive(mtx());
 }
 
-// 用 HA REST /api/template 列出所有 media_player(j.cid=HA URL、j.sec=長期 token)
-inline void do_speakers(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  // Jinja 模板在 HA 端渲染,回應為純文字:每行 entity_id|friendly_name
-  std::string body =
-      "{\"template\":\"{% for e in states.media_player %}"
-      "{{ e.entity_id }}|{{ e.name }}\\n{% endfor %}\"}";
-  int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st);
-  ESP_LOGI("radar_bg", "speakers http %d (%u bytes)", st, (unsigned) r.size());
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_spk_status = st;
-  g_speakers = (st == 200) ? r : "";
-  g_speakers_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// ---- 鬧鐘 SCAN:HA 媒體庫(PLAN_ALARM.md)--------------------------------
-// JSON 字串值的跳脫(請求 body 用)
-inline std::string json_q(const std::string &v) {
-  std::string o = "\"";
-  for (unsigned char c : v) {
-    if (c == '"' || c == '\\') { o += '\\'; o += (char) c; }
-    else if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); o += b; }
-    else o += (char) c;
-  }
-  return o + "\"";
-}
-
-// 要放進 HA 模板的名稱只收 entity_id 的字元:json_q() 不處理單引號,別的字元能夾帶模板指令
-inline bool ent_ok(const std::string &id) {
-  if (id.empty() || id.size() > 255 || id.find('.') == std::string::npos) return false;
-  for (unsigned char c : id) if (!(isalnum(c) || c == '_' || c == '.')) return false;
-  return true;
-}
-
-// 從 s[p](開頭的引號)讀一個 JSON 字串值,p 移到結尾引號之後;不完整回 false
-inline bool json_read_str(const std::string &s, size_t &p, std::string &out) {
-  if (p >= s.size() || s[p] != '"') return false;
-  for (p++; p < s.size();) {
-    char c = s[p++];
-    if (c == '"') return true;
-    if (c != '\\') { out += c; continue; }
-    if (p >= s.size()) return false;
-    char e = s[p++];
-    if (e == 'n') out += '\n';
-    else if (e == 't') out += '\t';
-    else if (e == 'u') {
-      if (p + 4 > s.size()) return false;
-      unsigned cp = (unsigned) strtoul(s.substr(p, 4).c_str(), nullptr, 16);
-      p += 4;
-      if (cp >= 0xD800 && cp < 0xDC00 && p + 6 <= s.size() && s[p] == '\\' && s[p + 1] == 'u') {
-        unsigned lo = (unsigned) strtoul(s.substr(p + 2, 4).c_str(), nullptr, 16);   // 代理對
-        p += 6;
-        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-      }
-      if (cp < 0x80) out += (char) cp;
-      else if (cp < 0x800) { out += (char) (0xC0 | (cp >> 6)); out += (char) (0x80 | (cp & 0x3F)); }
-      else if (cp < 0x10000) {
-        out += (char) (0xE0 | (cp >> 12)); out += (char) (0x80 | ((cp >> 6) & 0x3F));
-        out += (char) (0x80 | (cp & 0x3F));
-      } else {
-        out += (char) (0xF0 | (cp >> 18)); out += (char) (0x80 | ((cp >> 12) & 0x3F));
-        out += (char) (0x80 | ((cp >> 6) & 0x3F)); out += (char) (0x80 | (cp & 0x3F));
-      }
-    } else out += e;   // \" \\ \/ 以及其餘
-  }
-  return false;
-}
-
-// POST /api/services/media_player/browse_media?return_response(只回傳資料的動作,一定要帶這個參數)
-// 回應 {"changed_states":[],"service_response":{"<喇叭>":{"title":…,"children":[{…},{…}]}}}。
-// 讀到 BROWSE_CAP 就停:body 不完整,所以不整包解析,而是逐一找出完整的 children 物件、各自解析。
-inline void do_browse(const Job &j) {
-  std::string spk, cid, ctype;
-  {
-    size_t a = j.callsign.find('\n');
-    size_t b = a == std::string::npos ? a : j.callsign.find('\n', a + 1);
-    spk = j.callsign.substr(0, a);
-    if (a != std::string::npos) cid = j.callsign.substr(a + 1, b == std::string::npos ? b : b - a - 1);
-    if (b != std::string::npos) ctype = j.callsign.substr(b + 1);
-  }
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/services/media_player/browse_media?return_response";
-  std::string body = "{\"entity_id\":" + json_q(spk);
-  if (!cid.empty()) body += ",\"media_content_id\":" + json_q(cid);
-  if (!ctype.empty()) body += ",\"media_content_type\":" + json_q(ctype);
-  body += "}";
-  int st = 0;
-  bool trunc = false;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st, 16384, BROWSE_CAP, &trunc);
-
-  std::vector<MediaItem> items;
-  std::string title;
-  int total = 0;
-  size_t sr = st == 200 ? r.find("\"service_response\"") : std::string::npos;
-  if (sr != std::string::npos) {
-    size_t tp = r.find("\"title\"", sr);   // BrowseMedia.as_dict 第一個欄位就是 title
-    if (tp != std::string::npos) {
-      tp = r.find('"', r.find(':', tp + 7));
-      if (tp != std::string::npos) json_read_str(r, tp, title);
-    }
-    size_t p = r.find("\"children\"", sr);
-    if (p != std::string::npos) p = r.find('[', p);
-    if (p != std::string::npos) {
-      const size_t n = r.size();
-      for (p++;;) {
-        while (p < n && (r[p] == ' ' || r[p] == ',' || r[p] == '\n' || r[p] == '\r' || r[p] == '\t')) p++;
-        if (p >= n) { trunc = true; break; }
-        if (r[p] != '{') break;   // ']' = 這層讀完
-        size_t q = p;
-        int depth = 0;
-        bool str = false, esc = false, done = false;
-        for (; q < n; q++) {
-          char c = r[q];
-          if (str) {
-            if (esc) esc = false;
-            else if (c == '\\') esc = true;
-            else if (c == '"') str = false;
-          } else if (c == '"') str = true;
-          else if (c == '{') depth++;
-          else if (c == '}' && --depth == 0) { done = true; break; }
-        }
-        if (!done) { trunc = true; break; }   // 最後一筆被 BROWSE_CAP 切斷
-        total++;
-        if (items.size() < BROWSE_MAX) {
-          MediaItem it;
-          esphome::json::parse_json((const uint8_t *) r.data() + p, q - p + 1, [&](JsonObject o) -> bool {
-            it.title = (const char *) (o["title"] | "");
-            it.cls = (const char *) (o["media_class"] | "");
-            it.id = (const char *) (o["media_content_id"] | "");
-            it.type = (const char *) (o["media_content_type"] | "");
-            it.play = o["can_play"] | false;
-            it.expand = o["can_expand"] | false;
-            return true;
-          });
-          items.push_back(std::move(it));
-        }
-        p = q + 1;
-      }
-    }
-  }
-  int more = trunc ? -1 : total - (int) items.size();
-  ESP_LOGI("radar_bg", "browse %s [%s] http %d: %s, %d items%s (%u bytes)%s%s%s%s", spk.c_str(),
-           cid.empty() ? "root" : cid.c_str(), st, title.c_str(), (int) items.size(),
-           more < 0 ? " +more (cut)" : more > 0 ? " +more" : "", (unsigned) r.size(),
-           items.size() > 0 ? " | " : "", items.size() > 0 ? items[0].title.c_str() : "",
-           items.size() > 1 ? " | " : "", items.size() > 1 ? items[1].title.c_str() : "");
-  r.clear();
-  r.shrink_to_fit();
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_browse = std::move(items);
-  g_browse_title = title;
-  g_browse_req = cid;
-  g_browse_more = more;
-  g_browse_status = st;
-  g_browse_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// 鬧鐘 VOICE 的 TTS 引擎清單(同 do_speakers,模板在 HA 端渲染)
-inline void do_tts_list(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  std::string body =
-      "{\"template\":\"{% for e in states.tts %}"
-      "{{ e.entity_id }}|{{ e.name | replace('|','/') }}\\n{% endfor %}\"}";
-  int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st);
-  ESP_LOGI("radar_bg", "tts engines http %d (%u bytes)", st, (unsigned) r.size());
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_tts_status = st;
-  g_tts_list = (st == 200) ? r : "";
-  g_tts_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// 鬧鐘 MUSIC:喇叭還在不在播(模板 states('<entity>'))
-inline void do_spk_state(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  std::string body = "{\"template\":" + json_q("{{ states('" + j.callsign + "') }}") + "}";
-  int st = 0;
-  std::string r;
-  if (ent_ok(j.callsign)) r = http_req(url, true, body, "application/json", j.sec, st, 1024);
-  while (!r.empty() && (r.back() == '\n' || r.back() == ' ')) r.pop_back();
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_spk_state = (st == 200) ? r : "";
-  g_spk_state_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// #24 HA 感測器清單:模板在 HA 端過濾(有單位、數值是數字),依名稱排序最多 400 個(裝置端分頁顯示)
-inline void do_ha_list(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  std::string body =
-      "{\"template\":\"{% set ns = namespace(n=0) %}"
-      "{% for e in states.sensor | sort(attribute='name') %}"
-      "{% if ns.n < 400 and e.state | is_number and e.attributes.unit_of_measurement is defined %}"
-      "{% set ns.n = ns.n + 1 %}"
-      "{{ e.entity_id }}|{{ e.name | replace('|','/') }}|{{ e.attributes.unit_of_measurement }}|{{ e.state }}|{{ e.attributes.device_class | default('') }}\\n"
-      "{% endif %}{% endfor %}\"}";
-  int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st);
-  ESP_LOGI("radar_bg", "ha list http %d (%u bytes)", st, (unsigned) r.size());
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_ha_list_status = st;
-  g_ha_list = (st == 200) ? r : "";
-  g_ha_list_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// #24 選定的 HA 感測器數值(最多 4 個,一次請求)
-inline void do_ha_vals(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  std::string ids;   // 'a','b' —— entity_id 只含 [a-z0-9_.],呼叫端已過濾
-  size_t p = 0;
-  while (p <= j.callsign.size()) {
-    size_t q = j.callsign.find(',', p);
-    if (q == std::string::npos) q = j.callsign.size();
-    const std::string e = j.callsign.substr(p, q - p);
-    if (ent_ok(e)) { if (!ids.empty()) ids += ","; ids += "'" + e + "'"; }
-    p = q + 1;
-  }
-  if (ids.empty()) return;
-  std::string body =
-      "{\"template\":\"{% for i in [" + ids + "] %}"
-      "{{ i }}|{{ (state_attr(i,'friendly_name') or i) | replace('|','/') }}|"
-      "{{ state_attr(i,'unit_of_measurement') or '' }}|{{ states(i) }}\\n{% endfor %}\"}";
-  int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st);
-  if (st != 200) ESP_LOGW("radar_bg", "ha vals http %d", st);
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_ha_vals = (st == 200) ? r : "";
-  g_ha_vals_ready = (st == 200);
-  xSemaphoreGive(mtx());
-}
-
-// 時鐘頁 CTRL:可控制的實體全部列出,最多 400 個;每行 id|name|state。開關 / 自動化動輒上百個,
-// 排在後面(各組內依名稱),超過上限時才不會擠掉燈、窗簾、空調、風扇
-inline void do_ctl_list(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  std::string body =
-      "{\"template\":\"{% set ns = namespace(n=0) %}"
-      "{% for e in (((states.light | list) + (states.cover | list) + (states.climate | list) + (states.fan | list))"
-      " | sort(attribute='name') | list)"
-      " + ((states.script | list) | sort(attribute='name') | list)"
-      " + ((states.automation | list) | sort(attribute='name') | list)"
-      " + ((states.switch | list) | sort(attribute='name') | list) %}"
-      "{% if ns.n < 400 %}{% set ns.n = ns.n + 1 %}"
-      "{{ e.entity_id }}|{{ e.name | replace('|','/') }}|{{ e.state }}\\n"
-      "{% endif %}{% endfor %}\"}";
-  int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st);
-  ESP_LOGI("radar_bg", "ctl list http %d (%u bytes)", st, (unsigned) r.size());
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_ctl_list_status = st;
-  g_ctl_list = (st == 200) ? r : "";
-  g_ctl_list_ready = true;
-  xSemaphoreGive(mtx());
-}
-
-// 時鐘頁 CTRL:選定實體(最多 6 個)的狀態與控制需要的屬性,每行一筆、欄位順序見 ctrl::apply。
-// 巨集 a():沒有的屬性輸出空字串,清單(hvac_modes 等)用逗號接起來,字串裡的 | 換掉。
-inline void do_ctl_states(const Job &j) {
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/template";
-  std::string ids;   // 'a','b' —— entity_id 只含 [a-z0-9_.],呼叫端已過濾
-  size_t p = 0;
-  while (p <= j.callsign.size()) {
-    size_t q = j.callsign.find(',', p);
-    if (q == std::string::npos) q = j.callsign.size();
-    const std::string e = j.callsign.substr(p, q - p);
-    if (ent_ok(e)) { if (!ids.empty()) ids += ","; ids += "'" + e + "'"; }
-    p = q + 1;
-  }
-  if (ids.empty()) return;
-  std::string body =
-      "{\"template\":\"{% macro a(i,k) %}{% set v = state_attr(i,k) %}"
-      "{% if v is none %}{% elif v is string %}{{ v | replace('|','/') }}"
-      "{% elif v is iterable %}{{ v | join(',') }}{% else %}{{ v }}{% endif %}{% endmacro %}"
-      "{% for i in [" + ids + "] %}"
-      "{{ i }}|{{ (state_attr(i,'friendly_name') or i) | replace('|','/') }}|{{ states(i) }}|"
-      "{{ a(i,'brightness') }}|{{ a(i,'current_position') }}|{{ a(i,'current_temperature') }}|"
-      "{{ a(i,'temperature') }}|{{ a(i,'hvac_modes') }}|{{ a(i,'min_temp') }}|{{ a(i,'max_temp') }}|"
-      "{{ a(i,'target_temp_step') }}|{{ a(i,'percentage') }}|{{ a(i,'percentage_step') }}|"
-      "{{ a(i,'oscillating') }}|{{ a(i,'supported_features') }}|{{ a(i,'supported_color_modes') }}|"
-      "{{ a(i,'color_temp_kelvin') }}|{{ a(i,'min_color_temp_kelvin') }}|{{ a(i,'max_color_temp_kelvin') }}|"
-      "{{ (state_attr(i,'effect_list') or []) | join(';') | replace('|','/') }}|{{ a(i,'effect') }}\\n"
-      "{% endfor %}\"}";
-  int st = 0;
-  std::string r = http_req(url, true, body, "application/json", j.sec, st);
-  if (st != 200) ESP_LOGW("radar_bg", "ctl states http %d", st);
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_ctl_states = (st == 200) ? r : "";
-  g_ctl_states_ready = (st == 200);
-  xSemaphoreGive(mtx());
-}
-
-// 時鐘頁 CTRL:POST /api/services/<domain>/<service>(body 由主迴圈組好,entity_id 已驗證)
-inline void do_ctl_call(const Job &j) {
-  size_t nl = j.callsign.find('\n');
-  if (nl == std::string::npos) return;
-  std::string url = j.cid;
-  while (!url.empty() && url.back() == '/') url.pop_back();
-  url += "/api/services/" + j.callsign.substr(0, nl);
-  int st = 0;
-  const uint32_t t0 = millis();
-  const int slot = j.src / 1000;
-  if (slot >= 0 && slot < CTL_SLOTS) {
-    g_ctl_run_ms[slot] = t0;
-    g_ctl_run_src[slot] = j.src;
-  }
-  http_req(url, true, j.callsign.substr(nl + 1), "application/json", j.sec, st);
-  ESP_LOGI("radar_bg", "ctl call %s http %d (queued %u ms, took %u ms)", j.callsign.substr(0, nl).c_str(), st,
-           (unsigned) (t0 - j.t_q), (unsigned) (millis() - t0));
-  xSemaphoreTake(mtx(), portMAX_DELAY);
-  g_ctl_calls.emplace_back(j.src, st);
-  g_ctl_calls_ready = true;
-  xSemaphoreGive(mtx());
-}
-
 // ---- pngle 解碼 context:tile 像素解出來就直接寫進回波幀 ----
 // 原本先把整塊 tile 解進 512x512 RGBA 暫存(1MB PSRAM)再逐格取樣。改成事先算好
 // 「tile 第 tx 欄 / 第 ty 列覆蓋哪幾個回波格」,解碼回呼查表直接寫,省掉暫存;
@@ -1660,8 +1210,6 @@ struct LaneStat {
   volatile uint16_t drop[18];   // 主迴圈寫(佇列滿)、背景 task 印完歸零;差一兩次無妨
 };
 inline LaneStat g_lane_main{"main", 0, {}, {}};
-inline LaneStat g_lane_ha{"ha", 0, {}, {}};
-inline LaneStat g_lane_ctl[2] = {{"ctl0", 0, {}, {}}, {"ctl1", 0, {}, {}}};
 
 inline void stat_add(LaneStat &L, const Job &j, uint32_t t0, uint32_t t1) {
   if (j.type <= 0 || j.type >= 17) return;
@@ -1725,82 +1273,6 @@ inline void ensure_task() {
   }
 }
 
-// Home Assistant 的工作(喇叭 / 感測器 / 控制實體清單、感測器數值、控制狀態與服務呼叫、媒體庫、TTS、
-// 喇叭狀態)走自己的佇列與 task:以前跟航班 / 回波 / 底圖共用上面那條,控制指令插隊也得等手上那件
-// (TLS 下載,一件可能好幾秒)做完,回讀狀態、SCAN 排在後面還常因佇列滿被丟掉 → 點了燈好幾秒才動、
-// 開機頭 20 秒 SCAN 等很久。HA 多半在區網,一件約 0.1 秒。
-// stack 放 PSRAM(ESP-IDF 5.5 的 WithCaps),不吃 1024 板吃緊的內部 RAM;只做 HTTP,不碰 flash。
-inline QueueHandle_t ha_queue() {
-  static QueueHandle_t q = xQueueCreate(8, sizeof(Job *));
-  return q;
-}
-
-inline void ha_task_fn(void *arg) {
-  for (;;) {
-    Job *j = nullptr;
-    if (xQueueReceive(ha_queue(), &j, portMAX_DELAY) == pdTRUE && j != nullptr) {
-      const uint32_t t0 = millis();
-      if (j->type == 5) do_speakers(*j);
-      else if (j->type == 9) do_ha_list(*j);
-      else if (j->type == 10) do_ha_vals(*j);
-      else if (j->type == 11) do_ctl_list(*j);
-      else if (j->type == 12) do_ctl_states(*j);
-      else if (j->type == 13) do_ctl_call(*j);   // 平常走控制通道;只有控制通道開不起來時才會到這
-      else if (j->type == 14) do_browse(*j);
-      else if (j->type == 15) do_tts_list(*j);
-      else if (j->type == 16) do_spk_state(*j);
-      stat_add(g_lane_ha, *j, t0, millis());
-      delete j;
-    }
-  }
-}
-
-inline void ensure_ha_task() {
-  static bool created = false;
-  if (!created) {
-    created = true;
-    // 優先權比 radar_fetch 高一級:兩條同時有事做時先送 HA(大部分時間都在等網路,不搶 CPU)
-    if (xTaskCreatePinnedToCoreWithCaps(ha_task_fn, "ha", 12288, nullptr, 2, nullptr, 0,
-                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
-      xTaskCreatePinnedToCore(ha_task_fn, "ha", 8192, nullptr, 2, nullptr, 0);
-  }
-}
-
-// 控制指令(Job 13)另外兩條通道:HA 執行服務要等裝置做完才回,雲端整合的燈 / 風扇實測 2 秒多。
-// 跟 HA 通道擠一條時,那 2 秒裡感測器數值、回讀狀態、別格的指令全都在等;兩條並行 → 點燈接著點窗簾,
-// 兩個指令同時送。同一格的指令由 ctrl::tick() 等上一個回來才送,先後順序不會反。
-inline QueueHandle_t ctl_queue() {
-  static QueueHandle_t q = xQueueCreate(8, sizeof(Job *));
-  return q;
-}
-
-inline void ctl_task_fn(void *arg) {
-  LaneStat &L = g_lane_ctl[(int) (intptr_t) arg];
-  for (;;) {
-    Job *j = nullptr;
-    if (xQueueReceive(ctl_queue(), &j, portMAX_DELAY) == pdTRUE && j != nullptr) {
-      const uint32_t t0 = millis();
-      do_ctl_call(*j);
-      stat_add(L, *j, t0, millis());
-      delete j;
-    }
-  }
-}
-
-// 兩條都開不起來(PSRAM 不夠)回 false,控制指令改走 HA 通道
-inline bool ensure_ctl_tasks() {
-  static int n = -1;
-  if (n < 0) {
-    n = 0;
-    static const char *const NAME[2] = {"ctl0", "ctl1"};
-    for (int k = 0; k < 2; k++)   // 只做 HTTP,一件 stack 用不到 5KB;放 PSRAM,不吃內部 RAM
-      if (xTaskCreatePinnedToCoreWithCaps(ctl_task_fn, NAME[k], 8192, (void *) (intptr_t) k, 2, nullptr, 0,
-                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
-        n++;
-  }
-  return n > 0;
-}
-
 // 排工作:記下排入時間(量測用);佇列滿回 false 並記一筆 drop。front = 插到最前面(使用者剛點的)
 inline bool q_put(QueueHandle_t q, LaneStat &L, Job *j, bool front) {
   j->t_q = millis();
@@ -1811,10 +1283,6 @@ inline bool q_put(QueueHandle_t q, LaneStat &L, Job *j, bool front) {
 inline bool q_main(Job *j, bool front = false) {
   ensure_task();
   return q_put(queue(), g_lane_main, j, front);
-}
-inline bool q_ha(Job *j, bool front = false) {
-  ensure_ha_task();
-  return q_put(ha_queue(), g_lane_ha, j, front);
 }
 
 inline void request_states(const std::string &cid, const std::string &sec,
@@ -1857,104 +1325,6 @@ inline void request_weather(float lat, float lon) {
   ensure_task();
   Job *j = new Job{4, "", "", "", lat, lon, 0};
   if (!q_main(j)) { delete j; g_wx_retry = true; }
-}
-
-inline void request_speakers(const std::string &url, const std::string &token) {
-  Job *j = new Job{5, url, token, "", 0, 0, 0};
-  if (!q_ha(j)) {   // 佇列滿也給 UI 一個結果(-2),不要一直 SCANNING
-    delete j;
-    ESP_LOGW("radar_bg", "speakers: queue full, dropped");
-    xSemaphoreTake(mtx(), portMAX_DELAY);
-    g_spk_status = -2;
-    g_speakers.clear();
-    g_speakers_ready = true;
-    xSemaphoreGive(mtx());
-  }
-}
-
-// 鬧鐘 SCAN:瀏覽喇叭 spk 的媒體庫,cid 空 = 最上層。佇列滿也要給 UI 一個結果(不要一直 SCANNING)
-inline void request_browse(const std::string &url, const std::string &token, const std::string &spk,
-                           const std::string &cid, const std::string &ctype) {
-  Job *j = new Job{14, url, token, spk + "\n" + cid + "\n" + ctype, 0, 0, 0};
-  if (!q_ha(j)) {
-    delete j;
-    ESP_LOGW("radar_bg", "browse: queue full, dropped");
-    xSemaphoreTake(mtx(), portMAX_DELAY);
-    g_browse.clear();
-    g_browse_title.clear();
-    g_browse_req = cid;
-    g_browse_more = 0;
-    g_browse_status = -2;
-    g_browse_ready = true;
-    xSemaphoreGive(mtx());
-  }
-}
-
-inline void request_tts_list(const std::string &url, const std::string &token) {
-  Job *j = new Job{15, url, token, "", 0, 0, 0};
-  if (!q_ha(j)) {
-    delete j;
-    ESP_LOGW("radar_bg", "tts list: queue full, dropped");
-    xSemaphoreTake(mtx(), portMAX_DELAY);
-    g_tts_status = -2;
-    g_tts_list = "";
-    g_tts_ready = true;
-    xSemaphoreGive(mtx());
-  }
-}
-
-inline void request_spk_state(const std::string &url, const std::string &token, const std::string &spk) {
-  Job *j = new Job{16, url, token, spk, 0, 0, 0};
-  if (!q_ha(j)) delete j;   // 下一輪(15 秒)再查
-}
-
-inline void request_ha_list(const std::string &url, const std::string &token) {
-  Job *j = new Job{9, url, token, "", 0, 0, 0};
-  if (!q_ha(j)) {
-    delete j;
-    xSemaphoreTake(mtx(), portMAX_DELAY);
-    g_ha_list_status = -2;   // 佇列滿:讓畫面顯示失敗,不要一直 LOADING
-    g_ha_list = "";
-    g_ha_list_ready = true;
-    xSemaphoreGive(mtx());
-  }
-}
-
-inline void request_ha_vals(const std::string &url, const std::string &token, const std::string &ids) {
-  if (ids.empty()) return;
-  Job *j = new Job{10, url, token, ids, 0, 0, 0};
-  if (!q_ha(j)) delete j;   // 下一輪(60 秒)再抓
-}
-
-inline void request_ctl_list(const std::string &url, const std::string &token) {
-  Job *j = new Job{11, url, token, "", 0, 0, 0};
-  if (!q_ha(j)) {
-    delete j;
-    xSemaphoreTake(mtx(), portMAX_DELAY);
-    g_ctl_list_status = -2;   // 佇列滿:讓畫面顯示失敗,不要一直 LOADING
-    g_ctl_list = "";
-    g_ctl_list_ready = true;
-    xSemaphoreGive(mtx());
-  }
-}
-
-inline void request_ctl_states(const std::string &url, const std::string &token, const std::string &ids) {
-  if (ids.empty()) return;
-  Job *j = new Job{12, url, token, ids, 0, 0, 0};
-  if (!q_ha(j)) delete j;   // 下一輪(5 秒)再抓
-}
-
-// 控制指令排進控制通道(依序,先點先送);佇列滿就回 false,由 ctrl::tick() 下一輪重送。
-// 控制通道開不起來時插到 HA 佇列最前面(排在輪詢的狀態前)
-inline bool request_ctl_call(const std::string &url, const std::string &token, const std::string &path,
-                             const std::string &body, int src) {
-  Job *j = new Job{13, url, token, path + "\n" + body, 0, 0, 0, src};
-  const bool ok = ensure_ctl_tasks() ? q_put(ctl_queue(), g_lane_ctl[0], j, false) : q_ha(j, true);
-  if (!ok) {
-    delete j;
-    return false;
-  }
-  return true;
 }
 
 // 使用者點選的那一架:插到最前面,不等排在前面的航班 / 回波 / 底圖下載(所有標籤的起訖站照排)

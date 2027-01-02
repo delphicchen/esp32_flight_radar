@@ -1,5 +1,8 @@
 # 時鐘/感測器頁計畫(Issue #24)
 
+> **HA 的連線方式已換掉:** 本文提到的 `/api/template`、`/api/services`、HA URL / HA Token 都不再使用,
+> 改走 ESPHome 原生 API(狀態訂閱 + 動作),見 `ha_link.h` 開頭的說明。以下保留當時的規劃。
+
 > 需求:dumdumbee(Panda Touch)想要全螢幕時鐘頁,顯示日期、時間、網路與本地感測器的溫濕度,
 > 並且要能定時關螢幕。他手上的感測器是 AHT20 + BME280,接 Panda 的 I2C 口。
 > 擴充(2026-11-21 與擁有者確認):做成**通用感測器頁**,上方是時鐘和 ALARM,下方分格顯示
