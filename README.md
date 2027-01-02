@@ -11,6 +11,18 @@ Home Assistant 面板与闹钟。
 
 **[English](#english) · [繁體中文](#繁體中文) · [简体中文](#简体中文)**
 
+> [!IMPORTANT]
+> 🔐 **v1.7.0 — the radar no longer stores a Home Assistant token.** If you use it with Home Assistant, there are a
+> few things to do after the update: **[what changed and what to do](https://github.com/delphicchen/esp32_flight_radar/blob/main/README.md#updating-to-v170)**.
+>
+> 🔐 **v1.7.0 起,雷達不再存放 Home Assistant 權杖。** 有搭配 Home Assistant 的人,更新後要做幾件事:
+> **[差在哪裡、要做什麼](https://github.com/delphicchen/esp32_flight_radar/blob/main/README.md#更新到-v170)**。
+>
+> 🔐 **v1.7.0 起,雷达不再存放 Home Assistant 令牌。** 搭配 Home Assistant 使用的人,更新后要做几件事:
+> **[差在哪里、要做什么](https://github.com/delphicchen/esp32_flight_radar/blob/main/README.md#升级到-v170)**。
+>
+> Designed and written by [@todateman](https://github.com/todateman) ([#38](https://github.com/delphicchen/esp32_flight_radar/pull/38)) — thank you! 感謝 @todateman 設計並實作這項改動!
+
 ![ESP32 Flight Radar — radar sweep, ATC mode and the alarm page](docs/ATC_clock.gif)
 
 ▶ **[Demo video / 示範影片 / 示范影片](docs/demo.mp4)**

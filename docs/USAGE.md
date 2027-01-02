@@ -10,18 +10,51 @@ Assistant,以及在台灣以外地區使用。
 [English](#english) · [中文](#中文)
 
 ## English
+## Connecting Home Assistant
+
+HA sensors, the CTRL cards and alarm speakers all use the ESPHome connection that Home Assistant opens to the device.
+There is no URL, token or administrator account to enter. Home Assistant **2025.11 or later** is needed.
+
+1. In Home Assistant open **Settings → Devices & services**. The radar is discovered as an **ESPHome** device; add it.
+   If it is not discovered, choose **Add integration → ESPHome** and enter the device's IP address.
+2. On that ESPHome entry open the options (**Configure** / ⚙) and turn on **"Allow the device to perform Home Assistant actions."**
+
+| | Without step 2 | With step 2 |
+|---|---|---|
+| Values of HA sensors and state of CTRL cards you typed into the web UI | yes | yes |
+| Operating devices, alarm speakers | no | yes |
+| Picking from a list on the screen (sensors, devices, speakers, media, TTS engines) | no | yes |
+
+You can change what the device watches or operates at any time, on the screen or in *HA Sensor 1–4*, *Control 1–6*
+and *Alarm Speaker*. Nothing has to be compiled or restarted.
+
+| On the screen | Meaning |
+|---|---|
+| `HA NOT CONNECTED` / `HA OFFLINE` | Home Assistant is not connected to the device: step 1, or Home Assistant is restarting |
+| `NOT ALLOWED` / `NO REPLY - ALLOW ACTIONS IN HA` | step 2 is missing, or Home Assistant is older than 2025.11 |
+| `NO RESPONSE` | Home Assistant did not finish the action within 4 seconds, or it failed there: see the Home Assistant log |
+| `2 RADARS WITH THE SAME NAME` | Home Assistant sent the list to another radar called `flight-radar`: turn on [Unique Device Name](https://github.com/delphicchen/esp32_flight_radar/blob/main/docs/USAGE.md#more-than-one-board-at-home) on each board and restart it |
+
+> **Security note:** Home Assistant does not limit which actions a device may perform once step 2 is on. Turn it on only
+> for a device you trust and keep the device on a trusted network. Without a [web password](https://github.com/delphicchen/esp32_flight_radar/blob/main/docs/USAGE.md#web-password-optional), anyone on that
+> network can change its settings or install other firmware.
+>
+> **Coming from v1.6.27 or older:** the *HA URL* and *HA Token* fields are gone. Your sensors, cards and alarms are kept.
+> The firmware no longer uses the old token, but a copy can remain in the device's flash, so delete the token in Home Assistant under
+> **your profile → Security → Long-lived access tokens**.
+
 ## Alarm clock
 
 - Tap the **clock** to open the alarm page (4 slots). For each: enable, tap the time to open a large scroll-wheel time picker, choose the weekdays, and (optionally) pick that alarm's own speaker from the dropdown at the end of its row.
 - In the config fields set **Alarm Speaker** (a Home Assistant `media_player` entity, e.g. `media_player.living_room`) and optionally **Alarm Sound URL** (an mp3).
-- In Home Assistant, open the device page and enable **"Allow the device to perform Home Assistant actions."** Otherwise the ESP32 cannot command the speaker.
+- Home Assistant speakers need the device to be [connected and allowed to perform actions](#connecting-home-assistant).
 - When an alarm fires, a **SNOOZE 9m / DISMISS** panel appears on screen. The sound **re-plays every 15 s until you press DISMISS**, so a short mp3 still keeps ringing.
 - A snooze survives a restart or a power cut. If its time passed while the power was off, the alarm rings as soon as
   the clock is set; after more than 30 minutes it is dropped.
 
 ### LOCAL SPEAKER (boards with onboard audio)
 
-On boards that have an audio codec and a speaker header, the speaker dropdowns list **LOCAL SPEAKER** as the first entry. Pick it and the alarm beeps from the board itself — no Home Assistant, no token, no network involved. It is the only entry you get without an HA token.
+On boards that have an audio codec and a speaker header, the speaker dropdowns list **LOCAL SPEAKER** as the first entry. Pick it and the alarm beeps from the board itself — no Home Assistant and no network involved. It is the only entry you get without Home Assistant.
 
 The beep is a synthesised RTTTL tone (three short 1 kHz chirps per group, ~9 s, repeated every 15 s until DISMISS). To change the melody, edit the `rtttl.play` string in that board's file under `boards/`.
 
@@ -46,15 +79,11 @@ Plug a small 4–8 Ω speaker into the header; USB power is enough for a beep.
 
 ### Speaker auto-discovery (SCAN button)
 
-Instead of typing the entity id by hand, the alarm page can list every `media_player` in your Home Assistant. One-time setup:
+Instead of typing the entity id by hand, open an alarm and its **SPKR** strip: it lists every `media_player` in your Home Assistant (press **SCAN** to load the list again). Pick one for this alarm, or **DEF** to use the default speaker, which can also be typed into **Alarm Speaker**. This needs [Home Assistant with actions allowed](#connecting-home-assistant).
 
-1. In Home Assistant open your **profile (bottom-left avatar) → Security → Long-lived access tokens → Create token**. Copy it — it is shown only once.
-2. Open the device's web page at `http://flight-radar.local` (or the device page in HA) and paste the token into **HA Token**. **HA URL** can stay empty — it defaults to `http://homeassistant.local:8123`; if the scan later reports `HA UNREACHABLE`, set it to your HA address by IP instead (e.g. `http://192.168.1.10:8123` — mDNS name resolution is unreliable on some networks). Both fields are saved to flash and survive reboots.
-3. Open the alarm page — it **scans automatically** on entry once the token is set (or press **SCAN** in the top bar). All speaker dropdowns fill with friendly names: the **DEF** dropdown in the top bar is the default speaker (used by any alarm without its own), and each alarm row ends with that alarm's own dropdown. Picking a speaker saves immediately. Manual entry still works too (entities **Alarm Speaker** and **Alarm 1–4 Speaker**; leave an alarm's entry empty to use the default).
+**If the alarm screen appears but nothing plays**, check **"Allow the device to perform Home Assistant actions"** ([step 2](#connecting-home-assistant)). With it off, Home Assistant drops what the ESP32 sends, and the alarm screen still comes up.
 
-Troubleshooting: `SET HA TOKEN FIRST` = step 2 not done yet; `TOKEN INVALID` = the token is wrong or was revoked; `HA UNREACHABLE` = wrong HA URL / use the IP; `NO SPEAKERS FOUND` = HA has no `media_player` entities (add the Google Cast / Sonos / etc. integration first).
-
-> **Security note:** a long-lived token grants full access to your Home Assistant and is stored in the device's flash. Treat it like a password and keep the device on a trusted network — the firmware only uses it for this read-only speaker query.
+An empty list means Home Assistant has no `media_player` entities: add the Google Cast, Sonos or similar integration first.
 
 ## Aircraft type silhouettes and specs
 
@@ -217,17 +246,48 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 ```
 
 ## 中文
+## 連接 Home Assistant
+
+HA 感測器、CTRL 卡片、鬧鐘喇叭都走 Home Assistant 連到裝置的那條 ESPHome 連線,不必填網址、權杖,也不需要管理員帳號。
+Home Assistant 要 **2025.11 以上**。
+
+1. 在 Home Assistant 開啟 **設定 → 裝置與服務**,雷達會以 **ESPHome** 裝置出現,把它加進來。
+   沒有自動出現的話,選 **新增整合 → ESPHome**,填裝置的 IP。
+2. 在那個 ESPHome 項目的選項(**設定** / ⚙)打開「**允許此裝置執行 Home Assistant 動作**」。
+
+| | 沒做第 2 步 | 做了第 2 步 |
+|---|---|---|
+| 在網頁上填好的 HA 感測器數值、CTRL 卡片狀態 | 可以 | 可以 |
+| 操作裝置、鬧鐘喇叭 | 不行 | 可以 |
+| 在螢幕上從清單挑選(感測器、裝置、喇叭、媒體、TTS 引擎) | 不行 | 可以 |
+
+要看、要操作哪些實體隨時可以改,在螢幕上選,或改網頁的 *HA Sensor 1–4*、*Control 1–6*、*Alarm Speaker*;
+不必重新編譯,也不必重開機。
+
+| 螢幕顯示 | 意思 |
+|---|---|
+| `HA NOT CONNECTED` / `HA OFFLINE` | Home Assistant 沒連到裝置:還沒做第 1 步,或 HA 正在重開 |
+| `NOT ALLOWED` / `NO REPLY - ALLOW ACTIONS IN HA` | 還沒做第 2 步,或 Home Assistant 比 2025.11 舊 |
+| `NO RESPONSE` | Home Assistant 4 秒內沒做完,或在那邊失敗了:看 Home Assistant 的記錄 |
+| `2 RADARS WITH THE SAME NAME` | 清單被送到另一台也叫 `flight-radar` 的雷達:每塊板都打開 [Unique Device Name](https://github.com/delphicchen/esp32_flight_radar/blob/main/docs/USAGE.md#家裡不只一台) 再重開 |
+
+> **安全性提醒:** 第 2 步打開後,Home Assistant 不限制裝置能執行哪些動作。只對信任的裝置打開,並把它留在信任的網路;
+> 沒有設[網頁密碼](https://github.com/delphicchen/esp32_flight_radar/blob/main/docs/USAGE.md#網頁密碼選用)的話,同一個網路裡的人能改設定或安裝別的韌體。
+>
+> **從 v1.6.27 或更早的版本更新:** *HA URL* 與 *HA Token* 欄位拿掉了,感測器、卡片、鬧鐘的設定都會保留。韌體不再使用舊權杖,
+> 但裝置的 flash 裡可能還留著一份,請到 Home Assistant 的 **個人資料 → 安全性 → 長期存取權杖** 把它刪掉。
+
 ## 鬧鐘
 
 - 點**時鐘**開啟鬧鐘頁(4 組)。每組:啟用、點時間彈出大型捲輪選擇器設定時 / 分、選擇星期幾,列尾的下拉選單可(選擇性)指定該組專屬喇叭。
 - 在設定欄位填入 **Alarm Speaker**(Home Assistant 的 `media_player` 實體,例如 `media_player.living_room`),以及可選的 **Alarm Sound URL**(mp3)。
-- 在 Home Assistant 的裝置頁開啟「**允許此裝置執行 Home Assistant 動作**」,否則 ESP32 無法命令喇叭。
+- 用 Home Assistant 的喇叭,要先[連接 HA 並允許執行動作](#連接-home-assistant)。
 - 鬧鐘響時,螢幕會出現 **SNOOZE 9m / DISMISS** 面板。聲音會**每 15 秒重播一次,直到你按下 DISMISS**,所以短音檔也能持續響。
 - 貪睡不怕重開機或斷電。如果復電時已經過了時間,對時後會馬上響;過了超過 30 分鐘就取消。
 
 ### LOCAL SPEAKER(板載喇叭的板子)
 
-板子上有音訊 codec 與喇叭座時,喇叭下拉選單的第一項會是 **LOCAL SPEAKER**。選它,鬧鐘就由板子自己發聲——不經 Home Assistant、不用權杖、不用網路。沒填 HA Token 時,清單裡也只有這一項。
+板子上有音訊 codec 與喇叭座時,喇叭下拉選單的第一項會是 **LOCAL SPEAKER**。選它,鬧鐘就由板子自己發聲——不經 Home Assistant、不用網路。沒連 Home Assistant 時,清單裡也只有這一項。
 
 聲音是 RTTTL 合成音(每組三聲約 1 kHz 短鳴,約 9 秒,每 15 秒重播直到 DISMISS)。想換旋律直接改該板子 `boards/` 檔案裡的 `rtttl.play` 字串。
 
@@ -252,15 +312,11 @@ python tools/make_map.py --lat 23.8 --lon 121.0 --radius 320 --countries TW --no
 
 ### 自動搜尋喇叭(SCAN 鈕)
 
-不必手打 entity id,鬧鐘頁可以直接列出 HA 裡所有的 `media_player`。一次性設定:
+不必手打 entity id:打開一組鬧鐘的 **SPKR** 欄,就會列出 HA 裡所有的 `media_player`(按 **SCAN** 重新載入)。挑一個給這組用,或選 **DEF** 用預設喇叭;預設喇叭也可以手動填進 **Alarm Speaker**。需要[連接 Home Assistant 並允許執行動作](#連接-home-assistant)。
 
-1. 在 Home Assistant 開啟**個人資料(左下角頭像)→ 安全性 → 長期存取權杖 → 建立權杖**,複製起來——它只會顯示這一次。
-2. 開啟裝置網頁 `http://flight-radar.local`(或 HA 的裝置頁),把權杖貼進 **HA Token**。**HA URL** 可以留空——預設 `http://homeassistant.local:8123`;若之後掃描顯示 `HA UNREACHABLE`,請改填 HA 的 IP(如 `http://192.168.1.10:8123`,mDNS 名稱解析在部分網路不可靠)。兩個欄位都會存進 flash,重開機不會消失。
-3. 開啟鬧鐘頁——權杖填好後**進頁會自動掃描**(也可按頂列的 **SCAN**)。所有喇叭下拉選單會列出友善名稱:頂列 **DEF** 選單是預設喇叭(沒有專屬喇叭的鬧鐘用它),每組鬧鐘列尾則是該組的專屬選單。挑了就立即存檔。仍然可以手動填寫(實體 **Alarm Speaker** 與 **Alarm 1–4 Speaker**;某組留空 = 用預設)。
+**如果鬧鐘畫面有跳出來、卻沒有聲音**,請檢查「**允許此裝置執行 Home Assistant 動作**」([第 2 步](#連接-home-assistant))。這個開關關著的時候,Home Assistant 會丟棄 ESP32 送出的動作,鬧鐘畫面照樣跳出來。
 
-疑難排解:`SET HA TOKEN FIRST` = 還沒做第 2 步;`TOKEN INVALID` = 權杖錯誤或已撤銷;`HA UNREACHABLE` = HA URL 不對,改用 IP;`NO SPEAKERS FOUND` = HA 裡沒有任何 `media_player` 實體(先新增 Google Cast / Sonos 等整合)。
-
-> **安全性提醒:**長期權杖等同 HA 的完整存取權,且儲存在裝置 flash 中。請把它當密碼看待、讓裝置留在信任的內網;韌體只會用它做這個唯讀的喇叭查詢。
+清單是空的 = HA 裡沒有任何 `media_player` 實體,先新增 Google Cast / Sonos 等整合。
 
 ## 機型輪廓與規格
 
