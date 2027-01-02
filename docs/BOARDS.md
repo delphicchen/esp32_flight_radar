@@ -89,6 +89,8 @@ script instead of touching the generated one.
   above). 1220 Hz also makes an audible whine.
 - **microSD is not used:** the card shares its SPI bus with the touch controller.
 - **I²C sensors:** SDA GPIO19 and SCL GPIO20 on connector P3, 3.3 V and GND on P4.
+- **USB cable:** use a USB-A to USB-C cable. The V1.0 schematic leaves CC1 and CC2 of the USB-C socket unconnected, so a
+  USB-C source does not detect the board and supplies no power. The test board did not start with a C-to-C cable.
 - **USB:** the CH340 link was unreliable at 921600 baud on the test board; 460800 works for flashing.
 
 ### Flipping the display 180°
@@ -286,6 +288,8 @@ RGB 板共同需求:**≥8 MB octal PSRAM**(quad 餵不動 RGB 屏)、**GT911** 
   滑桿約 60% 以下,18 kHz 以上時約 90% 以下);1220 Hz 還聽得到嘯叫。
 - **不支援 microSD:** 卡座與觸控晶片共用 SPI。
 - **I²C 感測器:** SDA GPIO19、SCL GPIO20 在 P3,3.3 V 與 GND 在 P4。
+- **USB 線:** 請用 USB-A 轉 USB-C 的線。V1.0 電路圖上 USB-C 座的 CC1、CC2 沒有接,USB-C 供電端偵測不到這塊板,
+  不會供電。測試板接 C 對 C 的線時無法開機。
 - **USB:** 測試板的 CH340 在 921600 baud 不穩,燒錄用 460800。
 
 ### 把畫面轉 180°
